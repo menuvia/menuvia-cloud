@@ -283,7 +283,7 @@ describe('TW14 datele implicite văzute de oaspete', () => {
     expect(loyaltyDefaultReward('')).toBe(LOYALTY_DEFAULT_REWARD)
     // Programul pornește din limba de bază primită de la SettingsTab (lotul
     // C7c: starea e în hook, ținut de pagină, nu în card).
-    expect(read('src/hooks/useLoyaltyProgramForm.ts')).toContain('reward: loyaltyDefaultReward(baseLang),')
+    expect(read('src/hooks/useLoyaltyProgramForm.ts')).toContain('reward: loyaltyDefaultReward(baseLang)')
     expect(read('src/components/SettingsTab.tsx')).toMatch(
       /useLoyaltyProgramForm\(\s*restaurant\.id,\s*[^,]+,\s*menuBaseLang\(form\.language\),?\s*\)/,
     )

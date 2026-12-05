@@ -346,7 +346,7 @@ describe('precondiția L4b/L4c (lotul L6b)', () => {
   it('GQ12: datele nu trec prin traducător', () => {
     const loy = read('src/components/LoyaltySettingsCard.tsx')
     const form = read('src/hooks/useLoyaltyProgramForm.ts')
-    expect(form).toContain('reward: loyaltyDefaultReward(baseLang),')
+    expect(form).toContain('reward: loyaltyDefaultReward(baseLang)')
     expect(form).not.toMatch(/\buseT\(|\btr\.t\(|i18n\/ns\//)
     expect(loy).not.toMatch(/useState\(tr\.t\(/)
     expect(read('src/lib/settingsLang.ts')).toContain("export const LOYALTY_DEFAULT_REWARD = 'Un desert din partea casei'")
