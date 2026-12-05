@@ -6,7 +6,7 @@
 // prin get_order_public_status RPC (SECURITY DEFINER).
 // ─────────────────────────────────────────────────────────────
 import { useState, useEffect, useRef } from 'react'
-import type { OrderConfirmationPayload } from '../lib/orders'
+import type { OrderConfirmationPayload, OrderStatus } from '../lib/orders'
 import {
   getOrderPublicStatus,
   requestFiscalReceipt,
@@ -506,6 +506,12 @@ interface ActiveOrdersBannerProps {
   // Totalul de server al unei comenzi diferă de cel din listă (lotul C8b,
   // aceeași semantică ca la OrderTracker).
   onServerTotal?: (orderId: string, total: number) => void
+  // Statusul de server al unei comenzi diferă de cel din listă (a doua
+  // recenzie a lotului C8b): o rundă anulată, încasată la casă sau închisă nu
+  // mai e încasată de begin_table_payment (mig 292), deci părintele o scoate
+  // din „Plătește masa”. O SINGURĂ raportare per schimbare; vine și pe
+  // payload-ul minim (fără sesiune), care poartă statusul, nu și banii.
+  onServerStatus?: (orderId: string, status: OrderStatus) => void
   // Coșul e deschis, deci „Plătește masa · X” e pe ecran: la trecerea închis →
   // deschis bannerul reîmprospătează IMEDIAT toate comenzile ne-terminale (și
   // pe cele `served`), ca suma de pe buton să fie a serverului de acum.
@@ -526,6 +532,7 @@ function ActiveOrdersBanner({
   currency = 'RON',
   lang = 'ro',
   onServerTotal,
+  onServerStatus,
   billOpen = false,
 }: ActiveOrdersBannerProps) {
   const [expanded, setExpanded] = useState(false)
@@ -539,6 +546,12 @@ function ActiveOrdersBanner({
   statusesRef.current = statuses
   const onServerTotalRef = useRef(onServerTotal)
   onServerTotalRef.current = onServerTotal
+  const onServerStatusRef = useRef(onServerStatus)
+  onServerStatusRef.current = onServerStatus
+  // Ultimul status raportat părintelui, per comandă: fără el, o comandă
+  // `served` (poll-uită mai departe) ar fi re-raportată la fiecare poll cât
+  // timp lista părintelui n-a preluat-o încă.
+  const reportedStatusRef = useRef<Record<string, string>>({})
   // `pollAll` al efectului montat acum — deschiderea coșului îl cheamă forțat.
   const pollAllRef = useRef<((includeServed: boolean) => Promise<void>) | null>(null)
 
@@ -574,6 +587,7 @@ function ActiveOrdersBanner({
           return {
             id: o.id,
             status: payload?.status ?? null,
+            knownStatus: o.status,
             total: serverOrderTotal(payload),
             known: Number(o.total),
           }
@@ -601,6 +615,15 @@ function ActiveOrdersBanner({
       }
       for (const r of totals) {
         if (r.total !== r.known) onServerTotalRef.current?.(r.id, r.total)
+      }
+      // Statusul urcă în lista părintelui, unde „Plătește masa” și baza
+      // bacșișului scot rundele pe care serverul nu le mai încasează
+      // (payableTableTotal). Independent de bani: payload-ul minim îl are.
+      for (const r of results) {
+        if (!r.status || r.status === r.knownStatus) continue
+        if (reportedStatusRef.current[r.id] === r.status) continue
+        reportedStatusRef.current[r.id] = r.status
+        onServerStatusRef.current?.(r.id, r.status)
       }
     }
 

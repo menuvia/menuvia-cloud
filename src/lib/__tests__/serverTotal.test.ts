@@ -3,7 +3,8 @@
 // 24.00 vs 21.60 după COMMIT), iar Happy Hour se aplică printr-un trigger amânat
 // (mig 077). Clientul citește numărul din get_order_public_status și îl duce în
 // lista sesiunii; reducerea nu se recalculează local. Funcțiile de aici sunt
-// PURE: citirea payload-ului, înlocuirea în listă și nota din coș.
+// PURE: citirea payload-ului, înlocuirea totalului și a statusului în listă,
+// suma de pe „Plătește masa” și nota din coș.
 //
 // Mutațiile care pică:
 //   SVT8  payload-ul MINIM (fără sesiune, mig 092) tratat ca total 0 → oaspetele
@@ -13,16 +14,24 @@
 //   SVT10 lista re-creată la fiecare poll fără schimbare → re-randări + restart
 //         de polling în ActiveOrdersBanner (identitatea TREBUIE păstrată);
 //   SVT11 nota din coș legată doar de procente sau fără potrivire pe scope.
+//   SVS4  statusul serverului scris peste toată lista sau o listă nouă la
+//         fiecare poll fără schimbare (restart de polling în banner);
+//   SVS5  „Plătește masa” care însumează și rundele anulate / încasate la casă
+//         / închise (A = 100 servită + B = 40 anulată → 140, serverul încasează
+//         100 — a doua recenzie adversarială a lotului C8b) sau care uită
+//         rundele plătite online (`paidOrderIds`).
 // Controale pozitive: payload complet cu number ȘI cu string (PostgREST poate
-// întoarce numeric ca string), înlocuirea reală a totalului.
+// întoarce numeric ca string), înlocuirea reală a totalului, rundele deschise
+// (inclusiv un status necunoscut, încasat și de server) rămân însumate.
 import { describe, it, expect } from 'vitest'
 import {
   serverOrderDiscount,
   serverOrderTotal,
   type OrderConfirmationPayload,
+  type OrderStatus,
   type PublicOrderStatus,
 } from '../orders'
-import { withServerOrderTotal } from '../qrSession'
+import { payableTableTotal, withServerOrderStatus, withServerOrderTotal } from '../qrSession'
 import { happyHourCoversProduct, type HappyHourRule } from '../qr'
 
 function status(extra: Record<string, unknown>): PublicOrderStatus {
@@ -70,6 +79,65 @@ describe('withServerOrderTotal — totalul serverului în lista sesiunii', () =>
     expect(withServerOrderTotal(next, 'zzz', 5)).toBe(next)
     expect(withServerOrderTotal(next, 'b', Number.NaN)).toBe(next)
     expect(withServerOrderTotal(next, 'b', -1)).toBe(next)
+  })
+})
+
+function withStatus(o: OrderConfirmationPayload, st: OrderStatus): OrderConfirmationPayload {
+  return { ...o, status: st }
+}
+
+describe('withServerOrderStatus — statusul serverului în lista sesiunii', () => {
+  it('SVS4 înlocuiește doar comanda vizată, fără să atingă banii; fără schimbare → ACEEAȘI listă', () => {
+    const list = [conf('a', 100), conf('b', 40)]
+    const next = withServerOrderStatus(list, 'b', 'cancelled')
+    expect(next).not.toBe(list)
+    expect(next.map((o) => o.status)).toEqual(['new', 'cancelled'])
+    expect(next.map((o) => o.total)).toEqual([100, 40])
+    expect(next[0]).toBe(list[0])
+    // Funcție PURĂ: intrarea rămâne neatinsă.
+    expect(list.map((o) => o.status)).toEqual(['new', 'new'])
+    // Același status, id necunoscut, valoare invalidă → aceeași referință.
+    expect(withServerOrderStatus(next, 'b', 'cancelled')).toBe(next)
+    expect(withServerOrderStatus(next, 'zzz', 'paid')).toBe(next)
+    expect(withServerOrderStatus(next, 'a', '' as unknown as OrderStatus)).toBe(next)
+    expect(withServerOrderStatus(next, 'a', null as unknown as OrderStatus)).toBe(next)
+  })
+})
+
+describe('payableTableTotal — suma de pe „Plătește masa” și baza bacșișului', () => {
+  const none = new Set<string>()
+
+  it('SVS5 doar rundele pe care begin_table_payment (mig 292) le mai încasează', () => {
+    // Exemplul recenziei: A = 100 servită, B = 40 anulată → 100, nu 140.
+    expect(
+      payableTableTotal(
+        [withStatus(conf('a', 100), 'served'), withStatus(conf('b', 40), 'cancelled')],
+        none,
+      ),
+    ).toBe(100)
+    // Rundă încasată de ospătar la casă (mark_paid) și rundă închisă (Planul 2).
+    expect(
+      payableTableTotal(
+        [conf('a', 100), withStatus(conf('b', 40), 'paid'), withStatus(conf('c', 25), 'closed')],
+        none,
+      ),
+    ).toBe(100)
+    // Plătită online, confirmată de server (`paidOrderIds`) — chiar dacă
+    // statusul din listă n-a apucat să devină `paid`.
+    expect(payableTableTotal([conf('a', 100), conf('b', 40)], new Set(['b']))).toBe(100)
+    // Nimic de plătit → 0, nu NaN.
+    expect(payableTableTotal([withStatus(conf('a', 100), 'cancelled')], none)).toBe(0)
+    expect(payableTableTotal([], none)).toBe(0)
+  })
+
+  it('SVS5b control pozitiv: toate rundele deschise se însumează (și un status necunoscut)', () => {
+    const open = (['new', 'confirmed', 'preparing', 'ready', 'served'] as const).map((s, i) =>
+      withStatus(conf('o' + i, 10 + i), s),
+    )
+    // Un status pe care clientul nu-l cunoaște (server mai nou) e încasat și de
+    // begin_table_payment (`status not in (...)`), deci rămâne în sumă.
+    const unknown = withStatus(conf('x', 7), 'on_hold' as unknown as OrderStatus)
+    expect(payableTableTotal([...open, unknown], none)).toBe(10 + 11 + 12 + 13 + 14 + 7)
   })
 })
 

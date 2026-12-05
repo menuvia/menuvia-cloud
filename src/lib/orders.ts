@@ -264,7 +264,11 @@ export interface Order {
 export interface OrderConfirmationPayload {
   id: string
   short_id: string
-  status: 'new'
+  // `create_order` întoarce mereu 'new'. În sesiunea QR lista comenzilor
+  // trimise poartă apoi ULTIMUL status confirmat de server
+  // (get_order_public_status → withServerOrderStatus, lotul C8b): o rundă
+  // anulată, încasată la casă sau închisă iese din „Plătește masa”.
+  status: OrderStatus
   total: number
   created_at: string
 }

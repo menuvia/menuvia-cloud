@@ -111,6 +111,54 @@ export function withServerOrderTotal<T extends { id: string; total: number }>(
   return orders.map((o) => (o.id === orderId ? { ...o, total } : o))
 }
 
+/**
+ * Statusul CONFIRMAT de server pentru o comandă din sesiune (lotul C8b, a doua
+ * recenzie adversarială). ActiveOrdersBanner poll-uia statusul, dar îl ținea
+ * doar pentru eticheta din listă: o rundă anulată de personal sau încasată la
+ * casă rămânea în „Plătește masa”. Statusul vine și pe payload-ul MINIM (fără
+ * sesiune validă, mig 092), deci e cunoscut chiar când banii nu sunt. Întoarce
+ * ACEEAȘI listă când nu se schimbă nimic (ca withServerOrderTotal). PURĂ.
+ */
+export function withServerOrderStatus<T extends { id: string; status: string }>(
+  orders: T[],
+  orderId: string,
+  status: T['status'],
+): T[] {
+  if (typeof status !== 'string' || status === '') return orders
+  if (!orders.some((o) => o.id === orderId && o.status !== status)) return orders
+  return orders.map((o) => (o.id === orderId ? { ...o, status } : o))
+}
+
+// Filtrul lui begin_table_payment (mig 292): încasează doar comenzile sesiunii
+// cu `status not in ('paid', 'cancelled', 'closed')`. Un status necunoscut (server
+// mai nou) RĂMÂNE în sumă — exact ca pe server, unde orice altă valoare e încasată.
+const NOT_CHARGED_STATUSES: ReadonlyArray<string> = ['paid', 'cancelled', 'closed']
+
+/**
+ * Suma de pe „Plătește masa · X” și baza presetărilor de bacșiș (lotul C8b, a
+ * doua recenzie adversarială). begin_table_payment (mig 292) încasează DOAR
+ * rundele sesiunii care nu sunt paid/cancelled/closed ȘI nu au rânduri în
+ * `order_payments`. Clientul scoate aici tot ce POATE ști: statusul confirmat de
+ * server (withServerOrderStatus — rundă anulată, încasată de ospătar,
+ * închisă) și rundele marcate plătite după confirmarea plății online
+ * (`paidOrderIds`); totalurile sunt deja ale serverului (withServerOrderTotal).
+ * Exemplu: A = 100 servită, B = 40 anulată → 100, nu 140.
+ *
+ * Rezidual, NEacoperit: o rundă cu plăți PARȚIALE (add_partial_payment 258/291,
+ * split pe itemi 229) e scoasă de server din sumă, dar proiecția publică (mig
+ * 092) nu spune nimic despre ele — `orders.paid_amount` se scrie abia la plata
+ * integrală. Pe acest caz butonul poate arăta MAI MULT decât încasează
+ * serverul; PayTableSheet afișează suma serverului înainte de orice plată. PURĂ.
+ */
+export function payableTableTotal(
+  orders: ReadonlyArray<{ id: string; status: string; total: number }>,
+  paidOrderIds: ReadonlySet<string>,
+): number {
+  return orders
+    .filter((o) => !paidOrderIds.has(o.id) && !NOT_CHARGED_STATUSES.includes(o.status))
+    .reduce((s, o) => s + o.total, 0)
+}
+
 export function clearQrSessionSnapshot(token: string): void {
   try {
     sessionStorage.removeItem(storageKey(token))

@@ -32,7 +32,7 @@ import { markUnorderableProducts } from '../lib/optionSelection'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { trName, trMeta, availableMenuLangs, detectBrowserLang, menuBaseLang, normalizeMenuSearch } from '../lib/i18nMenu'
 import type { ResolvedQrToken, Category, Product } from '../lib/qr'
-import type { CartItem, OrderConfirmationPayload } from '../lib/orders'
+import type { CartItem, OrderConfirmationPayload, OrderStatus } from '../lib/orders'
 import {
   loadQrSessionSnapshot,
   saveQrSessionSnapshot,
@@ -40,6 +40,8 @@ import {
   reconcileQrSessionSnapshot,
   snapshotTablePaid,
   withServerOrderTotal,
+  withServerOrderStatus,
+  payableTableTotal,
 } from '../lib/qrSession'
 import {
   makeServerPaidHandler,
@@ -262,6 +264,14 @@ export default function QrMenuPage({ token }: Props) {
     setConfirmation((prev) =>
       prev == null ? prev : (withServerOrderTotal([prev], orderId, total)[0] ?? prev),
     )
+  }
+
+  // Statusul unei runde trimise, CONFIRMAT de server (a doua recenzie a lotului
+  // C8b). Doar ActiveOrdersBanner îl raportează, iar bannerul poll-uiește numai
+  // `previousOrders` (pe ecranul de urmărire nu e montat). Din listă,
+  // payableTableTotal scoate rundele anulate / încasate la casă / închise.
+  function applyServerStatus(orderId: string, status: OrderStatus): void {
+    setPreviousOrders((prev) => withServerOrderStatus(prev, orderId, status))
   }
 
   // RESID-14: o scanare = un rând. `loadQr` se re-execută la schimbarea
@@ -893,6 +903,9 @@ export default function QrMenuPage({ token }: Props) {
             currency={menuCurrency}
             lang={lang}
             onServerTotal={applyServerTotal}
+            // Rundă anulată / încasată la casă / închisă → iese din „Plătește
+            // masa” și din baza bacșișului (payableTableTotal).
+            onServerStatus={applyServerStatus}
             // Coșul poartă „Plătește masa”: la deschidere, totalurile se
             // reîmprospătează imediat (și cele `served`, unde cade reducerea).
             billOpen={showCart}
@@ -1334,7 +1347,8 @@ export default function QrMenuPage({ token }: Props) {
       )}
 
       {/* Sheet bacșiș la „Cere nota" (E1, mig 223): intenția clientului — nu plată.
-          Procente pe totalul comenzilor din sesiune; fără total cunoscut → sume fixe. */}
+          Procente pe suma rundelor încă de plată (payableTableTotal, aceeași ca
+          pe „Plătește masa”); fără sumă cunoscută → sume fixe. */}
       {showTipSheet && ctx && (
         <div
           onClick={() => setShowTipSheet(false)}
@@ -1405,7 +1419,10 @@ export default function QrMenuPage({ token }: Props) {
               {T(lang, 'tip_subtitle')}
             </div>
             {(() => {
-              const base = previousOrders.reduce((sum, o) => sum + o.total, 0)
+              // Aceeași bază ca „Plătește masa”: doar rundele pe care serverul
+              // le mai încasează (payableTableTotal — fără cele anulate, încasate
+              // la casă, închise sau plătite online), nu tot ce s-a comandat.
+              const base = payableTableTotal(previousOrders, paidOrderIds)
               // Plafonul serverului (mig 223) e 2000 — peste el, RPC-ul aruncă
               // TĂCUT bacșișul (v_tip=null) și confirmă ok. Clamp-uim aici ca
               // pe note mari (sau monede slabe) preset-ul de 15% să rămână valid.
@@ -1926,10 +1943,13 @@ export default function QrMenuPage({ token }: Props) {
             // suma de pe buton să corespundă cu ce se încasează (regula de aur).
             // ActiveOrdersBanner le urmărește până la paid/cancelled/closed —
             // și pe `served`, unde cade de obicei reducerea de la notă — plus o
-            // reîmprospătare la deschiderea coșului (billOpen).
-            tableTotal={previousOrders
-              .filter((o) => !paidOrderIds.has(o.id))
-              .reduce((s, o) => s + o.total, 0)}
+            // reîmprospătare la deschiderea coșului (billOpen). Rundele pe care
+            // begin_table_payment (mig 292) NU le încasează — anulate, încasate
+            // la casă, închise (statusul raportat de banner) sau plătite online
+            // — nu intră în sumă (payableTableTotal). NU se văd din client
+            // rundele cu plăți PARȚIALE (order_payments): acolo butonul poate
+            // arăta mai mult; PayTableSheet arată suma serverului.
+            tableTotal={payableTableTotal(previousOrders, paidOrderIds)}
             onPayTable={
               previousOrders.length > 0
                 ? onlinePayEnabled && sessionId != null

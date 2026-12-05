@@ -5,6 +5,7 @@
 // confirmată" stătea deschis — pe o justificare falsă.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, act, screen } from '@testing-library/react'
+import { useState } from 'react'
 
 const { statusMock } = vi.hoisted(() => ({ statusMock: vi.fn() }))
 vi.mock('../../lib/orders', async (importOriginal) => {
@@ -15,6 +16,7 @@ vi.mock('../../lib/orders', async (importOriginal) => {
 import { OrderTracker, ActiveOrdersBanner } from '../OrderTracker'
 import type { OrderConfirmationPayload } from '../../lib/orders'
 import { readableTextOn } from '../../lib/themes'
+import { payableTableTotal, withServerOrderStatus, withServerOrderTotal } from '../../lib/qrSession'
 
 const CONF: OrderConfirmationPayload = {
   id: 'o1',
@@ -409,5 +411,133 @@ describe('ActiveOrdersBanner — banii comenzilor `served` rămân urmăriți (r
     )
     await tick(0)
     expect(statusMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+// A doua recenzie adversarială a lotului C8b: bannerul poll-uia statusul, dar
+// raporta părintelui DOAR totalul, iar „Plătește masa · X” (și baza bacșișului)
+// însuma toate rundele în afara celor plătite online — și una anulată de
+// personal sau încasată de ospătar la casă, pe care begin_table_payment (mig
+// 292) NU o mai încasează: A = 100 servită + B = 40 anulată → butonul spunea
+// 140, PayTableSheet încasa 100.
+// Mutațiile care pică: statusul neraportat (SVS1, SVS3 — rămâne 175);
+// deduplicarea scoasă (SVS1 — `served` re-raportat la fiecare poll rar);
+// raportul și când statusul e deja cel din listă (SVS1 — o3 raportat);
+// raportul doar pe payload-ul complet, lângă bani (SVS2 — payload-ul minim
+// poartă statusul); payableTableTotal fără filtrul pe status (SVS3).
+// Controale pozitive: comanda în lucru rămâne poll-uită la fiecare tick (SVS1),
+// rundele încă deschise rămân în sumă (SVS3: A servită + D în lucru = 110).
+describe('ActiveOrdersBanner — statusul serverului urcă în listă (a doua recenzie C8b)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    statusMock.mockReset()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const callsFor = (id: string): number =>
+    statusMock.mock.calls.filter((c: unknown[]) => c[0] === id).length
+
+  it('SVS1 anularea e raportată o singură dată; un status neschimbat nu se raportează', async () => {
+    const o2: OrderConfirmationPayload = { ...CONF, id: 'o2', short_id: 'DEF456' }
+    const o3: OrderConfirmationPayload = { ...CONF, id: 'o3', short_id: 'GHI789' }
+    statusMock.mockImplementation(async (id: string) => {
+      if (id === 'o1') return { id, short_id: 'ABC123', status: 'cancelled', total: 30 }
+      if (id === 'o2') return { id, short_id: 'DEF456', status: 'served', total: 30 }
+      return { id, short_id: 'GHI789', status: 'new', total: 30 }
+    })
+    const onServerStatus = vi.fn()
+    // Părintele NU preia statusul în listă: deduplicarea e a bannerului.
+    render(
+      <ActiveOrdersBanner
+        orders={[CONF, o2, o3]}
+        accent="#000"
+        onAddMore={() => {}}
+        sessionId="s1"
+        onServerStatus={onServerStatus}
+      />,
+    )
+    await tick(0)
+    await tick(6000 * 6)
+    expect(onServerStatus).toHaveBeenCalledTimes(2)
+    expect(onServerStatus).toHaveBeenCalledWith('o1', 'cancelled')
+    expect(onServerStatus).toHaveBeenCalledWith('o2', 'served')
+    // Anulată = terminală: un singur poll. `served` reluat la ticurile 3 și 6.
+    expect(callsFor('o1')).toBe(1)
+    expect(callsFor('o2')).toBe(3)
+    // Control pozitiv: comanda încă `new` e poll-uită la fiecare tick.
+    expect(callsFor('o3')).toBe(7)
+  })
+
+  it('SVS2 payload minim (fără sesiune): statusul se raportează, totalul nu', async () => {
+    statusMock.mockResolvedValue({ id: 'o1', short_id: 'ABC123', status: 'cancelled' })
+    const onServerStatus = vi.fn()
+    const onServerTotal = vi.fn()
+    render(
+      <ActiveOrdersBanner
+        orders={[CONF]}
+        accent="#000"
+        onAddMore={() => {}}
+        onServerTotal={onServerTotal}
+        onServerStatus={onServerStatus}
+      />,
+    )
+    await tick(0)
+    expect(onServerStatus).toHaveBeenCalledTimes(1)
+    expect(onServerStatus).toHaveBeenCalledWith('o1', 'cancelled')
+    expect(onServerTotal).not.toHaveBeenCalled()
+  })
+
+  // Același cablaj ca în QrMenuPage (applyServerTotal / applyServerStatus +
+  // `tableTotal={payableTableTotal(previousOrders, paidOrderIds)}`, păzit de
+  // clichetul SVS6 din guestPagesRatchet), cu lista ținută de un părinte real.
+  function PayHarness({ initial }: { initial: OrderConfirmationPayload[] }) {
+    const [orders, setOrders] = useState<OrderConfirmationPayload[]>(initial)
+    return (
+      <>
+        <ActiveOrdersBanner
+          orders={orders}
+          accent="#000"
+          onAddMore={() => {}}
+          sessionId="s1"
+          onServerTotal={(id, total) => setOrders((prev) => withServerOrderTotal(prev, id, total))}
+          onServerStatus={(id, status) =>
+            setOrders((prev) => withServerOrderStatus(prev, id, status))
+          }
+        />
+        <span data-testid="payable">{payableTableTotal(orders, new Set<string>())}</span>
+      </>
+    )
+  }
+
+  it('SVS3 runda anulată și cea încasată la casă ies din „Plătește masa”; cele deschise rămân', async () => {
+    const round = (id: string, total: number): OrderConfirmationPayload => ({
+      ...CONF,
+      id,
+      short_id: id.toUpperCase(),
+      total,
+    })
+    const SERVER: Record<string, { status: string; total: number }> = {
+      a: { status: 'served', total: 100 },
+      b: { status: 'cancelled', total: 40 },
+      c: { status: 'paid', total: 25 },
+      d: { status: 'preparing', total: 10 },
+    }
+    statusMock.mockImplementation(async (id: string) => ({ id, short_id: id, ...SERVER[id] }))
+    render(
+      <PayHarness initial={[round('a', 100), round('b', 40), round('c', 25), round('d', 10)]} />,
+    )
+    // Înainte de primul răspuns lista știe doar ce a trimis: 175.
+    expect(screen.getByTestId('payable')).toHaveTextContent(/^175$/)
+    await tick(0)
+    // B anulată de personal și C încasată de ospătar (mark_paid) nu mai sunt
+    // încasate de begin_table_payment: rămân A (servită) + D (în lucru).
+    expect(screen.getByTestId('payable')).toHaveTextContent(/^110$/)
+    await tick(6000 * 3)
+    expect(screen.getByTestId('payable')).toHaveTextContent(/^110$/)
+    // Terminale: câte un singur poll, și după repornirea efectului pe lista nouă.
+    expect(callsFor('b')).toBe(1)
+    expect(callsFor('c')).toBe(1)
   })
 })
