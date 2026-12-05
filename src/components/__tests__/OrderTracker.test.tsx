@@ -507,6 +507,7 @@ describe('ActiveOrdersBanner — statusul serverului urcă în listă (a doua re
           }
         />
         <span data-testid="payable">{payableTableTotal(orders, new Set<string>())}</span>
+        <span data-testid="statuses">{orders.map((o) => o.status).join(',')}</span>
       </>
     )
   }
@@ -539,5 +540,33 @@ describe('ActiveOrdersBanner — statusul serverului urcă în listă (a doua re
     // Terminale: câte un singur poll, și după repornirea efectului pe lista nouă.
     expect(callsFor('b')).toBe(1)
     expect(callsFor('c')).toBe(1)
+  })
+
+  // A treia recenzie a lotului C8b: pe Planurile 1–2 ospătarul închide runda
+  // după servire („Închide comanda”, fără confirmare din `served`), iar plata
+  // se face la casă — `closed` NU înseamnă „plătit”. Bannerul raportează
+  // statusul (și oprește poll-ul, e terminal), dar suma rămâne 140.
+  // Mutația care pică: 'closed' readăugat în NOT_CHARGED_STATUSES (→ 40).
+  // Control pozitiv: statusul chiar a ajuns în lista părintelui („closed,served”)
+  // și runda închisă nu mai e poll-uită — 140 nu vine dintr-un raport ratat.
+  it('SVS8 runda închisă pe Planul 2 rămâne în „Cere nota · X”', async () => {
+    const round = (id: string, total: number): OrderConfirmationPayload => ({
+      ...CONF,
+      id,
+      short_id: id.toUpperCase(),
+      total,
+    })
+    const SERVER: Record<string, { status: string; total: number }> = {
+      a: { status: 'closed', total: 100 },
+      b: { status: 'served', total: 40 },
+    }
+    statusMock.mockImplementation(async (id: string) => ({ id, short_id: id, ...SERVER[id] }))
+    render(<PayHarness initial={[round('a', 100), round('b', 40)]} />)
+    await tick(0)
+    expect(screen.getByTestId('statuses')).toHaveTextContent(/^closed,served$/)
+    expect(screen.getByTestId('payable')).toHaveTextContent(/^140$/)
+    await tick(6000 * 3)
+    expect(screen.getByTestId('payable')).toHaveTextContent(/^140$/)
+    expect(callsFor('a')).toBe(1)
   })
 })

@@ -17,12 +17,18 @@
 //   SVS4  statusul serverului scris peste toată lista sau o listă nouă la
 //         fiecare poll fără schimbare (restart de polling în banner);
 //   SVS5  „Plătește masa” care însumează și rundele anulate / încasate la casă
-//         / închise (A = 100 servită + B = 40 anulată → 140, serverul încasează
-//         100 — a doua recenzie adversarială a lotului C8b) sau care uită
-//         rundele plătite online (`paidOrderIds`).
+//         (A = 100 servită + B = 40 anulată → 140, serverul încasează 100 — a
+//         doua recenzie adversarială a lotului C8b) sau care uită rundele
+//         plătite online (`paidOrderIds`);
+//   SVS7  `closed` tratat ca „plătit” (a treia recenzie): pe Planurile 1–2
+//         ospătarul închide runda după servire, plata se face la casă, deci
+//         „Cere nota · X” și baza bacșișului coborau la 40 în loc de 140 (A =
+//         100 închisă + B = 40 servită), iar cu toate rundele închise la 0.
+//         Mutația care pică: 'closed' readăugat în NOT_CHARGED_STATUSES.
 // Controale pozitive: payload complet cu number ȘI cu string (PostgREST poate
 // întoarce numeric ca string), înlocuirea reală a totalului, rundele deschise
-// (inclusiv un status necunoscut, încasat și de server) rămân însumate.
+// (inclusiv un status necunoscut, încasat și de server) rămân însumate; în
+// SVS7, filtrul pe `paid`/`cancelled` lucrează în continuare lângă `closed`.
 import { describe, it, expect } from 'vitest'
 import {
   serverOrderDiscount,
@@ -107,7 +113,7 @@ describe('withServerOrderStatus — statusul serverului în lista sesiunii', () 
 describe('payableTableTotal — suma de pe „Plătește masa” și baza bacșișului', () => {
   const none = new Set<string>()
 
-  it('SVS5 doar rundele pe care begin_table_payment (mig 292) le mai încasează', () => {
+  it('SVS5 rundele anulate, încasate la casă sau plătite online ies din sumă', () => {
     // Exemplul recenziei: A = 100 servită, B = 40 anulată → 100, nu 140.
     expect(
       payableTableTotal(
@@ -115,13 +121,8 @@ describe('payableTableTotal — suma de pe „Plătește masa” și baza bacși
         none,
       ),
     ).toBe(100)
-    // Rundă încasată de ospătar la casă (mark_paid) și rundă închisă (Planul 2).
-    expect(
-      payableTableTotal(
-        [conf('a', 100), withStatus(conf('b', 40), 'paid'), withStatus(conf('c', 25), 'closed')],
-        none,
-      ),
-    ).toBe(100)
+    // Rundă încasată de ospătar la casă (mark_paid, Planul 3).
+    expect(payableTableTotal([conf('a', 100), withStatus(conf('b', 40), 'paid')], none)).toBe(100)
     // Plătită online, confirmată de server (`paidOrderIds`) — chiar dacă
     // statusul din listă n-a apucat să devină `paid`.
     expect(payableTableTotal([conf('a', 100), conf('b', 40)], new Set(['b']))).toBe(100)
@@ -138,6 +139,38 @@ describe('payableTableTotal — suma de pe „Plătește masa” și baza bacși
     // begin_table_payment (`status not in (...)`), deci rămâne în sumă.
     const unknown = withStatus(conf('x', 7), 'on_hold' as unknown as OrderStatus)
     expect(payableTableTotal([...open, unknown], none)).toBe(10 + 11 + 12 + 13 + 14 + 7)
+  })
+
+  it('SVS7 o rundă `closed` (Planurile 1–2) se plătește tot la casă: rămâne în sumă', () => {
+    // Scenariul recenziei: A = 100 închisă de ospătar după servire, B = 40
+    // servită → „Cere nota · 140” și bacșișul pe 140, nu pe 40.
+    expect(
+      payableTableTotal(
+        [withStatus(conf('a', 100), 'closed'), withStatus(conf('b', 40), 'served')],
+        none,
+      ),
+    ).toBe(140)
+    // Toate rundele închise → suma lor, nu „Cere nota · 0,00 lei” (și nu
+    // presetările fixe de bacșiș în loc de procente).
+    expect(
+      payableTableTotal(
+        [withStatus(conf('a', 100), 'closed'), withStatus(conf('b', 40), 'closed')],
+        none,
+      ),
+    ).toBe(140)
+    // Control pozitiv: lângă o rundă închisă, cele anulate / încasate / plătite
+    // online ies în continuare.
+    expect(
+      payableTableTotal(
+        [
+          withStatus(conf('a', 100), 'closed'),
+          withStatus(conf('b', 40), 'cancelled'),
+          withStatus(conf('c', 25), 'paid'),
+          conf('d', 10),
+        ],
+        new Set(['d']),
+      ),
+    ).toBe(100)
   })
 })
 

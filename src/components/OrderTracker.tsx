@@ -507,10 +507,11 @@ interface ActiveOrdersBannerProps {
   // aceeași semantică ca la OrderTracker).
   onServerTotal?: (orderId: string, total: number) => void
   // Statusul de server al unei comenzi diferă de cel din listă (a doua
-  // recenzie a lotului C8b): o rundă anulată, încasată la casă sau închisă nu
-  // mai e încasată de begin_table_payment (mig 292), deci părintele o scoate
-  // din „Plătește masa”. O SINGURĂ raportare per schimbare; vine și pe
-  // payload-ul minim (fără sesiune), care poartă statusul, nu și banii.
+  // recenzie a lotului C8b): o rundă anulată sau încasată la casă nu se mai
+  // datorează, deci părintele o scoate din „Plătește masa” (payableTableTotal;
+  // una `closed` rămâne — pe Planurile 1–2 se plătește la casă). O SINGURĂ
+  // raportare per schimbare; vine și pe payload-ul minim (fără sesiune), care
+  // poartă statusul, nu și banii.
   onServerStatus?: (orderId: string, status: OrderStatus) => void
   // Coșul e deschis, deci „Plătește masa · X” e pe ecran: la trecerea închis →
   // deschis bannerul reîmprospătează IMEDIAT toate comenzile ne-terminale (și
@@ -617,8 +618,8 @@ function ActiveOrdersBanner({
         if (r.total !== r.known) onServerTotalRef.current?.(r.id, r.total)
       }
       // Statusul urcă în lista părintelui, unde „Plătește masa” și baza
-      // bacșișului scot rundele pe care serverul nu le mai încasează
-      // (payableTableTotal). Independent de bani: payload-ul minim îl are.
+      // bacșișului scot rundele care nu se mai datorează (payableTableTotal:
+      // anulate / încasate). Independent de bani: payload-ul minim îl are.
       for (const r of results) {
         if (!r.status || r.status === r.knownStatus) continue
         if (reportedStatusRef.current[r.id] === r.status) continue

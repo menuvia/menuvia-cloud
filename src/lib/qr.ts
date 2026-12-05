@@ -738,13 +738,23 @@ export interface HappyHourRule {
   max_discount: number | null
 }
 
-/** Regulile Happy Hour active ACUM (server decide ora/zilele). Public/anon. */
-export async function fetchActiveHappyHour(restaurantId: string): Promise<HappyHourRule[]> {
-  const { data, error } = await supabase.rpc('public_happy_hour_now', {
-    p_restaurant_id: restaurantId,
-  })
-  if (error || !data) return []
-  return data as HappyHourRule[]
+/**
+ * Regulile Happy Hour active ACUM (serverul decide ora și ziua, în fusul
+ * localului — mig 324). Public/anon. `null` = citire picată (rețea, RPC):
+ * „nu știu”, nu „fără Happy Hour” — useHappyHourNow păstrează atunci ultimele
+ * reguli pentru afișare, dar nota din coș nu promite nimic pe ele (lotul C8b).
+ * NU aruncă (apelantul o pornește în fundal).
+ */
+export async function fetchActiveHappyHour(restaurantId: string): Promise<HappyHourRule[] | null> {
+  try {
+    const { data, error } = await supabase.rpc('public_happy_hour_now', {
+      p_restaurant_id: restaurantId,
+    })
+    if (error || !Array.isArray(data)) return null
+    return data as HappyHourRule[]
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -815,7 +825,7 @@ export interface TableSessionResult {
  *
  * Fire-and-forget deliberat: o scanare neînregistrată e o cifră lipsă, iar o
  * eroare propagată ar fi meniul stricat pentru oaspetele de la masă. Aceeași
- * semantică ca `fetchActiveHappyHour` din QrMenuPage.
+ * semantică ca `fetchActiveHappyHour` (nu aruncă; o citește useHappyHourNow).
  */
 export async function recordQrScan(restaurantId: string, qrTokenId: string): Promise<void> {
   // NU aruncă NICIODATĂ — nici pe eroare de business, nici pe respingere de

@@ -310,9 +310,9 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
       const cats = combined.menu ?? (await fetchMenuForRestaurant(rid))
       setCategories(cats)
       setLoading(false)
-      // Happy Hour — non-blocking
+      // Happy Hour — non-blocking; o citire picată (`null`) = fără afișare.
       void fetchActiveHappyHour(rid)
-        .then(setHappyHour)
+        .then((rules) => setHappyHour(rules ?? []))
         .catch(() => {})
     } catch (err) {
       console.error('[PublicMenuPage] load error:', err)

@@ -35,6 +35,11 @@
 //        (a doua recenzie a lotului C8b): o rundă anulată sau încasată la casă
 //        nu mai e numărată. Comportamentul e testat pe banner și pe helperul
 //        pur (SVS1–SVS5); aici, doar că pagina chiar îi folosește.
+//   HHR8 Happy Hour pe /q vine din useHappyHourNow, legat de deschiderea
+//        coșului, iar coșul primește DOAR regulile re-confirmate (`cartRules`)
+//        — a treia recenzie a lotului C8b: regulile citite o singură dată la
+//        scanare țineau nota „se aplică la trimitere” și după sfârșitul Happy
+//        Hour-ului. Comportamentul e testat pe hook (HHR1–HHR7).
 //
 // Fiecare verificare pică pe codul de dinainte (alb fix pe bară, condiția
 // `&& orderingAllowed`, lista inline `msg.includes('fetch')`, foaia inline cu
@@ -280,6 +285,22 @@ describe('clichete pe sursa paginilor oaspetelui', () => {
     expect(src.qr).toMatch(
       /setPreviousOrders\(\(prev\) => withServerOrderStatus\(prev, orderId, status\)\)/,
     )
+  })
+
+  it('HHR8 regulile Happy Hour sunt re-citite, iar nota din coș le primește doar confirmate', () => {
+    // Forma veche: o citire în loadQr, într-un state, dat ca atare coșului.
+    // Control pozitiv: tiparele chiar prind forma veche.
+    const ONE_SHOT = /fetchActiveHappyHour\(|setHappyHour\(/
+    const STALE_CART = /happyHour=\{happyHour\}/
+    expect(ONE_SHOT.test('void fetchActiveHappyHour(result.restaurant.id)')).toBe(true)
+    expect(STALE_CART.test('            happyHour={happyHour}')).toBe(true)
+    expect(src.qr).not.toMatch(ONE_SHOT)
+    expect(src.qr).not.toMatch(STALE_CART)
+    // Hook-ul e legat de coș, iar coșul primește regulile re-confirmate.
+    expect(src.qr).toMatch(
+      /const \{ rules: happyHour, cartRules: cartHappyHour \} = useHappyHourNow\(menuRestaurantId, showCart\)/,
+    )
+    expect(src.qr.match(/happyHour=\{cartHappyHour\}/g)?.length).toBe(1)
   })
 })
 

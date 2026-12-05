@@ -75,7 +75,9 @@ export interface QrCartSheetProps {
   timeZone?: string
   /** Regulile Happy Hour active acum (public_happy_hour_now) — DOAR pentru
    *  nota „se aplică la trimitere”; totalul coșului rămâne prețul întreg,
-   *  reducerea o calculează serverul la COMMIT (lotul C8b). */
+   *  reducerea o calculează serverul la COMMIT (lotul C8b). Părintele trimite
+   *  regulile RE-citite la deschiderea coșului (useHappyHourNow `cartRules`),
+   *  nu pe cele de la scanare; listă goală = fără notă. */
   happyHour?: HappyHourRule[]
 }
 
