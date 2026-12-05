@@ -19,10 +19,16 @@
 //        dialogul de înregistrare stă sub `lang="de"`, iar textul Bridge rămâne
 //        sub `lang="ro"`. Mutația care pică: butoanele fără `lang={tcLang}`
 //        (moștenesc `lang="ro"` al rădăcinii).
+//   BLA5 starea de ÎNCĂRCARE (interogările încă în așteptare): spinnerul e
+//        returnat înaintea rădăcinii, deci are propriul `lang` — Planul 2 în
+//        germană cu Bridge-ul căzut → „Se încarcă imprimanta...” sub `lang="ro"`.
+//        Mutația care pică: spinnerul fără înveliș (moștenește limba paginii).
 import { Suspense } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 
+// `pending`: interogările nu se rezolvă niciodată (starea de încărcare, BLA5).
+const dbState = vi.hoisted(() => ({ pending: false }))
 vi.mock('../../lib/supabase', () => {
   function chain() {
     const b: Record<string, unknown> = {}
@@ -32,7 +38,11 @@ vi.mock('../../lib/supabase', () => {
     b.then = (
       onFulfilled: (v: { data: unknown[]; error: null }) => unknown,
       onRejected?: (e: unknown) => unknown,
-    ) => Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected)
+    ) =>
+      (dbState.pending
+        ? new Promise<{ data: unknown[]; error: null }>(() => undefined)
+        : Promise.resolve({ data: [], error: null })
+      ).then(onFulfilled, onRejected)
     return b
   }
   return {
@@ -117,5 +127,19 @@ describe('BridgeTab — atributul lang urmează dicționarul servit', () => {
     const cancel = await screen.findByText(String(commonDe.cancel))
     expect(cancel.closest('[lang]')?.getAttribute('lang')).toBe('de')
     warn.mockRestore()
+  })
+
+  it('BLA5 spinnerul de încărcare poartă limba dicționarului servit', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    dbState.pending = true
+    try {
+      renderTab('de', false)
+      const label = String(bridgeRo.loading_printer)
+      expect(await screen.findByText(label)).toBeInTheDocument()
+      expect(rootLangOf(label)).toBe('ro')
+    } finally {
+      dbState.pending = false
+      warn.mockRestore()
+    }
   })
 })

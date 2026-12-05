@@ -609,10 +609,14 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
   const stats = receiptStatsForRomaniaDay(receipts, new Date())
 
   if (loading && devices.length === 0) {
+    // Același `lang` ca rădăcina de mai jos: și eticheta spinnerului vine din
+    // dicționarul servit (BLA5).
     return (
-      <InlineSpinner
-        label={fiscalEnabled ? 'Se încarcă casa de marcat...' : bt.t('loading_printer')}
-      />
+      <div lang={bt.lang}>
+        <InlineSpinner
+          label={fiscalEnabled ? 'Se încarcă casa de marcat...' : bt.t('loading_printer')}
+        />
+      </div>
     )
   }
 
