@@ -14,9 +14,14 @@
 //        engleză și `lang="en"` — fără el, BLA1 ar trece și cu un `lang="ro"`
 //        scris fix pe rădăcină.
 //   BLA3 Planul 3 cu personalul în engleză: ecran fiscal, `lang="ro"`.
+//   BLA4 textele COMUNE au dicționarul lor: Planul 2 în germană, Bridge-ul
+//        căzut pe română, comunul german încărcat → butonul „Abbrechen” din
+//        dialogul de înregistrare stă sub `lang="de"`, iar textul Bridge rămâne
+//        sub `lang="ro"`. Mutația care pică: butoanele fără `lang={tcLang}`
+//        (moștenesc `lang="ro"` al rădăcinii).
 import { Suspense } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('../../lib/supabase', () => {
   function chain() {
@@ -59,6 +64,7 @@ import { UiLangScope } from '../../i18n/UiLangContext'
 import type { StaffLang } from '../../i18n/langs'
 import bridgeRo from '../../i18n/ns/bridge/ro'
 import bridgeEn from '../../i18n/ns/bridge/en'
+import commonDe from '../../i18n/ns/common/de'
 
 function renderTab(lang: StaffLang, fiscal: boolean) {
   return render(
@@ -99,5 +105,17 @@ describe('BridgeTab — atributul lang urmează dicționarul servit', () => {
     const title = 'Case de marcat înregistrate'
     expect(await screen.findByText(title)).toBeInTheDocument()
     expect(rootLangOf(title)).toBe('ro')
+  })
+
+  it('BLA4 textele comune poartă limba dicționarului lor (germana comună, Bridge căzut)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    renderTab('de', false)
+    const intro = String(bridgeRo.intro_kitchen)
+    expect(await screen.findByText(intro)).toBeInTheDocument()
+    expect(rootLangOf(intro)).toBe('ro')
+    fireEvent.click(screen.getAllByText(String(bridgeRo.register_device))[0])
+    const cancel = await screen.findByText(String(commonDe.cancel))
+    expect(cancel.closest('[lang]')?.getAttribute('lang')).toBe('de')
+    warn.mockRestore()
   })
 })

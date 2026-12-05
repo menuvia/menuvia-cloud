@@ -210,6 +210,12 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
   const pin = fiscalEnabled ? { lang: 'ro' as const } : undefined
   const bt = useT(bridgeNs, pin)
   const tc = useT(commonNs, pin)
+  // Rădăcina filei poartă `lang={bt.lang}`; textele comune (butoanele
+  // Anulează/Șterge/Reîncearcă) vin din ALT dicționar, care se poate încărca
+  // în altă limbă decât cel al Bridge-ului (germana Bridge respinsă, comunul
+  // german încărcat). Atunci le marcăm cu limba lor, altfel ar fi citite pe
+  // regulile românei. Când limbile coincid, moștenesc rădăcina.
+  const tcLang = tc.lang !== bt.lang ? tc.lang : undefined
   // Confirmările: pe Planul 3 butonul de renunțare fixat în română
   // (FISCAL_CONFIRM); pe Planul 2 ambele etichete EXPLICITE, în limba
   // textelor (dialogul e portalat, nu moștenește limba ecranului).
@@ -851,6 +857,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
                     {bt.t('kitchen_toggle')}
                   </label>
                   <button
+                    lang={tcLang}
                     onClick={() => handleDeleteDevice(d.id)}
                     style={btn({
                       background: 'transparent',
@@ -1081,6 +1088,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
                         )}
                         {r.status === 'pending' && (
                           <button
+                            lang={tcLang}
                             onClick={() => handleCancel(r.id)}
                             style={btn({
                               background: 'transparent',
@@ -1207,6 +1215,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
                       <td style={{ padding: '10px 8px', textAlign: 'right' }}>
                         {(t.status === 'error' || t.status === 'cancelled') && (
                           <button
+                            lang={tcLang}
                             onClick={() => handleTicketRetry(t.id)}
                             style={btn({
                               background: 'transparent',
@@ -1222,6 +1231,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
                         )}
                         {t.status === 'pending' && (
                           <button
+                            lang={tcLang}
                             onClick={() => handleTicketCancel(t.id)}
                             style={btn({
                               background: 'transparent',
@@ -1305,6 +1315,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
             </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
               <button
+                lang={tcLang}
                 onClick={() => setShowRegister(false)}
                 style={btn({ background: D.s2, color: D.t2, border: `1px solid ${D.border}` })}
               >
@@ -1651,6 +1662,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
             </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button
+                lang={tcLang}
                 onClick={() => setShowVatMap(false)}
                 style={btn({ background: D.s2, color: D.t2, border: `1px solid ${D.border}` })}
               >
