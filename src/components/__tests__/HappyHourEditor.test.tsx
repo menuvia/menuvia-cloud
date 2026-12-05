@@ -55,15 +55,18 @@
 //        fila reîncarcă lista (cu semnal propriu, deci mărginită), iar când
 //        lista arată rândul cu ID-UL SESIUNII, salvarea e confirmată — chiar cu
 //        altă valoare decât cea trimisă (alt dispozitiv l-a modificat între
-//        timp; un rând cu acest id nu poate fi decât al editorului): editorul se
-//        închide, un toast spune că s-a salvat după ce conexiunea și-a revenit,
-//        regula e în listă, fără o a doua creare. Control: cu 1 ms înainte de
-//        termen totul e încă blocat, nimic reîncărcat. Mutațiile care pică: fără
-//        `Promise.race` cu termenul (blocaj), fără `ctrl.abort()`, verificarea
-//        scoasă (editorul rămânea deschis peste o regulă salvată), toast-ul
-//        scos, sau confirmarea pe VALORI în loc de id (`sameRuleFields`: „nu
-//        s-a salvat” despre o regulă salvată, iar reîncercarea, respinsă cu
-//        23505, ar fi suprascris modificarea celuilalt dispozitiv).
+//        timp; un rând cu acest id nu poate fi decât al editorului, iar singura
+//        încercare a scris valorile ei — cu încercări DIFERITE, conflict,
+//        HHM33): editorul se închide, un toast spune că s-a salvat după ce
+//        conexiunea și-a revenit, regula e în listă, fără o a doua creare.
+//        Control: cu 1 ms înainte de termen totul e încă blocat, nimic
+//        reîncărcat. Mutațiile care pică: fără `Promise.race` cu termenul
+//        (blocaj), fără `ctrl.abort()`, verificarea scoasă (editorul rămânea
+//        deschis peste o regulă salvată), toast-ul scos, sau confirmarea pe
+//        VALORI în loc de id (`sameRuleFields`: „nu s-a salvat” despre o regulă
+//        salvată; reîncercarea, respinsă cu 23505, o suprascria peste
+//        modificarea celuilalt dispozitiv până la HHM32, iar de atunci dă un
+//        conflict).
 //   HHM11 reîncărcarea de verificare nu demontează editorul deschis pe o filă
 //        FĂRĂ reguli: același dialog, aceeași ciornă, fără spinnerul filei, cât
 //        ea e în aer și după ce arată că regula NU a ajuns (atunci: deblocat,
@@ -118,11 +121,12 @@
 //        dacă salvarea a ajuns”, nu „Fără conexiune”), iar reîncercarea
 //        retrimite ACELAȘI id, primește 23505 și MODIFICĂ regula comisă — un
 //        singur rând; modificarea pleacă peste versiunea citită ÎNTÂI din listă
-//        (garda `updated_at`, HHM28), niciodată fără gardă. Control pozitiv:
-//        un REFUZ al serverului (cod 42501) e un răspuns — mesajul lui, nicio
-//        verificare. Mutația care pică: `catch`-ul care trata ORICE eroare
-//        drept refuz (codul de dinainte de a815596: „Fără conexiune” despre o
-//        salvare comisă, nicio verificare).
+//        (garda `updated_at`, HHM28), niciodată fără gardă, și doar fiindcă
+//        rândul are încă valorile încercărilor (altfel conflict, HHM32).
+//        Control pozitiv: un REFUZ al serverului (cod 42501) e un răspuns —
+//        mesajul lui, nicio verificare. Mutația care pică: `catch`-ul care
+//        trata ORICE eroare drept refuz (codul de dinainte de a815596: „Fără
+//        conexiune” despre o salvare comisă, nicio verificare).
 //   HHM20 reîncărcarea de verificare, cu editorul DESCHIS peste ea, nu golește
 //        ce folosește editorul când o sub-cerere pică sau e anulată
 //        (builder-ele supabase-js NU aruncă: `{ data: null, error }`): categoriile
@@ -157,12 +161,14 @@
 //        același id, e respinsă de cheia primară (23505) și devine modificarea
 //        acelui id, cu ce e ACUM în formular — un singur rând, valorile noi,
 //        peste versiunea pe care fila o citește întâi din listă (`stamp: null`
-//        → reîncărcare → garda; recenzia adversarială a lui cdcb6dd). La
-//        fel 23505 pe cheia primară la PRIMA trimitere a unei sesiuni (recenzia
-//        adversarială a lui e750907): id-ul e un UUID proaspăt, deci rândul nu
-//        poate fi decât al ei — aceeași cerere livrată de două ori de transport
-//        (Chromium retrimite o cerere fără răspuns după un reset pe un socket
-//        refolosit), prima livrare comisă: editorul se închide, un singur rând.
+//        → reîncărcare → garda; recenzia adversarială a lui cdcb6dd), fiindcă
+//        rândul are valorile primei încercări (unul schimbat pe alt dispozitiv
+//        = conflict, HHM32). La fel 23505 pe cheia primară la PRIMA trimitere
+//        a unei sesiuni (recenzia adversarială a lui e750907): id-ul e un UUID
+//        proaspăt, deci rândul nu poate fi decât al ei — aceeași cerere livrată
+//        de două ori de transport (Chromium retrimite o cerere fără răspuns
+//        după un reset pe un socket refolosit), prima livrare comisă: editorul
+//        se închide, un singur rând.
 //        Control: 23505 pe ALTĂ constrângere unică (una adăugată mai târziu, ex.
 //        pe nume) e un refuz — mesajul lui, editorul deschis, nicio modificare.
 //        Mutațiile care pică: 23505 tratat ca refuz (editorul blocat: orice
@@ -258,6 +264,32 @@
 //        închide editorul. Mutațiile care pică: ramura „valorile trimise =
 //        salvat” scoasă (conflict fals peste propria salvare) sau ramura RLS
 //        scoasă (conflict fals, la fiecare salvare).
+// Recenzia adversarială a lui 55f115b (o creare care continuă ca modificare
+// scrie doar peste o versiune a SESIUNII, nu peste ce a citit chiar atunci):
+//   HHM32 crearea se comite fără răspuns, verificarea pică; managerul o vede
+//        pe laptop și o OPREȘTE; omul reîncearcă cu același formular — 23505 pe
+//        cheia primară, iar lista citită după arată o versiune pe care sesiunea
+//        n-a trimis-o niciodată: conflict („modificată pe alt dispozitiv”),
+//        NICIO modificare, regula rămâne oprită, ciorna rămâne („Regulă activă
+//        imediat” bifat), cardul arată „OPRITĂ”. Sesiunea stă pe versiunea
+//        laptopului: a doua salvare, deliberată, o suprascrie știind (control
+//        pozitiv; rândul cu valorile unei încercări se modifică direct —
+//        HHM19, HHM23). Mutația care pică: verificarea `own` scoasă din ramura
+//        `stamp: null` (codul lui 55f115b: garda citită cu milisecunde înainte
+//        de scriere se potrivea, regula oprită pornea din nou — mig 077 reducea
+//        iar comenzile QR/de ridicare —, iar editorul se închidea pe „salvat”).
+//   HHM33 o creare fără răspuns cu încercări DIFERITE: prima (20%) se comite
+//        fără răspuns, verificarea pică, telefonul o oprește; omul corectează
+//        la 30% și reîncearcă — respinsă de cheia primară, fără răspuns și ea —,
+//        iar lista arată rândul cu valorile NICIUNEI încercări. Nu se știe care
+//        a ajuns, deci nu e „salvat”: conflict, ciorna (30%) rămâne, nimic
+//        scris; a doua salvare scrie peste versiunea telefonului. Control: cu
+//        încercări IDENTICE, același rând schimbat pe alt dispozitiv e salvat
+//        (`saved_late`, nicio scriere, oprirea rămâne — HHM10 pe două
+//        încercări). Mutațiile care pică: „niciuna = salvat” necondiționat
+//        (codul lui 55f115b: editorul se închidea pe „Regula s-a salvat”,
+//        ciorna de 30% se pierdea, iar în bază rămânea 20%) sau conflict la
+//        orice rând fără valorile vreunei încercări (controlul).
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
@@ -1800,5 +1832,162 @@ describe('editorul Happy Hour (lotul C4a)', () => {
       updated_at: STAMP0,
     })
     expect(h.toasts).toHaveLength(1)
+  })
+
+  it('HHM32 23505 pe cheia primară peste o regulă schimbată pe alt dispozitiv: conflict, nimic scris; a doua salvare, da', async () => {
+    const { user, dlg } = await openNew()
+    const name = within(dlg).getByLabelText('Nume *')
+    await user.type(name, 'Brunch')
+    const active = within(dlg).getByRole('checkbox', { name: promotionsRo.field_active })
+    const create = () => within(dlg).getByRole('button', { name: 'Creează regulă' })
+
+    // INSERT-ul se comite, răspunsul se pierde, iar lista de verificare pică:
+    // „nu se știe”. Regula e deja ACTIVĂ în bază.
+    h.loseNext = true
+    h.fetchPlan = ['fail']
+    await user.click(create())
+    await waitFor(() =>
+      expect(within(dlg).getByRole('alert').textContent).toBe(promotionsRo.err_saveUnverified),
+    )
+    const id = h.createdIds[0]
+    expect(h.rules.find((r: HappyHourRule) => r.id === id)).toMatchObject({
+      is_active: true,
+      updated_at: COMMITTED,
+    })
+
+    // Managerul o vede pe laptop și o OPREȘTE: alt `updated_at`.
+    const LAPTOP = '2026-11-28T11:30:00Z'
+    h.rules = h.rules.map((r: HappyHourRule) =>
+      r.id === id ? { ...r, is_active: false, updated_at: LAPTOP } : r,
+    )
+
+    // Reîncercarea, cu același formular: cheia primară o respinge (23505, cu
+    // răspuns), iar lista citită după arată o versiune pe care sesiunea n-a
+    // trimis-o niciodată. Conflict: nicio modificare, regula rămâne oprită.
+    h.log = []
+    await user.click(create())
+    await waitFor(() =>
+      expect(within(dlg).getByRole('alert').textContent).toBe(promotionsRo.err_ruleChanged),
+    )
+    expect(h.log).toEqual(['create', 'fetch'])
+    expect(h.createdIds).toEqual([id, id])
+    expect(h.updated).toEqual([])
+    expect(h.rules.find((r: HappyHourRule) => r.id === id)).toMatchObject({
+      is_active: false,
+      updated_at: LAPTOP,
+    })
+    // Ciorna rămâne (inclusiv „Regulă activă imediat”), iar cardul din spate
+    // arată oprirea.
+    expect(screen.getByRole('dialog', { name: 'Regulă nouă' })).toBe(dlg)
+    expect(name).toBeEnabled()
+    expect(name).toHaveValue('Brunch')
+    expect(active).toBeChecked()
+    expect(screen.getByText(promotionsRo.status_off)).toBeInTheDocument()
+    expect(h.toasts).toEqual([])
+
+    // Control pozitiv: a doua salvare, deliberată, pleacă peste versiunea
+    // laptopului și o suprascrie știind — tot un singur rând.
+    h.log = []
+    await user.click(create())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(h.log).toEqual(['update', 'fetch'])
+    expect(h.updateGuards).toEqual([LAPTOP])
+    expect(h.rules.find((r: HappyHourRule) => r.id === id)).toMatchObject({ is_active: true })
+    expect(h.rules.filter((r: HappyHourRule) => r.name === 'Brunch')).toHaveLength(1)
+    expect(h.toasts).toEqual([])
+  })
+
+  it('HHM33 crearea fără răspuns cu încercări diferite, peste un rând schimbat pe alt dispozitiv: conflict, nu „salvat”; cu încercări identice, salvat', async () => {
+    const { user, dlg } = await openNew()
+    await user.type(within(dlg).getByLabelText('Nume *'), 'Brunch')
+    const value = within(dlg).getByLabelText('Valoarea reducerii')
+    const create = () => within(dlg).getByRole('button', { name: 'Creează regulă' })
+    // Alt dispozitiv OPREȘTE regula: alt `updated_at`.
+    const stopElsewhere = (ruleId: string, stamp: string) => {
+      h.rules = h.rules.map((r: HappyHourRule) =>
+        r.id === ruleId ? { ...r, is_active: false, updated_at: stamp } : r,
+      )
+    }
+
+    // Prima încercare (20%, toate produsele) se comite, răspunsul se pierde,
+    // iar lista de verificare pică: „nu se știe”. Apoi telefonul o oprește.
+    h.loseNext = true
+    h.fetchPlan = ['fail']
+    await user.click(create())
+    await waitFor(() =>
+      expect(within(dlg).getByRole('alert').textContent).toBe(promotionsRo.err_saveUnverified),
+    )
+    const id = h.createdIds[0]
+    const PHONE = '2026-11-28T11:30:00Z'
+    stopElsewhere(id, PHONE)
+
+    // Omul corectează la 30% și reîncearcă: cheia primară respinge INSERT-ul,
+    // răspunsul se pierde și el, iar lista (reușită acum) arată rândul cu
+    // valorile NICIUNEI încercări (20%, oprită). Nu se știe care a ajuns, deci
+    // nu e „salvat”: conflict, ciorna rămâne, nimic scris.
+    await user.clear(value)
+    await user.type(value, '30')
+    h.loseNext = true
+    h.log = []
+    await user.click(create())
+    await waitFor(() =>
+      expect(within(dlg).getByRole('alert').textContent).toBe(promotionsRo.err_ruleChanged),
+    )
+    expect(h.log).toEqual(['create', 'fetch'])
+    expect(h.createdIds).toEqual([id, id])
+    expect(h.created[1]).toMatchObject({ name: 'Brunch', discount_value: 30 })
+    expect(h.updated).toEqual([])
+    expect(h.toasts).toEqual([])
+    expect(screen.getByRole('dialog', { name: 'Regulă nouă' })).toBe(dlg)
+    expect(value).toBeEnabled()
+    expect(value).toHaveValue('30')
+    expect(h.rules.find((r: HappyHourRule) => r.id === id)).toMatchObject({
+      discount_value: 20,
+      is_active: false,
+      updated_at: PHONE,
+    })
+
+    // A doua salvare, deliberată: pleacă peste versiunea telefonului.
+    h.log = []
+    await user.click(create())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(h.log).toEqual(['update', 'fetch'])
+    expect(h.updateGuards).toEqual([PHONE])
+    expect(h.rules.find((r: HappyHourRule) => r.id === id)).toMatchObject({
+      discount_value: 30,
+      is_active: true,
+    })
+    expect(h.toasts).toEqual([])
+
+    // Control: cu încercări IDENTICE, același scenariu e salvat (HHM10, pe două
+    // încercări) — oricare a ajuns, a scris valorile de acum. Fără nicio
+    // scriere: oprirea telefonului rămâne.
+    await user.click(screen.getByRole('button', { name: 'Regulă nouă' }))
+    const dlg2 = screen.getByRole('dialog', { name: 'Regulă nouă' })
+    await user.type(within(dlg2).getByLabelText('Nume *'), 'Prânz')
+    const create2 = () => within(dlg2).getByRole('button', { name: 'Creează regulă' })
+    h.loseNext = true
+    h.fetchPlan = ['fail']
+    await user.click(create2())
+    await waitFor(() =>
+      expect(within(dlg2).getByRole('alert').textContent).toBe(promotionsRo.err_saveUnverified),
+    )
+    const id2 = h.createdIds[2]
+    expect(id2).not.toBe(id)
+    const PHONE2 = '2026-11-28T11:40:00Z'
+    stopElsewhere(id2, PHONE2)
+    h.loseNext = true
+    h.log = []
+    await user.click(create2())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(h.log).toEqual(['create', 'fetch'])
+    expect(h.createdIds).toEqual([id, id, id2, id2])
+    expect(h.toasts).toEqual([['success', promotionsRo.saved_late]])
+    expect(h.updated).toHaveLength(1)
+    expect(h.rules.find((r: HappyHourRule) => r.id === id2)).toMatchObject({
+      name: 'Prânz',
+      is_active: false,
+      updated_at: PHONE2,
+    })
   })
 })

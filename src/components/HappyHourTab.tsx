@@ -49,9 +49,10 @@ import type promotionsRo from '../i18n/ns/promotions/ro'
 // cdcb6dd, `saveUpdate`): `gone` = regula nu mai e în listă (ștearsă pe alt
 // dispozitiv sau ascunsă de RLS) — aceeași modificare n-are ce schimba;
 // `conflict` = regula a fost modificată pe alt dispozitiv după ce s-a deschis
-// editorul — salvarea n-a suprascris-o, iar sesiunea e re-armată pe rândul
-// proaspăt; `stale_unverified` = rândul nu mai era cel deschis, dar lista nu s-a
-// putut reîncărca.
+// editorul (la o creare: după ce a ajuns în bază, HHM32/HHM33) — salvarea n-a
+// suprascris-o, iar sesiunea e re-armată pe rândul proaspăt;
+// `stale_unverified` = rândul nu mai era cel deschis, dar lista nu s-a putut
+// reîncărca.
 type VerifyResult =
   | { kind: 'not_saved'; create: boolean }
   | { kind: 'unverified' }
@@ -93,9 +94,16 @@ type SavePhase = 'saving' | 'verifying'
 // peste ACEST `updated_at`. `null` = rândul există (23505 pe cheia primară), dar
 // versiunea lui nu s-a citit încă: `saveUpdate` reîncarcă lista înainte să
 // scrie, niciodată o modificare fără gardă.
+// Când modificarea CONTINUĂ o creare, păstrează `attempts`-ul ei (altfel `[]`):
+// pe `stamp: null`, versiunea citită devine gardă doar dacă rândul are încă
+// valorile ciornei sau ale unei încercări (recenzia adversarială a lui
+// 55f115b). O gardă citită cu milisecunde înainte de scriere nu apără de nimic
+// ce s-a schimbat ÎNAINTE de citire: între comiterea târzie și reîncercare,
+// managerul OPREȘTE regula de pe laptop, iar modificarea o repornea tăcut, cu
+// editorul închis pe „salvat” (HHM32).
 type SaveSession =
   | { kind: 'create'; id: string; attempts: RuleFields[] }
-  | { kind: 'update'; id: string; stamp: string | null }
+  | { kind: 'update'; id: string; stamp: string | null; attempts: readonly RuleFields[] }
 type UpdateSession = Extract<SaveSession, { kind: 'update' }>
 // Cum s-a încheiat o cerere de salvare (`sendWithDeadline`).
 type SendResult<T> = { kind: 'answered'; value: T } | { kind: 'unanswered' }
@@ -164,19 +172,21 @@ function isServerAnswer(e: unknown): boolean {
 }
 
 // Rândul din bază are EXACT valorile trimise? (verificarea unei modificări
-// fără răspuns, și a unei creări: CARE încercare a ajuns). Ora vine din `time`
+// fără răspuns, și a unei creări: CARE încercare a ajuns; tot aici, două
+// încercări cu aceleași valori — `handleSave`). Ora vine din `time`
 // cu secunde, zilele ca mulțime, iar sumele din `numeric(10,2)` se compară în
 // bani: comparația e EXACTĂ fiindcă și încercarea poartă deja sume la precizia
 // coloanei — editorul le rotunjește ZECIMAL înainte de trimitere, ca baza
 // (`parseDecimalCents` în `go()`), deci ambele părți au cel mult două zecimale
 // și `Math.round(v * 100)` nu greșește pe niciuna. O nepotrivire falsă NU e
-// inofensivă (recenzia adversarială a lui b3121b8): la o modificare ar cere
-// doar o reîncercare, dar la o CREARE fără răspuns un rând care nu are
-// valorile niciunei încercări trece drept „salvat” (alt dispozitiv l-a
-// modificat, HHM10) — „1,005” trimis ca 1.005 dădea 100 de bani în client și
-// 101 în bază, deci nepotrivire cu FIECARE încercare și „salvat” peste
-// valorile altei încercări (HHM26).
-function sameRuleFields(row: HappyHourRule, f: RuleFields): boolean {
+// inofensivă (recenzia adversarială a lui b3121b8): „1,005” trimis ca 1.005
+// dădea 100 de bani în client și 101 în bază, deci o CREARE fără răspuns nu-și
+// mai recunoștea încercarea de dinainte și se închidea pe „salvat” peste
+// valorile ei (HHM26). Din recenzia lui 55f115b, rândul cu valorile niciunei
+// încercări e „salvat” doar când toate încercările au fost identice (HHM33),
+// deci o nepotrivire falsă ar da acum un conflict fals (încă o salvare), nu o
+// ciornă pierdută.
+function sameRuleFields(row: RuleFields, f: RuleFields): boolean {
   const hm = (v: string) => v.slice(0, 5)
   const cents = (v: number | null) => (v == null ? null : Math.round(Number(v) * 100))
   const daySet = (d: readonly number[]) => [...d].sort((a, b) => a - b).join(',')
@@ -435,7 +445,7 @@ export default function HappyHourTab({ restaurantId, payAtTable }: Props) {
     sessionRef.current =
       target === 'new'
         ? { kind: 'create', id: crypto.randomUUID(), attempts: [] }
-        : { kind: 'update', id: target.id, stamp: target.updated_at }
+        : { kind: 'update', id: target.id, stamp: target.updated_at, attempts: [] }
     setEditing(target)
   }
 
@@ -527,8 +537,17 @@ export default function HappyHourTab({ restaurantId, payAtTable }: Props) {
       if (fresh == null) return { kind: 'unverified' }
       const row = fresh.find((r) => r.id === s.id)
       if (row == null) return ruleGone()
+      s.stamp = row.updated_at
+      // Versiunea citită e garda doar dacă rândul e încă AL SESIUNII: are
+      // valorile ciornei sau ale unei încercări de creare (recenzia adversarială
+      // a lui 55f115b). Valorile niciuneia = alt dispozitiv l-a schimbat după ce
+      // a ajuns în bază, iar omul n-a văzut niciodată versiunea aceea: ca la
+      // `resolveUntouched`, conflict — nimic scris, ciorna rămâne, iar sesiunea
+      // stă pe versiunea citită, deci a doua salvare, deliberată, o suprascrie
+      // știind (HHM32).
+      const own = sameRuleFields(row, rule) || s.attempts.some((f) => sameRuleFields(row, f))
+      if (!own) return { kind: 'conflict' }
       stamp = row.updated_at
-      s.stamp = stamp
     }
     onPhase('saving')
     const guard = stamp
@@ -621,9 +640,15 @@ export default function HappyHourTab({ restaurantId, payAtTable }: Props) {
       // sesiunii există deja, la orice trimitere (`isOwnRowConflict`): de acum
       // editorul scrie regula aceea, cu ce e acum în formular — o modificare pe
       // id, cu confirmarea ei obișnuită. Versiunea rândului nu se știe încă
-      // (`stamp: null`): `saveUpdate` o citește înainte să scrie.
+      // (`stamp: null`): `saveUpdate` o citește înainte să scrie și scrie peste
+      // ea doar dacă rândul are încă valorile unei încercări (`attempts`, HHM32).
       if (isOwnRowConflict(e)) {
-        const next: UpdateSession = { kind: 'update', id: s.id, stamp: null }
+        const next: UpdateSession = {
+          kind: 'update',
+          id: s.id,
+          stamp: null,
+          attempts: s.attempts,
+        }
         sessionRef.current = next
         return saveUpdate(next, rule, onPhase)
       }
@@ -644,6 +669,20 @@ export default function HappyHourTab({ restaurantId, payAtTable }: Props) {
     // Negăsit: reîncercarea retrimite ACELAȘI id, deci o creare comisă abia
     // după această verificare nu se dublează (23505 → modificare).
     if (row == null) return { kind: 'not_saved', create: true }
+    // Valorile acestei încercări: au ajuns (ea, sau una de dinainte cu aceleași
+    // valori).
+    if (sameRuleFields(row, rule)) {
+      finishSaved(true)
+      return { kind: 'saved' }
+    }
+    // De aici rândul nu are valorile de acum; sesiunea continuă ca modificarea
+    // id-ului, peste versiunea pe care tocmai a citit-o verificarea.
+    const next: UpdateSession = {
+      kind: 'update',
+      id: s.id,
+      stamp: row.updated_at,
+      attempts: s.attempts,
+    }
     // Rândul are valorile unei încercări DE DINAINTE, nu ale acesteia (recenzia
     // adversarială a lotului C4a): aceea a ajuns, iar aceasta a fost respinsă
     // de cheia primară — un INSERT nu poate suprascrie un rând —, cu răspunsul
@@ -651,23 +690,32 @@ export default function HappyHourTab({ restaurantId, payAtTable }: Props) {
     // (categoria „Cocktailuri” în loc de toate produsele, alt procent, alt
     // interval) se închidea pe „Regula s-a salvat”, ciorna se pierdea, iar
     // reducerea veche se aplica pe comenzile QR și de ridicare (mig 077). Ca la
-    // 23505-ul primit: modificarea id-ului, cu ce e acum în formular — peste
-    // versiunea pe care tocmai a citit-o verificarea.
-    const earlier = s.attempts.slice(0, -1)
-    if (!sameRuleFields(row, rule) && earlier.some((f) => sameRuleFields(row, f))) {
-      const next: UpdateSession = { kind: 'update', id: s.id, stamp: row.updated_at }
+    // 23505-ul primit: modificarea id-ului, cu ce e acum în formular.
+    if (s.attempts.some((f) => sameRuleFields(row, f))) {
       sessionRef.current = next
       return saveUpdate(next, rule, onPhase)
     }
-    // Valorile acestei încercări, sau ale NICIUNEIA: un rând cu acest id nu
-    // poate fi decât al sesiunii, deci regula s-a creat, iar valori pe care
-    // nu le-a trimis nicio încercare vin de la alt dispozitiv, care a modificat-o
-    // după ce a ajuns. Editorul nu „repară” peste modificarea celuilalt.
-    // Ramura cere o comparație EXACTĂ: o nepotrivire falsă cu toate încercările
-    // ar ajunge aici ca „salvat” — de aceea sumele pleacă deja rotunjite ca în
-    // bază (`go()`, HHM26).
-    finishSaved(true)
-    return { kind: 'saved' }
+    // Valorile NICIUNEIA: un rând cu acest id nu poate fi decât al sesiunii,
+    // deci regula s-a creat, iar valori pe care nu le-a trimis nicio încercare
+    // vin de la alt dispozitiv, care a modificat-o după ce a ajuns. Editorul nu
+    // „repară” peste modificarea celuilalt. „Salvat” e adevărat DOAR dacă
+    // fiecare încercare a purtat valorile de acum — oricare a ajuns, le-a scris
+    // pe ele (HHM10). Cu încercări DIFERITE (recenzia adversarială a lui
+    // 55f115b) nu se știe care a ajuns: poate una de dinainte (20% pe toate
+    // produsele), modificată apoi pe telefon, iar cea de acum (30% pe
+    // „Cocktailuri”) respinsă de cheia primară. „Salvat” închidea editorul peste
+    // valori pe care omul nu le mai voia, cu ciorna pierdută — deci conflict,
+    // ca la o modificare (HHM28): nimic scris, ciorna rămâne, iar a doua
+    // salvare, deliberată, scrie peste versiunea citită acum (HHM33). O
+    // nepotrivire falsă cu o încercare de dinainte ar ajunge tot aici, ca un
+    // conflict fals — de aceea sumele pleacă deja rotunjite ca în bază (`go()`,
+    // HHM26).
+    if (s.attempts.every((f) => sameRuleFields(f, rule))) {
+      finishSaved(true)
+      return { kind: 'saved' }
+    }
+    sessionRef.current = next
+    return { kind: 'conflict' }
   }
 
   // Lotul C4a: confirmarea comună (ui/confirm: dialog real, focus, Escape) în
