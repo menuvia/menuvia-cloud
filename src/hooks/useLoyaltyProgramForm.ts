@@ -5,7 +5,7 @@
 // „Salvează" cu restul formularului, iar `dirty` intră în paza de modificări
 // nesalvate. Citirea e fail-closed ca înainte (`LoadState`): pe orice altceva
 // decât `ready` nimic nu e „murdar" și nimic nu se scrie.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { loyaltyDefaultReward } from '../lib/settingsLang'
 import {
@@ -44,24 +44,36 @@ export interface LoyaltyProgramForm {
   save: () => Promise<{ error: unknown }>
 }
 
+/** Valorile unui program nesalvat; recompensa e în limba de bază a meniului. */
+function loyaltyDefaults(baseLang: string): LoyaltyValues {
+  return { pointsPerLeu: '1', threshold: '100', reward: loyaltyDefaultReward(baseLang) }
+}
+
 export function useLoyaltyProgramForm(
   restaurantId: string,
   enabled: boolean,
   /** Limba de bază a meniului: recompensa implicită e în ea (o vede oaspetele). */
   baseLang: string,
 ): LoyaltyProgramForm {
-  // Valorile implicite ale unui program nesalvat — fixate la prima randare,
-  // ca înainte (cardul le punea o singură dată, în `useState`).
-  const [initial] = useState<LoyaltyValues>(() => ({
-    pointsPerLeu: '1',
-    threshold: '100',
-    reward: loyaltyDefaultReward(baseLang),
-  }))
-  const [values, setValues] = useState<LoyaltyValues>(initial)
-  const [saved, setSaved] = useState<LoyaltyValues>(initial)
+  // Valorile implicite se calculează din limba CURENTĂ, nu se îngheață la
+  // prima randare (recenzia lotului C7c): SettingsTab nu se remontează între
+  // secțiuni și nici la schimbarea restaurantului, deci o limbă de bază
+  // schimbată pe „Aspect meniu” sau alt restaurant (fără program) ar fi
+  // primit recompensa implicită în limba de la deschiderea Setărilor.
+  const [values, setValues] = useState<LoyaltyValues>(() => loyaltyDefaults(baseLang))
+  const [saved, setSaved] = useState<LoyaltyValues>(() => loyaltyDefaults(baseLang))
   const [exists, setExists] = useState(false)
   const [loadState, setLoadState] = useState<LoyaltyLoadState>('loading')
   const [reloadKey, setReloadKey] = useState(0)
+  // Citite la momentul aplicării, nu la montare: limba (pentru citirea fără
+  // rând) și restaurantul URMĂRIT acum (pentru o salvare terminată după o
+  // schimbare de restaurant — rezultatul ei e al lui A, nu al lui B).
+  const baseLangRef = useRef(baseLang)
+  const restaurantIdRef = useRef(restaurantId)
+  useEffect(() => {
+    baseLangRef.current = baseLang
+    restaurantIdRef.current = restaurantId
+  }, [baseLang, restaurantId])
 
   useEffect(() => {
     if (!enabled) return
@@ -87,7 +99,7 @@ export function useLoyaltyProgramForm(
               threshold: String(row.reward_threshold),
               reward: row.reward_description,
             }
-          : initial
+          : loyaltyDefaults(baseLangRef.current)
         setValues(next)
         setSaved(next)
         setExists(row != null)
@@ -101,7 +113,17 @@ export function useLoyaltyProgramForm(
     return () => {
       cancelled = true
     }
-  }, [restaurantId, enabled, reloadKey, initial])
+  }, [restaurantId, enabled, reloadKey])
+
+  // Program fără rând, neatins: urmează limba de bază a meniului. Valorile
+  // tastate de om (`values` ≠ `saved`) nu se ating.
+  useEffect(() => {
+    if (loadState !== 'ready' || exists) return
+    const defaults = loyaltyDefaults(baseLang)
+    if (loyaltyValuesEqual(saved, defaults) || !loyaltyValuesEqual(values, saved)) return
+    setValues(defaults)
+    setSaved(defaults)
+  }, [baseLang, loadState, exists, values, saved])
 
   const state: LoyaltyLoadState = enabled ? loadState : 'idle'
   const dirty = state === 'ready' && !loyaltyValuesEqual(values, saved)
@@ -121,6 +143,7 @@ export function useLoyaltyProgramForm(
       const parsed = parseLoyaltyValues(values)
       if (!parsed.ok) return { error: new Error(parsed.error) }
       const written = values
+      const forId = restaurantId
       const row = {
         restaurant_id: restaurantId,
         ...parsed.fields,
@@ -137,6 +160,10 @@ export function useLoyaltyProgramForm(
             .upsert(row, { onConflict: 'restaurant_id', ignoreDuplicates: true })
         : await supabase.from('loyalty_programs').upsert(row)
       if (error) return { error }
+      // Între timp s-a ales alt restaurant: starea hook-ului e a LUI acum —
+      // „salvat”/„există” ale lui A ar fi făcut programul lui B „nesalvat”
+      // și ar fi ascuns nota „Programul nu e salvat încă” (recenzia C7c).
+      if (restaurantIdRef.current !== forId) return { error: null }
       if (createOnly) {
         setReloadKey((k) => k + 1)
         return { error: null }

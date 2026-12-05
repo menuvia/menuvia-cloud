@@ -5,7 +5,7 @@
 //        (recenzia lotului C7c — varianta strictă HH:MM respingea „9:00" și
 //        „24:00", valori salvate din câmpul vechi cu care oaspeții comandă).
 //        Respinse: formele care dau ZERO sloturi („9", „9.00", „9 AM", gol,
-//        ne-text) și cele fără sens („24:30", „25:00", „09:60", „9:"). Testul
+//        ne-text) și cele fără sens („25:00", „09:60", „9:"). Testul
 //        compară cu `buildPickupSlots` însuși, pe o oră fixă: orice oră
 //        acceptată produce sloturi și ca deschidere, și ca închidere. Mutațiile
 //        care pică: regexul strict de dinainte (`9:00`/`24:00` respinse) sau
@@ -14,6 +14,18 @@
 //        „HH:MM"): „9:00" → „09:00", „9:5" → „09:05", „24:00" → „00:00",
 //        secundele cad; ilizibil → „" (câmp gol cu eroare). Mutația care pică:
 //        valoarea brută dată câmpului (o oră bună ar apărea goală).
+//   SY7  „24:MM" (după miezul nopții, salvat din câmpul vechi) și secundele cu
+//        fracții sunt acceptate și produc sloturi; câmpul `type="time"` arată
+//        „00:MM". Recenzia lotului C7c: „24:30" bloca „Salvează" pe „Comenzi"
+//        deși oaspeții comandă cu el. Mutația care pică: garda veche
+//        `hour === 24 && minute !== 0`. Control pozitiv: „25:00" rămâne
+//        respins (mai strict decât `buildPickupSlots`, deliberat).
+//   SY8  slug-ul se compară NORMALIZAT ca în RPC (mig 148): „bistro-test-",
+//        „Bistro--Test" = slug-ul salvat → fără RPC și fără confirmare;
+//        normalizarea dă adresa din titlu („pizza--roma" → „pizza-roma").
+//        Mutația care pică: comparația pe textul brut (de dinainte). Control
+//        pozitiv: un slug cu adevărat nou cere RPC și confirmare; un text care
+//        se normalizează la gol tot pleacă la server (îl refuză cu mesaj).
 //   SY2  minutele: doar un întreg ÎN plajă intră în formular; gol, fracție,
 //        sub/peste plajă = `null` (câmpul păstrează textul, nu sare înapoi).
 //        Mutația care pică: `parseInt` lejer („20.5" → 20, „45abc" → 45).
@@ -34,8 +46,10 @@ import {
   isPickupTime,
   parseMinutes,
   pickupTimeInputValue,
+  normalizeSlugLikeServer,
   sectionHasFormFields,
   slugChangeNeedsConfirm,
+  slugNeedsRpc,
 } from '../settingsForm'
 import { buildPickupSlots } from '../pickupSlots'
 import { surfaceFor } from './planSurfaceFixtures'
@@ -67,7 +81,7 @@ describe('settingsForm — ridicarea', () => {
       expect(slots(bad, '23:00'), `${bad} ca deschidere`).toBe(0)
     }
     // Fără sens (sau ne-text) — respinse, deși unele s-ar citi cumva.
-    for (const bad of ['24:30', '25:00', '09:60', '9:', '-1:00', null, undefined, 900])
+    for (const bad of ['25:00', '24:60', '09:60', '9:', '-1:00', null, undefined, 900])
       expect(isPickupTime(bad), String(bad)).toBe(false)
   })
 
@@ -80,6 +94,25 @@ describe('settingsForm — ridicarea', () => {
     expect(pickupTimeInputValue(' 09:00')).toBe('09:00')
     for (const bad of ['9', '9.00', '', '25:00', null, undefined])
       expect(pickupTimeInputValue(bad), String(bad)).toBe('')
+  })
+
+  it('SY7: „24:MM" și secundele cu fracții sunt ore valide', () => {
+    const now = new Date('2026-11-28T06:00:00Z')
+    const slots = (start: string, end: string) =>
+      buildPickupSlots(
+        { min_lead_time_minutes: 20, slot_interval_minutes: 15, open_hours: { start, end } },
+        now,
+        'Europe/Bucharest',
+      ).length
+    for (const ok of ['24:30', '24:59', '12:30:15.250']) {
+      expect(isPickupTime(ok), ok).toBe(true)
+      expect(slots('08:00', ok), `${ok} ca închidere`).toBeGreaterThan(0)
+    }
+    expect(pickupTimeInputValue('24:30')).toBe('00:30')
+    expect(pickupTimeInputValue('12:30:15.250')).toBe('12:30')
+    // Control pozitiv: fără sens rămâne respins.
+    expect(isPickupTime('25:00')).toBe(false)
+    expect(isPickupTime('12:30:15.2500')).toBe(false)
   })
 
   it('SY2: minutele intră în formular doar ca întreg în plajă', () => {
@@ -126,5 +159,27 @@ describe('settingsForm — secțiunile și slug-ul', () => {
     expect(slugChangeNeedsConfirm(null, 'bistro-nou')).toBe(false)
     expect(slugChangeNeedsConfirm(undefined, 'bistro-nou')).toBe(false)
     expect(slugChangeNeedsConfirm('', 'bistro-nou')).toBe(false)
+  })
+})
+
+describe('settingsForm — slug-ul normalizat ca serverul', () => {
+  it('SY8: slug-ul care se normalizează la cel salvat nu cere nici RPC, nici confirmare', () => {
+    expect(normalizeSlugLikeServer('bistro-test-')).toBe('bistro-test')
+    expect(normalizeSlugLikeServer(' Pizza--Roma ')).toBe('pizza-roma')
+    expect(normalizeSlugLikeServer('pizza---bar')).toBe('pizza-bar')
+    expect(normalizeSlugLikeServer(null)).toBe('')
+    for (const same of ['bistro-test-', '-bistro-test', 'bistro--test', 'Bistro-Test', 'bistro-test']) {
+      expect(slugNeedsRpc('bistro-test', same), same).toBe(false)
+      expect(slugChangeNeedsConfirm('bistro-test', same), same).toBe(false)
+    }
+    // Control pozitiv: un slug cu adevărat nou.
+    expect(slugNeedsRpc('bistro-test', 'bistro-nou-')).toBe(true)
+    expect(slugChangeNeedsConfirm('bistro-test', 'bistro-nou-')).toBe(true)
+    // Gol după normalizare: serverul îl refuză cu mesaj — nu se aruncă tăcut,
+    // dar nici nu se confirmă o adresă care n-ar exista.
+    expect(slugNeedsRpc('bistro-test', '---')).toBe(true)
+    expect(slugChangeNeedsConfirm('bistro-test', '---')).toBe(false)
+    // Câmp gol: nimic de trimis.
+    expect(slugNeedsRpc('bistro-test', '  ')).toBe(false)
   })
 })

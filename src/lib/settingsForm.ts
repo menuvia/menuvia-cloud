@@ -8,14 +8,18 @@
 // (2) Orele și intervalele ridicării: un „9" (fără minute) ajungea în
 //     `pickup_settings.open_hours`, iar `buildPickupSlots` (lib/pickupSlots.ts)
 //     întorcea atunci ZERO sloturi — oaspeții nu mai puteau comanda pentru
-//     ridicare, fără niciun avertisment. Validarea acceptă EXACT ce citește
-//     `buildPickupSlots` (nu mai strict: o oră salvată care merge pentru
-//     oaspeți nu are voie să blocheze „Salvează"). Intervalele de minute
+//     ridicare, fără niciun avertisment. Validarea acceptă orele pe care
+//     `buildPickupSlots` le citește cu sens, inclusiv „24:30" (00:30 după
+//     miezul nopții); e DELIBERAT mai strictă la ce n-are sens („25:00",
+//     „9:60"): un asemenea program vechi, deși produce sloturi, blochează
+//     „Salvează" pe „Comenzi" până e retastat. Intervalele de minute
 //     aruncau orice tastă în afara plajei, deci câmpul nu putea fi golit sau
 //     retastat.
 // (3) Schimbarea slug-ului: adresa veche /m/<slug> nu are alias (mig 096b,
 //     `get_restaurant_by_slug` rezolvă doar slug-ul curent), deci QR-ul general
-//     tipărit, linkurile publicate și pagina de rezervări mor imediat.
+//     tipărit, linkurile publicate și pagina de rezervări mor imediat. Se
+//     compară slug-urile NORMALIZATE ca în RPC (mig 148): „bistro-test-" e
+//     tot „bistro-test", deci nicio confirmare și niciun RPC.
 // ─────────────────────────────────────────────────────────────
 import type { SettingsSection } from './dashboardNav'
 import type { PlanSurface } from './planSurface'
@@ -36,11 +40,14 @@ export const PICKUP_SLOT_RANGE: MinutesRange = { min: 5, max: 60 }
 // 09:05), secundele sunt opționale (le poate întoarce un <input type="time">
 // cu `step`; `buildPickupSlots` le ignoră). „24:00" e miezul nopții de la
 // capătul zilei (Date.UTC trece ora 24 în ziua următoare, ca „00:00" pe
-// ramura peste miezul nopții, mig 201). Recenzia lotului C7c: varianta strictă
+// ramura peste miezul nopții, mig 201); la fel „24:30" = 00:30 a doua zi,
+// aceeași fereastră ca „00:30". Secundele pot avea fracții („12:30:15.250",
+// `step` sub o secundă). Recenzia lotului C7c: varianta strictă
 // (doar HH:MM, 00–23) respingea valori salvate cu care oaspeții COMANDĂ, iar
-// câmpul `type="time"` le afișa goale, cu eroare. Respinse rămân DOAR formele
-// care dau ZERO sloturi („9", „9.00", „9 AM", gol) și cele fără sens.
-const PICKUP_TIME = /^(\d{1,2}):(\d{1,2})(?::[0-5]\d)?$/
+// câmpul `type="time"` le afișa goale, cu eroare. Respinse rămân formele care
+// dau ZERO sloturi („9", „9.00", „9 AM", gol) și cele fără sens („25:00",
+// „9:60") — acestea din urmă mai strict decât `buildPickupSlots`, deliberat.
+const PICKUP_TIME = /^(\d{1,2}):(\d{1,2})(?::[0-5]\d(?:\.\d{1,3})?)?$/
 
 function parsePickupTime(value: unknown): { hour: number; minute: number } | null {
   if (typeof value !== 'string') return null
@@ -49,11 +56,11 @@ function parsePickupTime(value: unknown): { hour: number; minute: number } | nul
   if (!m) return null
   const hour = Number(m[1])
   const minute = Number(m[2])
-  if (minute > 59 || hour > 24 || (hour === 24 && minute !== 0)) return null
+  if (minute > 59 || hour > 24) return null
   return { hour, minute }
 }
 
-/** O oră de ridicare pe care `buildPickupSlots` o citește (produce sloturi). */
+/** O oră de ridicare validă (citită cu sens de `buildPickupSlots`). */
 export function isPickupTime(value: unknown): value is string {
   return parsePickupTime(value) != null
 }
@@ -64,8 +71,8 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
  * Valoarea dată unui `<input type="time">`: acesta acceptă DOAR „HH:MM" și
  * golește orice altceva (sanitizarea browserului), deci o oră salvată „9:00"
  * apărea ca un câmp gol. Se completează cu zero („9:00" → „09:00", „9:5" →
- * „09:05"), „24:00" se arată „00:00" (aceeași fereastră pe ramura peste miezul
- * nopții), iar o oră ilizibilă dă „" — câmpul gol cu eroarea de sub el.
+ * „09:05"), „24:MM" se arată „00:MM" (aceeași fereastră pe ramura peste
+ * miezul nopții), iar o oră ilizibilă dă „" — câmpul gol cu eroarea de sub el.
  * Doar afișare: formularul păstrează valoarea salvată până o schimbă omul.
  */
 export function pickupTimeInputValue(value: unknown): string {
@@ -117,14 +124,42 @@ export function sectionHasFormFields(
 }
 
 /**
+ * Slug-ul exact cum îl va scrie `change_restaurant_slug` (mig 148): litere mici,
+ * orice șir de caractere non-alfanumerice → o cratimă, fără cratime la capete.
+ * Câmpul păstrează la tastare cratimele duble/finale („bistro-test-"), deci o
+ * comparație pe textul brut vedea o „schimbare" pe care serverul o anulează.
+ */
+export function normalizeSlugLikeServer(raw: string | null | undefined): string {
+  return (raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+/**
+ * Câmpul de slug cere RPC-ul: are text și, normalizat, diferă de slug-ul
+ * salvat. Un text care se normalizează la gol tot pleacă la server (care îl
+ * refuză cu mesaj), ca înainte — nu se aruncă tăcut.
+ */
+export function slugNeedsRpc(
+  saved: string | null | undefined,
+  next: string | null | undefined,
+): boolean {
+  if ((next ?? '').trim() === '') return false
+  return normalizeSlugLikeServer(next) !== normalizeSlugLikeServer(saved)
+}
+
+/**
  * Schimbarea slug-ului cere confirmare doar când există o adresă VECHE care
- * moare: un restaurant fără slug salvat n-are încă linkuri de pierdut.
+ * moare: un restaurant fără slug salvat n-are încă linkuri de pierdut, iar un
+ * slug care se normalizează la cel salvat (sau la nimic) nu schimbă adresa.
  */
 export function slugChangeNeedsConfirm(
   saved: string | null | undefined,
   next: string | null | undefined,
 ): boolean {
-  const before = (saved ?? '').trim()
-  const after = (next ?? '').trim()
+  const before = normalizeSlugLikeServer(saved)
+  const after = normalizeSlugLikeServer(next)
   return before !== '' && after !== '' && after !== before
 }

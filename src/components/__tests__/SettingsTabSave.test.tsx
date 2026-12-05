@@ -73,6 +73,11 @@
 //        neatins și apare în câmpuri. O modificare tastată (`dirty`) rămâne
 //        upsert simplu (SJ7). Mutațiile care pică: upsert-ul simplu pe
 //        creare, sau recitirea scoasă (câmpurile ar rămâne pe implicite).
+//   SJ19 un slug care se normalizează la cel salvat („bistro-test-", spațiu
+//        tastat la capăt) nu deschide avertismentul „adresa veche nu va mai
+//        funcționa" și nu cheamă RPC-ul; restul formularului se salvează.
+//        Mutația care pică: comparația pe textul brut (de dinainte). Controlul
+//        pozitiv e SJ1/SJ2 (slug cu adevărat nou → confirmare + RPC).
 // Recenzia lotului C7c (a treia rundă; VK1–VK4 și VJ1–VJ3, pe editorul real,
 // sunt în VatRatesEditor.reload.test.tsx):
 //   VK5  alt restaurant (schimbat și de pe o secțiune unde editorul de cote e
@@ -342,6 +347,19 @@ describe('SettingsTab — schimbarea slug-ului (lotul C7c)', () => {
     const hint = screen.getByText(/QR-urile meselor nu sunt afectate/)
     expect(hint.id).not.toBe('')
     expect(slug).toHaveAttribute('aria-describedby', hint.id)
+    await user.click(topSave())
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1))
+    expect(h.confirm).not.toHaveBeenCalled()
+    expect(h.changeSlug).not.toHaveBeenCalled()
+  })
+
+  it('SJ19: slug-ul normalizat la cel salvat — nici avertisment, nici RPC', async () => {
+    const user = userEvent.setup()
+    const onUpdate = onUpdateOk()
+    render(tab('menu', { onUpdate }))
+    const slug = screen.getByLabelText('Adresa meniului (slug)')
+    await user.type(slug, ' ')
+    expect(slug).toHaveValue('bistro-test-')
     await user.click(topSave())
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1))
     expect(h.confirm).not.toHaveBeenCalled()

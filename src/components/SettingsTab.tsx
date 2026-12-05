@@ -17,7 +17,9 @@ import {
   parseMinutes,
   pickupTimeInputValue,
   sectionHasFormFields,
+  normalizeSlugLikeServer,
   slugChangeNeedsConfirm,
+  slugNeedsRpc,
 } from '../lib/settingsForm'
 import { loyaltyNeedsSave } from '../lib/loyaltyProgramForm'
 import { useLoyaltyProgramForm } from '../hooks/useLoyaltyProgramForm'
@@ -548,8 +550,9 @@ export default function SettingsTab({
     // Slug-ul are flux separat (RPC change_restaurant_slug — PR 1B 096B revocă
     // UPDATE column-level pe restaurants.slug). Rulăm slug-ul ÎNAINTE: dacă
     // eșuează (slug ocupat), abortăm și nu mai trimitem celelalte câmpuri.
-    const slugChanged =
-      typeof form.slug === 'string' && form.slug.trim() !== '' && form.slug !== restaurant.slug
+    // Comparat NORMALIZAT ca în RPC (mig 148): „bistro-test-" e același slug,
+    // deci nici confirmare, nici RPC (recenzia lotului C7c).
+    const slugChanged = typeof form.slug === 'string' && slugNeedsRpc(restaurant.slug, form.slug)
     // 2) Adresa veche nu are alias (mig 096b; `get_restaurant_by_slug` rezolvă
     //    doar slug-ul curent): tot ce o poartă moare imediat. Întrebăm ÎNAINTE
     //    de RPC; „Anulează" nu salvează nimic (lotul C7c).
@@ -557,7 +560,7 @@ export default function SettingsTab({
       const host = siteHost()
       const ok = await confirm({
         title: st.t('slug_confirmTitle', {
-          next: `${host}/m/${String(form.slug).replace(/^-+|-+$/g, '')}`,
+          next: `${host}/m/${normalizeSlugLikeServer(form.slug)}`,
         }),
         description: st.t('slug_confirmDesc', {
           old: `${host}/m/${restaurant.slug ?? ''}`,
