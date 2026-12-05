@@ -75,7 +75,11 @@ Ce face installer-ul:
   imprimantei, modul file, folderele) în loc să-l înlocuiască tăcut cu fișierul
   brut din Descărcări. Un config existent se schimbă din „Configurare Menuvia
   Bridge” (cheia nouă a unui dispozitiv re-înregistrat se lipește la „Device
-  secret”; wizardul arată coada cheii pe care o păstrează);
+  secret”; wizardul arată coada cheii pe care o păstrează) — **cu click dreapta →
+  „Executare ca administrator”**: config.json stă în `C:\Program Files\`, iar
+  scurtătura pornită normal nu are drept de scriere acolo, deci salvarea pică și
+  cheia nouă NU se păstrează (doar wizardul de la finalul installer-ului rulează
+  deja ca administrator);
 - rulează wizardul `--setup` la final: cu `config.json` prezent, valorile lui sunt
   cele implicite (Enter = păstrează); fără el, owner-ul le introduce de mână;
 - apoi **pornește bridge-ul** (bifa „Pornește Menuvia Bridge acum”, după wizard)
@@ -100,9 +104,16 @@ Ce face installer-ul:
    `fiscalnet.required: false` (PC fără FiscalNet: bucla nu ridică bonuri fiscale,
    le lasă pentru casa de marcat).
 3. Rulează `menuvia-bridge-setup.exe`: installer-ul ia config.json (doar la prima
-   instalare), wizardul îl preia — pe Planul 3 doar Enter, pe Planul 2 se tastează
-   IP-ul imprimantei termice. Wizardul arată coada cheii (`…a1b2`): trebuie să fie
-   cea din fereastra panoului.
+   instalare), wizardul îl preia — la o instalare NOUĂ pe Planul 3 doar Enter, pe
+   Planul 2 se tastează IP-ul imprimantei termice. Wizardul arată coada cheii
+   (`…a1b2`): trebuie să fie cea din fereastra panoului.
+   **PC care era deja instalat doar pentru bucătărie (Planul 2) și trece pe
+   Planul 3**: installer-ul PĂSTREAZĂ configul vechi, cu `fiscalnet.required:
+   false`, iar wizardul pornește de la el — la întrebarea „FiscalNet (casa de
+   marcat) e instalat pe acest PC?” implicitul e `nu`, deci un Enter lasă bonurile
+   fiscale neridicate (rămân în coadă). Răspunde explicit `da` și completează
+   transportul. Lipirea cheii noi singură NU schimbă această setare; rulează
+   „Configurare Menuvia Bridge” ca administrator (vezi mai sus).
 4. La final rămâne bifat „Pornește Menuvia Bridge acum” (altfel: Start → Menuvia
    Bridge → „Pornește bridge-ul”, sau repornire). Opțional, Start → Menuvia Bridge →
    `Verificare conexiune (check)` → vede Supabase + FiscalNet (pe Planul 2:

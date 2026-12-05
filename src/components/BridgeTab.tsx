@@ -610,8 +610,12 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
     )
   }
 
+  // `lang` = limba dicționarului SERVIT (`bt.lang`), nu cea cerută: dacă
+  // încărcarea germanei pică, textele rămân în română, iar fără atribut ar
+  // moșteni `<html lang="de">` și cititorul de ecran le-ar pronunța pe reguli
+  // germane (recenzia CodeRabbit pe #398, teste BLA1–BLA3).
   return (
-    <div style={{ maxWidth: 1100 }}>
+    <div lang={bt.lang} style={{ maxWidth: 1100 }}>
       {/* Header */}
       <div
         style={{
