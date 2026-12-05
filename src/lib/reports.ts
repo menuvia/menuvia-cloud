@@ -90,9 +90,16 @@ export interface CsvOptions extends Partial<CsvDialect> {
 export function csvCell(v: unknown, opts: Partial<CsvDialect> = {}): string {
   const sep = opts.sep ?? ','
   const decimal = opts.decimal ?? '.'
+  // Quoting-ul standard, COMUN textului și numerelor: un număr cu virgula
+  // zecimală sub separatorul „,” (`{ decimal: ',' }` cu separatorul implicit)
+  // ieșea „3,1” fără ghilimele și rupea rândul în două coloane (recenzia
+  // CodeRabbit pe #397).
+  const quote = (s: string): string =>
+    s.includes(sep) || /["\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   if (v == null) return ''
-  // Numerele nu sunt injecție de formulă.
-  if (typeof v === 'number') return decimal === '.' ? v.toString() : v.toString().replace('.', decimal)
+  // Numerele nu sunt injecție de formulă: fără apostrof, doar quoting-ul.
+  if (typeof v === 'number')
+    return quote(decimal === '.' ? v.toString() : v.toString().replace('.', decimal))
   let s = String(v)
   // Anti formula-injection: o celulă care începe cu = + - @ (sau tab/CR) e
   // interpretată ca formulă de Excel/Sheets (ex. un produs numit „=HYPERLINK(...)").
@@ -100,8 +107,7 @@ export function csvCell(v: unknown, opts: Partial<CsvDialect> = {}): string {
   // Excepția: o sumă negativă deja formatată („-3,50”) e un NUMĂR, nu o
   // formulă — cu apostrof, Excel o lua drept text și n-o mai aduna.
   if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(?:[.,]\d+)?%?$/.test(s)) s = `'${s}`
-  if (s.includes(sep) || /["\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
-  return s
+  return quote(s)
 }
 
 /**

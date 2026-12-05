@@ -250,6 +250,17 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
     to: string
     totals: Map<string, DayTotals>
   } | null>(null)
+  // Perioada și intervalul pentru care au fost cerute datele de pe ecran
+  // (`metrics` & co.): exporturile le poartă în titlu și în numele fișierului.
+  // Intervalul recalculat la randare NU e al datelor: pe „Azi” încărcat la
+  // 23:50, o randare de după miezul nopții (ex. schimbarea limbii, care nu
+  // reîncarcă) îl muta pe ziua următoare, iar fișierul cu vânzările de ieri
+  // purta data de azi (recenzia CodeRabbit pe #397).
+  const [loadedRange, setLoadedRange] = useState<{
+    period: Period
+    from: string
+    to: string
+  } | null>(null)
   // Graficul are FIECARE zi a intervalului (lotul C6a): o zi închisă e o bară
   // de 0, nu dispare; peste 62 de zile, o bară pe săptămână.
   const series = useMemo(
@@ -454,6 +465,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
         waiterOrders,
         avgTicket,
       })
+      setLoadedRange({ period, from: range.from, to: range.to })
 
       // ── Totalurile pe zi ale graficului (agregare client-side) ──
       // Comenzile (count) pe ziua created_at; venitul pe ziua paid_at
@@ -575,6 +587,9 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
   }, [restaurantId, period, custom.from, custom.to, fiscalReports, timeZone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const range = reportPeriodRange(period, custom, timeZone)
+  // Exporturile descriu DATELE încărcate (`loadedRange`); înaintea primei
+  // încărcări (butoanele sunt oricum dezactivate), perioada de pe ecran.
+  const exportRange = loadedRange ?? { period, from: range.from, to: range.to }
 
   useEffect(() => {
     void load()
@@ -582,13 +597,13 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
 
   // ─── Export CSV ──────────────────────────────────────────────
   function exportCsv() {
-    const label = periodLabelT(tr, locale, period, range.from, range.to)
+    const label = periodLabelT(tr, locale, exportRange.period, exportRange.from, exportRange.to)
     // Separatorul și virgula zecimală urmează limba UTILIZATORULUI (formatul,
     // ca `locale`), nu limba dicționarului servit.
     const { filename, content } = buildReportCsv(
       tr,
       label,
-      range,
+      exportRange,
       { metrics, topProducts, waiterSales, categorySales, hourlySales },
       reportCsvDialect(uiLang),
     )
@@ -605,7 +620,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       // Fonturile standard jsPDF nu au ă/ș/ț — fără patch, etichetele și numele
       // de produse ieșeau cu caractere rupte în raportul exportat.
       patchPdfDiacritics(doc)
-      const label = periodLabelT(tr, locale, period, range.from, range.to)
+      const label = periodLabelT(tr, locale, exportRange.period, exportRange.from, exportRange.to)
       const m = metrics
       const txt = reportPdfText(tr, m)
 
@@ -675,7 +690,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       doc.setFontSize(8)
       doc.setTextColor(150, 150, 150)
       doc.text(txt.disclaimer, 20, y + 10)
-      doc.save(reportPdfFilename(tr, range.from, range.to))
+      doc.save(reportPdfFilename(tr, exportRange.from, exportRange.to))
     } catch (e) {
       console.error('PDF export failed', e)
       setExportError(true)

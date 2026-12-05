@@ -34,6 +34,16 @@
 //        filei, iar butoanele intervalului au `aria-pressed`. Control: la
 //        prima montare, „30 zile” e apăsat. Mutația care pică: `useState(30)`
 //        readus în locul `useSessionChoice`.
+//   XR1  recenzia CodeRabbit pe #397 (prefixul XR: verificat cu grep în src/,
+//        tests/, e2e/, supabase/, docs și CLAUDE.md, nefolosit înainte; XR2–XR4
+//        în ReportsLang.test.tsx, dailySeries.test.ts și reports.test.ts):
+//        rezumatul și graficul au ACEEAȘI fereastră. Dublura aplică filtrele de
+//        interval pe `day`, ca serverul, iar datele au și ziua de MÂINE (o
+//        cerere pornită înainte de miezul nopții și citită după): cardurile
+//        arată 03.11 + azi (250 lei, nu 750), iar graficul însumează tot 250.
+//        Mutația care pică: `.lte('day', today)` scos din cerere (cardurile
+//        numără și ziua de mâine, graficul nu). Control POZITIV: capătul de sus
+//        e INCLUS — ziua de azi (50 lei) e în carduri și pe ultimul punct.
 // Ceasul e FIX (doar `Date`, 15 nov 2026 la prânz): fereastra de 30 de zile
 // conține 03.11, ziua din date, oricând ar rula CI-ul. `sessionStorage` se
 // golește înaintea fiecărui test (intervalul ales se păstrează pe sesiune).
@@ -43,15 +53,25 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const h = vi.hoisted(() => ({ result: vi.fn() }))
+// Un filtru de interval cerut de filă: [coloană, operator, valoare].
+type RangeFilter = [string, 'gte' | 'lte', unknown]
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }))
 vi.mock('../../lib/supabase', () => ({
   supabase: {
     from: (table: string) => {
       const b: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'gte', 'order', 'limit']) b[m] = () => b
+      // Filtrele de interval cerute ajung la rezultat: XR1 simulează serverul,
+      // care le aplică; ceilalți le ignoră.
+      const range: RangeFilter[] = []
+      for (const m of ['select', 'eq', 'order', 'limit']) b[m] = () => b
+      for (const op of ['gte', 'lte'] as const)
+        b[op] = (col: string, val: unknown) => {
+          range.push([col, op, val])
+          return b
+        }
       b.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
-        Promise.resolve(h.result(table)).then(ok, ko)
+        Promise.resolve(h.result(table, range)).then(ok, ko)
       return b
     },
   },
@@ -347,5 +367,46 @@ describe('Statistici în limba personalului', () => {
     expect(await screen.findByText('Ultimele 7 zile')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '7 zile' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '30 zile' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('XR1: rezumatul și graficul au aceeași fereastră — ziua de mâine nu intră nicăieri', async () => {
+    const base = DATA.v_daily_orders!.data[0] as Record<string, unknown>
+    const day = (d: string, orders: number, lei: number): Record<string, unknown> => ({
+      ...base,
+      day: d,
+      total_orders: orders,
+      revenue: lei,
+      qr_orders: 0,
+      cash_revenue: lei,
+      voucher_revenue: 0,
+    })
+    // 03.11 (4 comenzi, 200 lei), AZI (1, 50 lei) și ziua de MÂINE (5, 500 lei):
+    // ceasul e fixat pe 15 nov, iar serverul a trecut de miezul nopții înaintea
+    // citirii (sau ceasul dispozitivului e în urmă).
+    const rows = [base, day('2026-11-15', 1, 50), day('2026-11-16', 5, 500)]
+    // Serverul simulat aplică filtrele de interval pe `day` (comparație de
+    // șiruri YYYY-MM-DD, ca pe o coloană `date`).
+    const inRange = (r: Record<string, unknown>, range: readonly RangeFilter[]) =>
+      range.every(([col, op, v]) =>
+        op === 'gte' ? String(r[col]) >= String(v) : String(r[col]) <= String(v),
+      )
+    h.result.mockImplementation((table: string, range: readonly RangeFilter[]) =>
+      table === 'v_daily_orders'
+        ? { data: rows.filter((r) => inRange(r, range)), error: null }
+        : (DATA[table] ?? { data: [], error: null }),
+    )
+    const { container } = render(tree(null, tab(nextId())))
+    await screen.findByText('Venit pe zi')
+    // Cardurile: 03.11 + azi (capătul de sus e inclus), fără ziua de mâine.
+    expect(screen.getByText('250 lei')).toBeInTheDocument()
+    expect(screen.queryByText('750 lei')).toBeNull()
+    expect(screen.getByText('50.00 lei')).toBeInTheDocument() // bon mediu = 250 / 5
+    // Graficul: aceeași fereastră, aceeași sumă; ultimul punct e azi.
+    const chart = container.querySelectorAll('[data-chart]')[0]!
+    const points = [...chart.querySelectorAll('span[data-day]')]
+    expect(points).toHaveLength(30)
+    expect(points[29]!.textContent).toBe('15.11')
+    expect(points[29]!.getAttribute('data-revenue')).toBe('50')
+    expect(points.reduce((s, p) => s + Number(p.getAttribute('data-revenue')), 0)).toBe(250)
   })
 })

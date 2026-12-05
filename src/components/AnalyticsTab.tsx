@@ -291,6 +291,12 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
       // înainte era ziua UTC a unui instant al browserului, deci între 00:00 și
       // 02:00/03:00 ora României fereastra pornea cu o zi mai devreme.
       // „Ultimele N zile” = N date, inclusiv azi (`gte` e inclusiv).
+      // Fereastra e mărginită și SUS, pe ziua capturată aici (`lte`): rezumatul
+      // se calculează din rândurile întoarse, iar graficul din [since, today].
+      // Doar cu `gte`, o cerere pornită înainte de miezul nopții și citită după
+      // (sau un ceas al dispozitivului în urma serverului) aducea și ziua de
+      // mâine — în cardurile de sus, dar nu și pe grafic (recenzia CodeRabbit
+      // pe #397).
       const today = toRomaniaYMD(new Date())
       const since = lastDaysStartYmd(today, days)
       const [d, p, w, h, m] = await Promise.all([
@@ -299,6 +305,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           .select('*')
           .eq('restaurant_id', restaurantId)
           .gte('day', since)
+          .lte('day', today)
           .order('day', { ascending: true }),
         supabase
           .from('v_product_performance')

@@ -45,7 +45,8 @@ export const MAX_SERIES_DAYS = 3700
 export function daysInRange(from: string, to: string): string[] {
   if (!isValidYmd(from) || !isValidYmd(to) || from > to) return []
   // Șirurile YYYY-MM-DD se compară corect lexicografic. Podeaua e validată:
-  // sub anul 1000 `addDaysYmd` n-ar mai da patru cifre.
+  // înaintea anului 0000 `addDaysYmd` dă un an negativ, adică nicio dată
+  // YYYY-MM-DD (de la 0000 la 9999 anul are mereu patru cifre).
   const floor = addDaysYmd(to, 1 - MAX_SERIES_DAYS)
   const start = isValidYmd(floor) && from < floor ? floor : from
   const out: string[] = []

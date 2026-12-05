@@ -35,6 +35,16 @@
 //        Control pozitiv: un interval de EXACT `MAX_SERIES_DAYS` zile începe
 //        tot în `from` (nu se taie nimic sub plafon). (XD10 e în
 //        AnalyticsLang.test.tsx.)
+//   XR3  recenzia CodeRabbit pe #397 (prefixul XR, verificat cu grep; XR1, XR2
+//        și XR4 în AnalyticsLang.test.tsx, ReportsLang.test.tsx și
+//        reports.test.ts): ORICE an de patru cifre e o dată validă. 0999-12-31
+//        trece de `isValidYmd`, un interval pornit din el dă ultimele
+//        `MAX_SERIES_DAYS` zile (înainte: nicio zi, deci niciun grafic) și se
+//        restaurează din stocare; anii 0–99 nu mai devin 1900–1999. Mutațiile
+//        care pică: anul fără zerourile din față (`addDaysYmd` dădea
+//        „999-12-31”) și `Date.UTC(an, …)` readus în `addDaysYmd` sau în
+//        `weekStartYmd` (0050 → 1950). Control: validarea respinge în
+//        continuare 29 februarie pe un an nebisect mic și anul de trei cifre.
 import { describe, it, expect } from 'vitest'
 import {
   MAX_SERIES_DAYS,
@@ -48,6 +58,7 @@ import {
   type DayTotals,
 } from '../dailySeries'
 import { addDaysYmd, isValidYmd, weekStartYmd } from '../dates'
+import { parseReportsChoice } from '../reportChoice'
 
 const totals = (entries: Array<[string, number, number]>): Map<string, DayTotals> =>
   new Map(entries.map(([d, orders, revenue]) => [d, { orders, revenue }]))
@@ -210,5 +221,27 @@ describe('seria zilnică a graficelor (C6a)', () => {
     expect(exact).toHaveLength(MAX_SERIES_DAYS)
     expect(exact[0]).toBe('2016-10-11')
     expect(daysInRange('2016-10-12', '2026-11-27')[0]).toBe('2016-10-12')
+  })
+
+  it('XR3: orice an de patru cifre e o dată validă (0999, 0050)', () => {
+    // Cu zerourile din față: 0999, nu 999 (forma YYYY-MM-DD).
+    expect(isValidYmd('0999-12-31')).toBe(true)
+    expect(addDaysYmd('0999-12-31', 1)).toBe('1000-01-01')
+    expect(addDaysYmd('1000-01-01', -1)).toBe('0999-12-31')
+    // Anii 0–99 rămân ai lor (`Date.UTC` i-ar fi citit 1900–1999).
+    expect(addDaysYmd('0050-03-01', -1)).toBe('0050-02-28')
+    expect(isValidYmd('0050-02-28')).toBe(true)
+    expect(weekStartYmd('0050-01-05')).toBe('0050-01-03') // miercuri → lunea
+    // Control: datele imposibile și anul de trei cifre rămân respinse.
+    expect(isValidYmd('0050-02-29')).toBe(false) // anul 50 nu e bisect
+    expect(isValidYmd('999-12-31')).toBe(false)
+    // Un interval pornit în 0999: ultimele MAX_SERIES_DAYS zile, terminate în `to`.
+    const days = daysInRange('0999-12-31', '2026-11-27')
+    expect(days).toHaveLength(MAX_SERIES_DAYS)
+    expect(days[0]).toBe('2016-10-11')
+    expect(days[days.length - 1]).toBe('2026-11-27')
+    // Restaurarea din stocare păstrează intervalul ales.
+    const choice = { period: 'custom', custom: { from: '0999-12-31', to: '2026-11-15' } }
+    expect(parseReportsChoice(choice, '2026-11-15')).toEqual(choice)
   })
 })

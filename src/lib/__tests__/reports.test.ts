@@ -1,6 +1,6 @@
 // src/lib/__tests__/reports.test.ts
 import { describe, it, expect } from 'vitest'
-import { toCsv } from '../reports'
+import { csvCell, toCsv } from '../reports'
 
 const BOM = '\uFEFF'
 
@@ -119,5 +119,27 @@ describe('toCsv() — dialectul (C6a)', () => {
     expect(toCsv([row], { sep: ';', decimal: ',', bom: false }).split('\n')[1]).toBe(
       `-3,50;-12.00;-5%;'-1+1;'=1;'+5;'@x;'-SUM(A1)`,
     )
+  })
+})
+
+// Recenzia CodeRabbit pe #397 (prefixul XR, verificat cu grep; XR1–XR3 în
+// AnalyticsLang.test.tsx, ReportsLang.test.tsx și dailySeries.test.ts).
+//   XR4  un NUMĂR trece prin același quoting ca textul: `{ decimal: ',' }` cu
+//        separatorul implicit „,” dă `"3,1",7`, nu `3,1,7` (trei câmpuri sub
+//        două antete). Mutația care pică: ramura numerelor fără quoting (codul
+//        de dinainte). Control POZITIV: în cele două dialecte reale („;” + „,”
+//        și „,” + „.”) numerele rămân fără ghilimele, iar un număr NU primește
+//        apostroful anti-formulă (`-1e-7` rămâne `-1e-7`; mutația care trece
+//        numerele prin neutralizare îl face `'-1e-7`).
+describe('csvCell() — numerele trec prin quoting (recenzia #397)', () => {
+  it('XR4: un număr care conține separatorul e pus în ghilimele', () => {
+    const rows = [{ amount: 3.1, count: 7 }]
+    expect(toCsv(rows, { decimal: ',', bom: false })).toBe('amount,count\n"3,1",7')
+    expect(csvCell(-3.5, { decimal: ',' })).toBe('"-3,5"')
+    // Control: dialectele reale rămân neschimbate.
+    expect(toCsv(rows, { sep: ';', decimal: ',', bom: false })).toBe('amount;count\n3,1;7')
+    expect(toCsv(rows, { bom: false })).toBe('amount,count\n3.1,7')
+    // Numerele nu trec prin neutralizarea formulelor.
+    expect(csvCell(-1e-7, { sep: ';', decimal: ',' })).toBe('-1e-7')
   })
 })

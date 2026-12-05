@@ -43,6 +43,15 @@
 //        `reportCsvDialect(tr.lang)` NU se vede aici (chunk-ul englez e
 //        preîncărcat, deci `tr.lang` = limba UI) — îl prinde clichetul de clasă
 //        LF2 (formatLang.test.ts, sink-ul `reportCsvDialect`).
+//   XR2  recenzia CodeRabbit pe #397: exporturile poartă intervalul DATELOR
+//        încărcate. „Azi” încărcat la 23:50 (15 nov, București), apoi ceasul
+//        trece de miezul nopții și limba se schimbă — o randare nouă, FĂRĂ
+//        reîncărcare: CSV-ul și PDF-ul se numesc tot după 15 nov, ziua
+//        vânzărilor din fișier. Mutația care pică: intervalul recalculat la
+//        randare (`range`) readus în `exportCsv`/`exportPdf` (numele ar purta
+//        16 nov peste datele din 15). Control POZITIV: după o reîncărcare („7
+//        days”), numele poartă intervalul NOU (10–16 nov) — intervalul reținut
+//        nu e înghețat la prima încărcare.
 // `sessionStorage` se golește înaintea fiecărui test: perioada aleasă se
 // păstrează pe sesiune (C6a), deci „Autre période” din YA5 ar porni YA6 pe
 // intervalul personalizat.
@@ -412,5 +421,38 @@ describe('Vânzări în limba personalului', () => {
     expect(content).toContain('# Summary')
     expect(content).toContain('Average ticket (lei)')
     expect(content).toContain('Supă de roșii')
+  })
+
+  it('XR2: după miezul nopții, exporturile poartă ziua datelor, nu ziua randării', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // 23:50 pe 15 nov la București (UTC+2): „Azi” = 15 nov.
+      vi.setSystemTime(new Date('2026-11-15T21:50:00Z'))
+      const user = userEvent.setup()
+      const { rerender } = inLang('ro', tab())
+      await screen.findByText('Supă de roșii')
+      // 00:10 pe 16 nov; schimbarea limbii randează fila din nou, fără s-o reîncarce.
+      vi.setSystemTime(new Date('2026-11-15T22:10:00Z'))
+      rerender(tree('en', tab()))
+      await screen.findByText('Today', { selector: 'p' })
+      await user.click(screen.getByRole('button', { name: /Export CSV/ }))
+      expect(m.download).toHaveBeenCalledTimes(1)
+      const [csvFile] = m.download.mock.calls[0] as [string, string]
+      expect(csvFile).toBe('menuvia-report-2026-11-15.csv')
+      await user.click(screen.getByRole('button', { name: /Export PDF/ }))
+      await vi.waitFor(() => expect(m.pdfSaved).toHaveLength(1))
+      expect(m.pdfSaved[0]).toBe('Menuvia-report-2026-11-15.pdf')
+
+      // Control POZITIV: o reîncărcare (alt interval) aduce intervalul NOU în nume.
+      await user.click(screen.getByRole('button', { name: '7 days' }))
+      // Graficul apare doar după încărcare (în timpul ei fila arată scheletul).
+      expect(await screen.findByText('Daily revenue')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /Export CSV/ }))
+      expect(m.download).toHaveBeenCalledTimes(2)
+      const [weekFile] = m.download.mock.calls[1] as [string, string]
+      expect(weekFile).toBe('menuvia-report-2026-11-10-2026-11-16.csv')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
