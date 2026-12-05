@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // VatRatesEditor — Editor pentru cele 4 cote TVA per restaurant
 // ─────────────────────────────────────────────────────────────
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { D } from '../lib/constants'
 import { useToast } from './ui/useToast'
 import { fetchVatRates, updateVatRate } from '../lib/vat'
@@ -10,6 +10,8 @@ import { confirm as confirmDialog } from './ui/confirm'
 import { FISCAL_CONFIRM } from '../lib/fiscalScreens'
 import { VAT_PRESETS, applyVatPreset, describeVatPresetError } from '../lib/quickSetup'
 import { toUserMessage } from '../lib/userMessages'
+import { QueryError } from './PageLoader'
+import { chromeT } from '../i18n/chrome'
 
 // Presetul legal (L.141/2025) — aceeași sursă ca serverul (`vat_rate_defaults_ro`,
 // mig 285; QS3 leagă preview-ul de SQL). A stat în „asistentul detaliat" de pe
@@ -23,47 +25,83 @@ interface Props {
    * Un rând are modificări nesalvate (lotul C7c): SettingsTab le adaugă la
    * paza de modificări nesalvate a panoului. Editorul rămâne cu salvare PE RÂND
    * (componentă fiscală) — pagina doar întreabă înainte să le piardă.
+   * SettingsTab îl montează cu `key={restaurant.id}`: alt restaurant = altă
+   * instanță, iar demontarea celei vechi raportează `false`.
    */
   onDirtyChange?: (dirty: boolean) => void
 }
 
+interface EditForm {
+  rate_percent: string
+  label: string
+  description: string
+}
+
 // Construiește intrarea din harta de editare pornind de la o cotă existentă.
-// Folosit la încărcarea inițială și la „Anulează" (reset la valorile salvate).
-const toEditForm = (r: VatRate) => ({
+// Folosit la încărcare, după salvarea unui rând și la „Anulează" (reset la
+// valorile salvate).
+const toEditForm = (r: VatRate): EditForm => ({
   rate_percent: String(r.rate_percent),
   label: r.label,
   description: r.description ?? '',
 })
 
+const sameEditForm = (a: EditForm, b: EditForm): boolean =>
+  a.rate_percent === b.rate_percent && a.label === b.label && a.description === b.description
+
 export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
   const toast = useToast()
   const [rates, setRates] = useState<VatRate[]>([])
   const [loading, setLoading] = useState(true)
-  const [savingGroup, setSavingGroup] = useState<number | null>(null)
+  // Citirea a eșuat: mesajul arătat ÎN LOCUL rândurilor (null = nicio eroare).
+  const [loadError, setLoadError] = useState<string | null>(null)
+  // Grupele cu salvarea în curs — pot fi mai multe deodată: salvarea unui rând
+  // nu mai atinge celelalte, deci omul le poate salva repede, una după alta.
+  const [savingGroups, setSavingGroups] = useState<ReadonlySet<number>>(() => new Set())
   const [applyingPreset, setApplyingPreset] = useState(false)
-  const [editing, setEditing] = useState<
-    Map<number, { rate_percent: string; label: string; description: string }>
-  >(new Map())
+  const [editing, setEditing] = useState<Map<number, EditForm>>(new Map())
+  // Generația datelor de pe ecran: crește la fiecare citire completă, la
+  // schimbarea restaurantului și la demontare. Un răspuns pornit într-o
+  // generație mai veche (citirea lentă a restaurantului ANTERIOR, o salvare
+  // depășită de o recitire) nu mai atinge ecranul: altfel cotele lui A
+  // apăreau sub B, iar „Salvează” scria eticheta lui A în `vat_rates` al lui B
+  // (recenzia lotului C7c).
+  const generationRef = useRef(0)
 
-  async function load() {
+  const load = useCallback(async () => {
+    generationRef.current += 1
+    const generation = generationRef.current
+    // Nimic din datele de dinainte nu supraviețuiește unei citiri complete:
+    // pe o citire picată rămâneau pe ecran (și salvabile) cotele altui
+    // restaurant sau cele de dinaintea presetului, ca și cum ar fi cele de acum.
     setLoading(true)
+    setLoadError(null)
+    setRates([])
+    setEditing(new Map())
     try {
       const data = await fetchVatRates(restaurantId)
+      if (generation !== generationRef.current) return
       setRates(data)
-      // Initialize editing map with current values
-      const m = new Map<number, { rate_percent: string; label: string; description: string }>()
+      const m = new Map<number, EditForm>()
       for (const r of data) {
         m.set(r.vat_group, toEditForm(r))
       }
       setEditing(m)
+    } catch (err) {
+      if (generation !== generationRef.current) return
+      setLoadError(toUserMessage(err, 'Cotele TVA nu s-au putut încărca.'))
     } finally {
-      setLoading(false)
+      if (generation === generationRef.current) setLoading(false)
     }
-  }
+  }, [restaurantId])
 
   useEffect(() => {
     void load()
-  }, [restaurantId]) // eslint-disable-line
+    // Alt restaurant sau demontarea: orice răspuns încă în drum e învechit.
+    return () => {
+      generationRef.current += 1
+    }
+  }, [load])
 
   function updateField(
     group: number,
@@ -110,22 +148,45 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
       toast.error('Eticheta nu poate fi goală')
       return
     }
-    setSavingGroup(group)
+    const generation = generationRef.current
+    setSavingGroups((prev) => new Set(prev).add(group))
     try {
-      await updateVatRate(restaurantId, group, {
+      const saved = await updateVatRate(restaurantId, group, {
         rate_percent: rate,
         label: ed.label.trim(),
         description: ed.description.trim().length > 0 ? ed.description.trim() : null,
       })
-      await load()
+      // O citire completă pornită între timp (alt restaurant, „Aplică cotele
+      // legale”, „Reîncearcă”) are ultimul cuvânt pe tot ecranul.
+      if (generation !== generationRef.current) return
+      // Se reface DOAR rândul salvat, din rândul scris de server (cota trece
+      // prin `numeric(5,2)`). O recitire completă reconstruia toată harta de
+      // editare: salvarea grupei 1 ștergea fără întrebare modificările
+      // nesalvate din grupa 2 și, cu ele, paza de ieșire (recenzia lotului C7c).
+      setRates((prev) => prev.map((r) => (r.vat_group === group ? saved : r)))
+      setEditing((prev) => {
+        const current = prev.get(group)
+        // Ce s-a tastat în rând CÂT a durat salvarea e tot muncă nesalvată.
+        if (current && !sameEditForm(current, ed)) return prev
+        return new Map(prev).set(group, toEditForm(saved))
+      })
     } catch (err) {
       toast.error(toUserMessage(err, 'Eroare la salvare.'))
+    } finally {
+      setSavingGroups((prev) => {
+        const next = new Set(prev)
+        next.delete(group)
+        return next
+      })
     }
-    setSavingGroup(null)
   }
 
   /** Readuce cele 4 grupe la cotele legale (apply_vat_preset), după confirmare. */
   async function applyLegalRates() {
+    // Generația de pe ecran la apăsare: dacă între timp s-a schimbat
+    // restaurantul, recitirea de la final ar aduce cotele LUI peste ecranul
+    // celuilalt — acolo citirea o face deja instanța/restaurantul nou.
+    const generation = generationRef.current
     const ok = await confirmDialog({
       title: 'Aplici cotele legale?',
       description:
@@ -145,13 +206,26 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
     } finally {
       setApplyingPreset(false)
     }
-    await load().catch(() => {
-      toast.error('Cotele au fost aplicate, dar lista nu s-a reîncărcat. Reîncarcă pagina.')
-    })
+    if (generation !== generationRef.current) return
+    // O recitire picată arată eroarea (cu „Reîncearcă”) ÎN LOCUL rândurilor,
+    // nu cotele de dinaintea presetului, ca și cum ar fi cele salvate.
+    await load()
   }
 
   if (loading) {
     return <div style={{ fontSize: '0.82rem', color: D.t3, padding: 14 }}>Se încarcă cotele...</div>
+  }
+
+  if (loadError != null) {
+    return (
+      <QueryError
+        message={loadError}
+        onRetry={() => void load()}
+        // Ecran fiscal, în română prin lege (lib/fiscalScreens.ts): butonul nu
+        // urmează limba paginii, ca restul cardului.
+        retryLabel={chromeT('ro', 'retry')}
+      />
+    )
   }
 
   return (
@@ -213,7 +287,7 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
           const ed = editing.get(group)
           if (!ed) return null
           const dirty = isDirty(group)
-          const saving = savingGroup === group
+          const saving = savingGroups.has(group)
           return (
             <div
               key={group}

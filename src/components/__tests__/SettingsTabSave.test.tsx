@@ -73,6 +73,14 @@
 //        neatins și apare în câmpuri. O modificare tastată (`dirty`) rămâne
 //        upsert simplu (SJ7). Mutațiile care pică: upsert-ul simplu pe
 //        creare, sau recitirea scoasă (câmpurile ar rămâne pe implicite).
+// Recenzia lotului C7c (a treia rundă; VK1–VK4 și VJ1–VJ3, pe editorul real,
+// sunt în VatRatesEditor.reload.test.tsx):
+//   VK5  alt restaurant (schimbat și de pe o secțiune unde editorul de cote e
+//        ascuns) MONTEAZĂ o instanță nouă a editorului, cu restaurantul nou;
+//        cea veche se demontează și paza de ieșire primește `false`. Control
+//        pozitiv: instanța nouă raportează `true` în aceeași pază. Mutația care
+//        pică: `key={restaurant.id}` scos (instanța refolosită ținea rândurile
+//        nesalvate ale lui A — și cotele lui, pe o citire picată — sub B).
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -97,6 +105,8 @@ const h = vi.hoisted(() => ({
   >(async () => ({
     error: null,
   })),
+  // Câte instanțe ale editorului de cote s-au MONTAT (VK5: `key`).
+  vatInstances: 0,
 }))
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-1' } }) }))
@@ -112,14 +122,30 @@ vi.mock('../../lib/supabase', () => {
 vi.mock('../../lib/restaurants', () => ({ changeRestaurantSlug: h.changeSlug }))
 vi.mock('../ui/confirm', () => ({ confirm: h.confirm }))
 // Stub-ul editorului de cote: un buton care raportează un rând nesalvat și,
-// ca editorul real, `false` la demontare (SJ12).
+// ca editorul real, `false` la demontare (SJ12). Fiecare MONTARE primește un
+// număr de instanță, iar butonul poartă restaurantul primit (VK5).
 vi.mock('../VatRatesEditor', async () => {
-  const { createElement, useEffect } = await import('react')
-  function StubVatEditor({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
+  const { createElement, useEffect, useState } = await import('react')
+  function StubVatEditor({
+    restaurantId,
+    onDirtyChange,
+  }: {
+    restaurantId: string
+    onDirtyChange?: (dirty: boolean) => void
+  }) {
+    const [instance] = useState(() => {
+      h.vatInstances += 1
+      return h.vatInstances
+    })
     useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
     return createElement(
       'button',
-      { type: 'button', onClick: () => onDirtyChange?.(true) },
+      {
+        type: 'button',
+        'data-restaurant': restaurantId,
+        'data-instance': String(instance),
+        onClick: () => onDirtyChange?.(true),
+      },
       'stub-vat-edit',
     )
   }
@@ -656,6 +682,35 @@ describe('SettingsTab — un singur „Salvează" (lotul C7c)', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
     rerender(tab('orders', pro))
     expect(screen.getByRole('button', { name: 'stub-vat-edit' })).toBeInTheDocument()
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  })
+
+  it('VK5: alt restaurant = altă instanță a editorului de cote, și de unde e ascuns', async () => {
+    const user = userEvent.setup()
+    const onDirtyChange = vi.fn()
+    const pro = { plan: 'pro', surface: surfaceFor('pro'), onDirtyChange }
+    const { rerender } = render(tab('orders', pro))
+    const first = screen.getByRole('button', { name: 'stub-vat-edit' })
+    expect(first).toHaveAttribute('data-restaurant', 'rest-1')
+    const firstInstance = first.getAttribute('data-instance')
+    await user.click(first)
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+    // Pe „Restaurant” editorul e ascuns, dar montat (SJ12) — de acolo se
+    // schimbă localul din bara laterală.
+    rerender(tab('restaurant', pro))
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    const other = makeRestaurant({ id: 'rest-2', name: 'Bistro Doi', slug: 'bistro-doi' })
+    rerender(tab('restaurant', { ...pro, restaurant: other }))
+    // Instanța lui rest-1 s-a demontat (raportând `false`), nu s-a refolosit.
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+
+    rerender(tab('orders', { ...pro, restaurant: other }))
+    const second = screen.getByRole('button', { name: 'stub-vat-edit' })
+    expect(second).toHaveAttribute('data-restaurant', 'rest-2')
+    expect(second.getAttribute('data-instance')).not.toBe(firstInstance)
+    // Control pozitiv: instanța nouă raportează în aceeași pază.
+    await user.click(second)
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
   })
 })

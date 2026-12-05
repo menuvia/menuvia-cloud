@@ -2239,9 +2239,19 @@ export default function SettingsTab({
               title={st.t('vat_title')}
               desc={st.t('vat_desc')}
             >
-              {/* Ecran fiscal: în română prin lege (lib/fiscalScreens.ts). */}
+              {/* Ecran fiscal: în română prin lege (lib/fiscalScreens.ts).
+                  `key`: restaurantul schimbat din bara laterală (de pe ORICE
+                  secțiune, editorul fiind montat peste tot) primește o
+                  instanță NOUĂ, fără nimic din starea celui vechi; refolosită,
+                  o citire picată sau întârziată lăsa cotele lui A pe ecranul
+                  lui B, iar „Salvează” le scria în `vat_rates` al lui B.
+                  Demontarea instanței vechi raportează `false` în pază. */}
               <div lang="ro">
-                <VatRatesEditor restaurantId={restaurant.id} onDirtyChange={setVatDirty} />
+                <VatRatesEditor
+                  key={restaurant.id}
+                  restaurantId={restaurant.id}
+                  onDirtyChange={setVatDirty}
+                />
               </div>
             </SettingsCard>
           </div>
