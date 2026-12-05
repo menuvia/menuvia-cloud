@@ -245,6 +245,20 @@ function parseYmd(ymd: string): [number, number, number] | null {
 }
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
+// Anul pe PATRU cifre (0999, nu 999): forma YYYY-MM-DD cere zerourile din față
+// (recenzia CodeRabbit pe #397). Un an negativ nu are formă YYYY și rămâne așa,
+// deci nu trece drept dată.
+const pad4 = (n: number): string => (n < 0 ? String(n) : String(n).padStart(4, '0'))
+
+/** Miezul nopții UTC al zilei (an, lună 1–12, zi); ziua sau luna din afara
+ *  intervalului se normalizează (32 ianuarie = 1 februarie). `setUTCFullYear`,
+ *  nu `Date.UTC(an, …)`: acela citește anii 0–99 ca 1900–1999, deci 0050 ar fi
+ *  ieșit 1950 — o dată reală, dar ALTA. */
+function utcMidnight(y: number, m: number, d: number): Date {
+  const t = new Date(0)
+  t.setUTCFullYear(y, m - 1, d)
+  return t
+}
 
 /** Data calendaristică (YYYY-MM-DD) a unui instant în fusul dat (fus invalid →
  *  implicitul platformei, nu RangeError într-o randare). */
@@ -261,12 +275,12 @@ export function isoToZonedYMD(iso: string, timeZone: string): string | null {
 }
 
 /** `ymd` ± `n` zile calendaristice, pe ȘIR (fără niciun fus: aritmetica pe
- *  `Date.UTC` nu trece prin ore, deci nici prin zilele de 23/25 h). */
+ *  miezul nopții UTC nu trece prin ore, deci nici prin zilele de 23/25 h). */
 export function addDaysYmd(ymd: string, n: number): string {
   const p = parseYmd(ymd)
   if (!p) return ymd
-  const t = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n))
-  return `${t.getUTCFullYear()}-${pad2(t.getUTCMonth() + 1)}-${pad2(t.getUTCDate())}`
+  const t = utcMidnight(p[0], p[1], p[2] + n)
+  return `${pad4(t.getUTCFullYear())}-${pad2(t.getUTCMonth() + 1)}-${pad2(t.getUTCDate())}`
 }
 
 /** Prima zi a ultimelor `days` zile calendaristice care se termină AZI, inclusiv
@@ -275,6 +289,25 @@ export function addDaysYmd(ymd: string, n: number): string {
  *  număra o zi în plus). `days` < 1 → doar azi. */
 export function lastDaysStartYmd(todayYmd: string, days: number): string {
   return addDaysYmd(todayYmd, 1 - Math.max(1, Math.floor(days)))
+}
+
+/** Un șir `YYYY-MM-DD` care e o dată calendaristică REALĂ (fără 30 februarie
+ *  sau luna 13): forma potrivită și normalizarea pe miezul nopții UTC
+ *  (`addDaysYmd(v, 0)`) îl lasă neatins — pe orice an de patru cifre, inclusiv
+ *  0999. Pentru valorile citite din stocare (lotul C6a), nu pentru datele
+ *  serverului. */
+export function isValidYmd(v: unknown): v is string {
+  return typeof v === 'string' && parseYmd(v) !== null && addDaysYmd(v, 0) === v
+}
+
+/** Lunea săptămânii calendaristice (luni–duminică) a zilei `ymd`, pe ȘIR, ca
+ *  `addDaysYmd` (ziua săptămânii vine din miezul nopții UTC, nu din fusul
+ *  gazdei). Șir care nu e o dată → neschimbat. */
+export function weekStartYmd(ymd: string): string {
+  const p = parseYmd(ymd)
+  if (!p) return ymd
+  const dow = utcMidnight(p[0], p[1], p[2]).getUTCDay() // 0 = duminică
+  return addDaysYmd(ymd, -((dow + 6) % 7))
 }
 
 const DAY_MS = 86_400_000
