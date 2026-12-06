@@ -15,7 +15,7 @@
 // limbă nouă nu suspendă fila (precondiția L4b/L4c). Erorile fișelor se țin ca
 // DATE (`StockFormError`) și se traduc la randare (lib/stockMessages.ts).
 // ─────────────────────────────────────────────────────────────
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { FocusTrap } from './ui/FocusTrap'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { confirm as confirmDialog } from './ui/confirm'
@@ -49,6 +49,15 @@ import type {
   ProductProfitability,
 } from '../lib/stocks'
 import Autocomplete from './Autocomplete'
+import {
+  filterSortIngredients,
+  isBelowMin,
+  readStockListPrefs,
+  writeStockListPrefs,
+  type StockFilter,
+  type StockListPrefs,
+  type StockSort,
+} from '../lib/stockList'
 import { nirDateLabel, stockFormErrorText, vatGroupLabel, type StockFormError } from '../lib/stockMessages'
 import { useT } from '../i18n/useT'
 import { useUiLang } from '../i18n/UiLangContext'
@@ -147,9 +156,7 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
           fetchSuppliers(restaurantId),
           fetchPurchaseOrders(restaurantId),
         ])
-        const lowStock = ings.filter(
-          (i) => i.min_stock_alert != null && i.current_stock < i.min_stock_alert,
-        )
+        const lowStock = ings.filter(isBelowMin)
         const pending = pos.filter((p) => p.status === 'draft')
         const stockValue = ings.reduce((sum, i) => sum + i.current_stock * i.cost_per_unit, 0)
         setStats({
@@ -481,6 +488,39 @@ function IngredientsSection({
     }
   }, [restaurantId, showVat])
 
+  // Căutarea, filtrul „sub minim” și sortarea (lotul C4f): un local cu 100+
+  // ingrediente nu-și găsea făina într-o grilă alfabetică. Filtrul și sortarea
+  // se păstrează PER RESTAURANT (lib/stockList.ts, storage cu try/catch);
+  // căutarea nu. Logica e pură, în lib — aici doar starea.
+  const { lang: uiLang } = useUiLang()
+  const [query, setQuery] = useState('')
+  const [prefsState, setPrefsState] = useState<{ rid: string; prefs: StockListPrefs }>(() => ({
+    rid: restaurantId,
+    prefs: readStockListPrefs(restaurantId),
+  }))
+  let prefs = prefsState.prefs
+  if (prefsState.rid !== restaurantId) {
+    // Alt restaurant în aceeași montare: preferințele LUI, căutarea golită.
+    prefs = readStockListPrefs(restaurantId)
+    setPrefsState({ rid: restaurantId, prefs })
+    setQuery('')
+  }
+  function updatePrefs(next: Partial<StockListPrefs>) {
+    const merged: StockListPrefs = { ...prefs, ...next }
+    setPrefsState({ rid: restaurantId, prefs: merged })
+    writeStockListPrefs(restaurantId, merged)
+  }
+  const visible = useMemo(
+    () =>
+      filterSortIngredients(items, {
+        query,
+        filter: prefs.filter,
+        sort: prefs.sort,
+        locale: staffLocale(uiLang),
+      }),
+    [items, query, prefs.filter, prefs.sort, uiLang],
+  )
+
   const [loadError, setLoadError] = useState(false)
   async function load() {
     setLoading(true)
@@ -502,9 +542,8 @@ function IngredientsSection({
   if (loading) return <InlineSpinner label={t('ing_loading')} />
   if (loadError) return <LoadErrorBox label={t('ing_loadError')} onRetry={() => void load()} />
 
-  const lowStock = items.filter(
-    (i) => i.min_stock_alert != null && i.current_stock < i.min_stock_alert,
-  )
+  const lowStock = items.filter(isBelowMin)
+  const narrowed = query.trim().length > 0 || prefs.filter !== 'all'
   const lowNames = lowStock
     .slice(0, 3)
     .map((i) => i.name)
@@ -536,12 +575,32 @@ function IngredientsSection({
             </div>
             <div style={{ fontSize: '0.78rem', color: D.t2 }}>{lowLine}</div>
           </div>
+          {prefs.filter !== 'low' && (
+            <button
+              type="button"
+              onClick={() => updatePrefs({ filter: 'low' })}
+              style={btn({
+                background: 'transparent',
+                color: D.amber,
+                border: `1px solid ${D.amber}`,
+                fontSize: '0.74rem',
+                padding: '6px 10px',
+                flexShrink: 0,
+              })}
+            >
+              {t('ing_lowShowOnly')}
+            </button>
+          )}
         </div>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ fontSize: '0.85rem', color: D.t3 }}>
-          {items.length === 0 ? t('ing_none') : tp('ing_count', items.length)}
+          {items.length === 0
+            ? t('ing_none')
+            : narrowed
+              ? tp('ing_countFiltered', items.length, { shown: visible.length })
+              : tp('ing_count', items.length)}
         </div>
         <button onClick={() => setShowAdd(true)} style={btn({ background: D.gold, color: '#000' })}>
           <Icon name="plus" size={15} />
@@ -549,11 +608,77 @@ function IngredientsSection({
         </button>
       </div>
 
+      {items.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('ing_searchPh')}
+            aria-label={t('ing_searchAria')}
+            style={inp({ flex: '1 1 200px', width: 'auto', minHeight: 44 })}
+          />
+          <div role="group" aria-label={t('ing_filterAria')} style={{ display: 'flex', gap: 4 }}>
+            {(['all', 'low'] as const satisfies readonly StockFilter[]).map((f) => {
+              const active = prefs.filter === f
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => updatePrefs({ filter: f })}
+                  style={btn({
+                    background: active ? D.gold : D.s3,
+                    color: active ? D.onGold : D.t2,
+                    border: `1px solid ${active ? D.gold : D.border}`,
+                    fontSize: '0.78rem',
+                    padding: '6px 12px',
+                  })}
+                >
+                  {f === 'all' ? t('ing_filterAll') : t('ing_filterLow', { n: lowStock.length })}
+                </button>
+              )
+            })}
+          </div>
+          <select
+            value={prefs.sort}
+            onChange={(e) => {
+              const v = e.target.value
+              if (v === 'name' || v === 'stock' || v === 'urgent') updatePrefs({ sort: v satisfies StockSort })
+            }}
+            aria-label={t('ing_sortAria')}
+            style={inp({ flex: '0 1 190px', width: 'auto', minHeight: 44 })}
+          >
+            <option value="name">{t('ing_sortName')}</option>
+            <option value="stock">{t('ing_sortStock')}</option>
+            <option value="urgent">{t('ing_sortUrgent')}</option>
+          </select>
+        </div>
+      )}
+
       {items.length === 0 ? (
         <EmptyState
           icon="leaf"
           title={t('ing_emptyTitle')}
           description={t('ing_emptyDesc')}
+        />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          icon="search"
+          title={t('ing_noMatchTitle')}
+          description={t('ing_noMatchDesc')}
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('')
+                updatePrefs({ filter: 'all' })
+              }}
+              style={btn({ background: D.s3, color: D.t1, border: `1px solid ${D.border}` })}
+            >
+              {t('ing_showAll')}
+            </button>
+          }
         />
       ) : (
         <div
@@ -563,8 +688,8 @@ function IngredientsSection({
             gap: 10,
           }}
         >
-          {items.map((ing) => {
-            const isLow = ing.min_stock_alert != null && ing.current_stock < ing.min_stock_alert
+          {visible.map((ing) => {
+            const isLow = isBelowMin(ing)
             return (
               <div
                 key={ing.id}
