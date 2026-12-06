@@ -1,6 +1,6 @@
 -- tests/sql/auto/333_kitchen_change_tickets.sql
 -- =============================================================================
--- KC0–KC16 — clichetul PERMANENT al mig 333 (lotul C3c): tichetul de
+-- KC0–KC17 — clichetul PERMANENT al mig 333 (lotul C3c): tichetul de
 -- MODIFICARE (la `update_order_items`) și tichetul ANULAT (la intrarea comenzii
 -- în `cancelled`) la imprimanta bucătăriei. Tichete NEfiscale. Rulează din
 -- tests/sql/auto/ (scripts/run-sql-auto.sh) pe AMBELE medii; autonom, ROLLBACK.
@@ -102,6 +102,12 @@
 --   KC7 (i) MODIFICARE pusă în coadă ÎNAINTE de ready (bridge offline) și
 --        tipărită DUPĂ → ANULAT. [PICĂ: ancora pe `created_at` în loc de
 --        `claimed_at`]
+--   KC17 (recenzia pe e2da1dad) un original `sent` AGĂȚAT (confirm pierdut,
+--        revendicat acum 30 min) NU mai ține MODIFICAREA în spatele lui până la
+--        janitorul orar: claim-ul ei trece; control: același original revendicat
+--        acum 30 s (tipărire în curs) → refuz `earlier_ticket_open`.
+--        [PICĂ: gate pe `e.status in ('pending','sent')` fără plafonul de
+--        prospețime pe `claimed_at`]
 -- =============================================================================
 
 begin;
@@ -1139,6 +1145,40 @@ begin
     raise exception 'KC16 FAIL (b): ANULAT după o editare tipărită:%', e'\n' || coalesce(v_anl, '<NULL>');
   end if;
   raise notice 'KC16 PASS: ANULAT = liniile ultimului tichet ajuns la bridge';
+end $$;
+
+-- ── KC17: un `sent` agățat nu ține munca nouă a comenzii ─────────────────────
+do $$
+declare v_oid uuid := pg_temp.kc_order(); v_orig uuid; v_chg uuid; v_r jsonb;
+begin
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  update public.kitchen_tickets set created_at = now() - interval '40 minutes' where id = v_orig;
+  -- Originalul revendicat de bridge, confirmarea pierdută → rămâne `sent`.
+  if (public.bridge_claim_ticket('kc333_secret_1', v_orig) ->> 'claimed')::boolean is not true then
+    raise exception 'KC17 SETUP: claim-ul originalului a fost respins';
+  end if;
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and id <> v_orig;
+  if v_chg is null then
+    raise exception 'KC17 SETUP: tichetul de modificare lipsește';
+  end if;
+  -- (1) control: tipărire în curs (revendicat acum 30 s) → MODIFICAREA așteaptă.
+  update public.kitchen_tickets set claimed_at = now() - interval '30 seconds' where id = v_orig;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_chg);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'earlier_ticket_open' then
+    raise exception 'KC17 FAIL (control): MODIFICAREA revendicată cât originalul se tipărește: %', v_r;
+  end if;
+  -- (2) originalul agățat (revendicat acum 30 min, încă `sent`) → MODIFICAREA pleacă.
+  update public.kitchen_tickets set claimed_at = now() - interval '30 minutes' where id = v_orig;
+  if (select status from public.kitchen_tickets where id = v_orig) is distinct from 'sent' then
+    raise exception 'KC17 SETUP: originalul nu mai e `sent`';
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_chg);
+  if (v_r ->> 'claimed')::boolean is not true then
+    raise exception 'KC17 FAIL: MODIFICAREA ținută în spatele unui `sent` agățat: %', v_r;
+  end if;
+  raise notice 'KC17 PASS: un `sent` agățat nu mai blochează tichetele noi ale comenzii';
 end $$;
 
 rollback;

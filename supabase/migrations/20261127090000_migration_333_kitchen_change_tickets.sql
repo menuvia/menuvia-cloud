@@ -74,8 +74,9 @@
 --      `kitchen_lines` pe `kitchen_tickets` (§0b; `kitchen_lines` completat de
 --      `trg_kitchen_tickets_lines`, BEFORE INSERT, catch-all); `bridge_claim_ticket`
 --      (227→333) nu revendică un tichet cât unul MAI VECHI al aceleiași comenzi
---      e `pending`/`sent` (două bridge-uri nu mai tipăresc MODIFICAREA înaintea
---      originalului); `kitchen_ticket_retry` (227→333) refuză (`order_cancelled`)
+--      e `pending` sau `sent` revendicat în ultimele 2 minute (două bridge-uri nu
+--      mai tipăresc MODIFICAREA înaintea originalului; un `sent` agățat nu mai
+--      ține munca nouă până la janitor); `kitchen_ticket_retry` (227→333) refuză (`order_cancelled`)
 --      orice tichet al unei comenzi anulate în afară de ANULAT. Tichetele noi
 --      (MODIFICARE, ANULAT) au `created_at = clock_timestamp()`, luat sub
 --      lacătul comenzii: ordinea din coadă = ordinea schimbărilor.
@@ -1149,9 +1150,17 @@ create trigger trg_kitchen_tickets_lines
 -- Regula stă la CLAIM, singurul punct prin care trece orice bridge: un tichet
 -- nu se revendică cât un tichet MAI VECHI al aceleiași comenzi (ordinea
 -- (created_at, id) — totală, deci fără blocaj reciproc) e încă `pending` sau
--- `sent`. Refuzul e {claimed:false} (bridge-ul sare și reîncearcă la poll-ul
--- următor); un `sent` agățat iese în `error` prin kitchen_tickets_mark_stale
--- (10 min), deci nimic nu rămâne blocat pe veci. Aceeași semnătură și formă de
+-- `sent` PROASPĂT (revendicat în ultimele 2 minute). Refuzul e {claimed:false,
+-- reason:'earlier_ticket_open'} (bridge-ul sare și reîncearcă la poll-ul
+-- următor, DUPĂ pauză — processKitchenOnce numără tichetele revendicate, nu pe
+-- cele `pending`). De ce plafonul de 2 minute (recenzia pe e2da1dad): un
+-- `bridge_confirm_ticket` pierdut pe un blip de rețea (bridge-ul doar loghează)
+-- sau un restart în mijlocul tipăririi lasă originalul `sent`; singurul care îl
+-- scoate e kitchen_tickets_mark_stale (orar, prag 10 min), deci MODIFICAREA /
+-- ANULAT ar fi stat până la ~70 de minute în spatele lui, fără nicio acțiune de
+-- staff (`kitchen_ticket_cancel` acceptă doar pending/error). O tipărire reală
+-- durează secunde (timeout TCP implicit 10 s), deci după 2 minute un `sent` e
+-- agățat, nu în lucru, și nu mai ține munca nouă. Aceeași semnătură și formă de
 -- răspuns (+ `reason`, aditiv).
 create or replace function public.bridge_claim_ticket(
   p_device_secret text,
@@ -1179,7 +1188,8 @@ begin
        select 1 from public.kitchen_tickets e
         where e.order_id = kt.order_id
           and e.id <> kt.id
-          and e.status in ('pending', 'sent')
+          and (e.status = 'pending'
+               or (e.status = 'sent' and e.claimed_at > now() - interval '2 minutes'))
           and (e.created_at, e.id) < (kt.created_at, kt.id));
   get diagnostics v_updated = row_count;
 
@@ -1366,7 +1376,8 @@ begin
   -- (b3) claim-ul păstrează ordinea pe comandă; retry-ul refuză comanda anulată.
   select prosrc into v_src from pg_proc where oid = c_clm;
   if position('(e.created_at, e.id) < (kt.created_at, kt.id)' in v_src) = 0
-     or position('e.status in (''pending'', ''sent'')' in v_src) = 0
+     or position('e.status = ''pending''' in v_src) = 0
+     or position('e.claimed_at > now() - interval ''2 minutes''' in v_src) = 0
      or not has_function_privilege('anon', c_clm, 'execute')
      or not has_function_privilege('authenticated', c_clm, 'execute') then
     raise exception 'ASSERT FAIL (mig 333): bridge_claim_ticket fără gate-ul de ordine / ACL-ul 227';
