@@ -21,11 +21,37 @@
 //   TE5  încărcarea eșuată: în română textul serverului, în engleză rezerva +
 //        „Try again”, în germană după schimbarea limbii. Mutația care pică:
 //        `setError(toUserMessage(err, …))` readus.
+//   TE6  (lotul C7b) locurile din echipă: cu limita planului RESTAURANTULUI
+//        (`useFeatures`, mock-uit) contorul „Locuri ocupate: 3 din 3” = 2
+//        membri + 1 invitație; echipa plină explică de ce și dezactivează
+//        trimiterea pentru o adresă NOUĂ (niciun fetch), dar o lasă pentru
+//        adresa deja în așteptare (retrimiterea o înlocuiește); în engleză,
+//        fără resturi românești. Control POZITIV: limita 10 → „3 din 10”, fără
+//        explicație, trimiterea merge; nelimitat / plan necunoscut → fără
+//        contor. Mutația care pică: butonul fără `seatsBlocked` sau contorul
+//        fără invitațiile în așteptare.
+//   TE7  refuzul serverului `team_member_limit` (409): în română textul
+//        serverului, în engleză textul propriu al codului, iar lista și planul
+//        se reîncarcă. Mutația care pică: `team_member_limit` scos din
+//        `INVITE_ERROR_KEYS` (engleza ar cădea pe rezerva generică).
+//   TE10 (recenzie #399) interogarea invitațiilor EȘUATĂ: 2 membri pe un plan
+//        de 2 locuri — contorul tace și trimiterea rămâne deschisă (serverul
+//        decide). Control POZITIV: aceeași echipă cu lista citită fără eroare
+//        arată „2 din 2” și oprește adresa nouă. Mutația care pică: eroarea
+//        convertită la listă goală cunoscută (`setInvitesKnown(true)`).
+//   TE11 (recenzie #399) o invitație EXPIRATĂ (încă în listă: fila a fost
+//        încărcată înaintea expirării) nu ține un loc: 2 membri + invitația
+//        expirată pe un plan de 3 = „2 din 3”, adresa nouă trece. Control
+//        POZITIV: aceeași invitație neexpirată = „3 din 3”, adresa nouă e
+//        oprită. Mutația care pică: `pendingEmails` fără `livePendingEmails`.
+//   (TE6 folosește o invitație cu termen în viitor: fixtura comună INVITES
+//   are termenul 20.11.2026, deja trecut, deci n-ar mai ține un loc.)
 import { Suspense, type ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Restaurant } from '../../hooks/useData'
+import type { RestaurantFeatures } from '../../lib/features'
 
 interface Res {
   data: unknown
@@ -39,9 +65,23 @@ const h = vi.hoisted(() => ({
   remove: vi.fn<(a: { membershipId: string }) => Promise<{ ok: boolean }>>(async () => ({
     ok: true,
   })),
+  // Planul restaurantului (lotul C7b); `null` = necunoscut, ca înainte de TE6.
+  features: null as RestaurantFeatures | null,
+  reloadFeatures: vi.fn<() => Promise<void>>(async () => undefined),
 }))
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }))
+vi.mock('../../hooks/useFeatures', () => ({
+  useFeatures: () => ({
+    features: h.features,
+    loading: false,
+    loadError: false,
+    has: () => false,
+    limit: () => null,
+    within: () => true,
+    reload: h.reloadFeatures,
+  }),
+}))
 vi.mock('../../lib/restaurants', () => ({
   changeMemberRole: vi.fn(async () => ({ ok: true })),
   removeMember: h.remove,
@@ -120,12 +160,21 @@ const INVITES: Res = {
   error: null,
 }
 
+// Aceeași invitație, cu termen în viitor (ocupă un loc) / în trecut (nu ocupă).
+const inviteExpiring = (expires_at: string): Res => ({
+  data: [{ ...(INVITES.data as Array<Record<string, unknown>>)[0], expires_at }],
+  error: null,
+})
+const LIVE_INVITES = inviteExpiring('2099-11-20T12:00:00Z')
+
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
 beforeEach(() => {
   h.members = MEMBERS
   h.invites = INVITES
   h.names = NAMES
   h.remove.mockClear()
+  h.features = null
+  h.reloadFeatures.mockClear()
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -328,5 +377,128 @@ describe('Echipa în limba personalului', () => {
     r.rerender(tree('de', tab()))
     expect(screen.getByText('Das Team konnte nicht geladen werden')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeInTheDocument()
+  })
+
+  it('TE6: locurile din echipă — contor, echipa plină, retrimiterea', async () => {
+    const seatsPlan = (limit: number | null): RestaurantFeatures => ({
+      plan: 'growth',
+      features: { max_team_members: { enabled: true, limit } },
+    })
+    const FULL_RO = /^Toate locurile din echipă sunt ocupate\./
+    const user = userEvent.setup()
+    h.invites = LIVE_INVITES
+
+    // Control pozitiv: 2 membri + 1 invitație din 10 → contor, fără explicație.
+    h.features = seatsPlan(10)
+    const free = inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 3 din 10 (membri și invitații în așteptare)')).toBeInTheDocument()
+    expect(screen.queryByText(FULL_RO)).not.toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeEnabled()
+    free.unmount()
+
+    // Plin: 3 din 3 → explicația, trimiterea oprită pentru o adresă nouă.
+    h.features = seatsPlan(3)
+    const full = inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 3 din 3 (membri și invitații în așteptare)')).toBeInTheDocument()
+    expect(screen.getByText(FULL_RO)).toBeInTheDocument()
+    const input = screen.getByPlaceholderText('ion@restaurant.ro')
+    await user.type(input, 'nou2@bistro.ro')
+    const send = screen.getByRole('button', { name: /Trimite invitație/ })
+    expect(send).toBeDisabled()
+    await user.click(send)
+    // Nici Enter din câmp nu trimite (garda din `sendInvite`, nu doar butonul).
+    await user.type(input, '{Enter}')
+    expect(fetchMock).not.toHaveBeenCalled()
+    // Adresa deja în așteptare: retrimiterea o înlocuiește, deci butonul revine.
+    await user.clear(input)
+    await user.type(input, 'NOU@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeEnabled()
+    full.unmount()
+
+    // Engleză, plin: textele traduse, fără resturi românești.
+    const en = inLang('en', tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Seats taken: 3 of 3 (members and pending invitations)')).toBeInTheDocument()
+    expect(screen.getByText(/^All team seats are taken\./)).toBeInTheDocument()
+    expect(romanianLeftovers(visible(en.container), 'en')).toEqual([])
+    en.unmount()
+
+    // Nelimitat / plan necunoscut → fără contor, trimiterea rămâne deschisă.
+    for (const f of [seatsPlan(null), seatsPlan(1000), null]) {
+      h.features = f
+      const r = inLang(null, tab())
+      await screen.findByText('Ana')
+      expect(screen.queryByText(/^Locuri ocupate/)).not.toBeInTheDocument()
+      expect(screen.queryByText(FULL_RO)).not.toBeInTheDocument()
+      r.unmount()
+    }
+  })
+
+  it('TE7: refuzul `team_member_limit` — română = serverul, engleză după cod, lista reîncărcată', async () => {
+    const SERVER_RO =
+      'Toate locurile din echipă sunt ocupate (membri și invitații în așteptare). Elimină un membru ' +
+      'sau anulează o invitație ca să eliberezi un loc.'
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: SERVER_RO, code: 'team_member_limit' }))
+    const user = userEvent.setup()
+    const ro = inLang(null, tab())
+    await screen.findByText('Ana')
+    await sendInvite(user, 'ion@restaurant.ro', /Trimite invitație/)
+    expect(await screen.findByText(SERVER_RO)).toBeInTheDocument()
+    await waitFor(() => expect(h.reloadFeatures).toHaveBeenCalledTimes(1))
+    ro.unmount()
+
+    inLang('en', tab())
+    await screen.findByText('Ana')
+    await sendInvite(user, 'john@restaurant.com', /Send invitation/)
+    expect(
+      await screen.findByText(
+        'All team seats are taken (members and pending invitations). Remove a member or cancel an ' +
+          'invitation to free up a seat.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Couldn’t send the invitation')).not.toBeInTheDocument()
+  })
+
+  it('TE10: invitațiile necitite → fără contor, trimiterea deschisă', async () => {
+    h.features = { plan: 'growth', features: { max_team_members: { enabled: true, limit: 2 } } }
+    const user = userEvent.setup()
+    h.invites = { data: null, error: { message: 'invite_tokens down' } }
+    const failed = inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.queryByText(/^Locuri ocupate/)).not.toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeEnabled()
+    failed.unmount()
+
+    // Control pozitiv: lista citită (goală) → 2 din 2, adresa nouă oprită.
+    h.invites = { data: [], error: null }
+    inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 2 din 2 (membri și invitații în așteptare)')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeDisabled()
+  })
+
+  it('TE11: invitația expirată nu ține un loc', async () => {
+    h.features = { plan: 'growth', features: { max_team_members: { enabled: true, limit: 3 } } }
+    const user = userEvent.setup()
+    h.invites = inviteExpiring('2020-01-01T00:00:00Z')
+    const expired = inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 2 din 3 (membri și invitații în așteptare)')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeEnabled()
+    expired.unmount()
+
+    // Control pozitiv: aceeași invitație, neexpirată → 3 din 3, adresa nouă oprită.
+    h.invites = LIVE_INVITES
+    inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 3 din 3 (membri și invitații în așteptare)')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeDisabled()
   })
 })
