@@ -36,6 +36,7 @@ const fr: Translation<typeof ro> = {
   undo_title: 'Annuler (Ctrl+Z)',
   saved: '✓ Enregistré',
   saving: 'Enregistrement…',
+  unsaved: 'Modifications non enregistrées',
   err_plan: 'Le plan de salle est disponible avec la formule Fiscalizare.',
   err_tooLarge: 'Le plan est trop volumineux. Simplifiez-le et réessayez.',
   err_generic: 'Une erreur s’est produite lors de l’enregistrement. Réessayez.',

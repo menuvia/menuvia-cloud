@@ -387,12 +387,22 @@ vi.mock('../../components/LocationsTab', async () => {
 // rulează o singură dată per montare, nu la fiecare randare).
 vi.mock('../../components/FloorPlanEditor', async () => {
   const { createElement, useState: useStateReact } = await import('react')
-  function FloorEditorStub(p: { initialLayout?: unknown; onSaved: (layout: unknown) => void }) {
+  function FloorEditorStub(p: {
+    initialLayout?: unknown
+    onSaved: (layout: unknown) => void
+    onDirtyChange?: (dirty: boolean) => void
+  }) {
     useStateReact(() => {
       ctx.floorMounts.push({ initialLayout: p.initialLayout, onSaved: p.onSaved })
       return null
     })
-    return createElement('div', null, 'stub-harta')
+    return createElement(
+      'div',
+      null,
+      'stub-harta',
+      // Simulează o ciornă nesalvată pe hartă (lotul C5a).
+      createElement('button', { onClick: () => p.onDirtyChange?.(true) }, 'stub-harta-modifica'),
+    )
   }
   return { default: FloorEditorStub }
 })
@@ -1192,5 +1202,102 @@ describe('DashboardPage — selectorul de restaurant cu Setări nesalvate (lotul
     await waitFor(() => expect(title()).toHaveTextContent('Acasă'))
     await settle()
     expect(dialog.calls).toBe(2)
+  })
+})
+
+// Lotul C5a — harta sălii cu modificări nesalvate. Editorul (FloorPlanEditor)
+// raportează ciorna prin `onDirtyChange`; panoul o păzește ca pe Setări.
+//   C5A-DS1 hartă modificată + click pe alt grup → întâi confirmarea, cu textul
+//        HĂRȚII (nu al Setărilor); la „Rămân pe hartă" editorul rămâne montat,
+//        la „Pleacă" ajungi pe Rapoarte. Control pozitiv: fără modificări,
+//        click-ul pleacă direct, fără dialog. Mutația care pică: `onDirtyChange`
+//        netrimis editorului sau garda `leavesDirtyFloor` scoasă din `setTab`.
+//   C5A-DS2 Back (`popstate`) cu harta modificată → dialog, URL-ul refăcut pe
+//        `?tab=arhitectura`, harta rămâne. Mutația care pică: garda scoasă din
+//        ascultătorul de popstate.
+//   C5A-DS3 selectorul de restaurant cu harta modificată → dialogul hărții (cu
+//        numele localului nou), fără `setActive` până la acord; la acord,
+//        `setActive` o dată. Mutația care pică: `hasUnsavedFloor()` scos din
+//        `switchRestaurant` (editorul, cu `key={restaurant.id}`, se remonta
+//        tăcut cu harta celuilalt local).
+describe('DashboardPage — harta sălii cu modificări nesalvate (lotul C5a)', () => {
+  const switcher = () => screen.getByRole('combobox', { name: 'Alege restaurantul' })
+  const setActiveCalls = (id: string) => ctx.calls.filter((c) => c === `setActive:${id}`).length
+  const settle = () =>
+    act(async () => {
+      await new Promise<void>((r) => setTimeout(r, 0))
+    })
+  const openFloor = async (restaurantIds?: string[]) => {
+    const view = await renderDashboard('pro', {
+      url: '/dashboard?tab=arhitectura',
+      anchor: false,
+      restaurantIds,
+    })
+    expect(await screen.findByText('stub-harta')).toBeInTheDocument()
+    return view
+  }
+
+  it('C5A-DS1: hartă modificată + alt tab → confirmarea hărții; control: nemodificată pleacă direct', async () => {
+    const user = userEvent.setup()
+    // Control pozitiv: fără modificări, Rapoarte se deschide fără dialog.
+    const first = await openFloor()
+    await user.click(within(nav()).getByRole('button', { name: /Rapoarte/ }))
+    expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
+    expect(dialog.calls).toBe(0)
+    first.unmount()
+
+    await openFloor()
+    await user.click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    await user.click(within(nav()).getByRole('button', { name: /Rapoarte/ }))
+    expect(dialog.calls).toBe(1)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(dialog.last?.cancelLabel).toBe('Rămân pe hartă')
+    await act(async () => dialog.resolve?.(false))
+    await settle()
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    expect(screen.queryByText('stub-vanzari')).toBeNull()
+
+    await user.click(within(nav()).getByRole('button', { name: /Rapoarte/ }))
+    expect(dialog.calls).toBe(2)
+    await act(async () => dialog.resolve?.(true))
+    expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
+  })
+
+  it('C5A-DS2: Back cu harta modificată cere confirmare; URL-ul revine pe hartă', async () => {
+    await openFloor()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    act(() => {
+      window.history.replaceState({}, '', '/dashboard')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(dialog.calls).toBe(1)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    expect(window.location.search).toBe('?tab=arhitectura')
+    await act(async () => dialog.resolve?.(false))
+    await settle()
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+  })
+
+  it('C5A-DS3: harta modificată + alt restaurant → întâi dialogul hărții; la acord comuți o dată', async () => {
+    const user = userEvent.setup()
+    await openFloor(['rest-1', 'rest-2'])
+    await user.click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+
+    await user.selectOptions(switcher(), 'rest-2')
+    expect(dialog.calls).toBe(1)
+    expect(setActiveCalls('rest-2')).toBe(0)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(dialog.last?.description).toContain('Bistro rest-2')
+    expect(dialog.last?.description).toContain('hărții')
+    await act(async () => dialog.resolve?.(false))
+    await settle()
+    expect(setActiveCalls('rest-2')).toBe(0)
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+
+    await user.selectOptions(switcher(), 'rest-2')
+    expect(dialog.calls).toBe(2)
+    await act(async () => dialog.resolve?.(true))
+    await waitFor(() => expect(setActiveCalls('rest-2')).toBe(1))
   })
 })

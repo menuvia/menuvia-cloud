@@ -115,6 +115,12 @@ const de: Translation<typeof ro> = {
   unsaved_addLocationDesc:
     'Nach dem Anlegen wechselt der Verwaltungsbereich zum neuen Standort, und ungespeicherte Änderungen gehen verloren. Speichern Sie sie zuerst und fügen Sie dann den Standort hinzu.',
   unsaved_addLocationConfirm: 'Ohne Speichern fortfahren',
+  unsaved_floorTitle: 'Sie haben ungespeicherte Änderungen am Tischplan',
+  unsaved_floorLeaveDesc:
+    'Wenn Sie jetzt gehen, gehen die Änderungen am Tischplan verloren. Klicken Sie zuerst im Editor auf „Speichern“.',
+  unsaved_floorSwitchDesc:
+    'Wenn Sie zu „{next}“ wechseln, gehen die ungespeicherten Änderungen am Tischplan für „{current}“ verloren. Speichern Sie sie zuerst.',
+  unsaved_stayOnFloor: 'Beim Tischplan bleiben',
 
   upgrade_title: 'Mehr freischalten',
   upgrade_productLimit: 'Sie haben das Produktlimit im Tarif {plan} erreicht ({n} Produkte).',

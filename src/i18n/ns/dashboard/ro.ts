@@ -137,6 +137,13 @@ const ro = {
   unsaved_addLocationDesc:
     'După creare, panoul trece pe locația nouă, iar modificările nesalvate se pierd. Salvează-le întâi, apoi adaugă locația.',
   unsaved_addLocationConfirm: 'Continuă fără să salvezi',
+  // Lotul C5a: harta sălii (FloorPlanEditor) are aceeași gardă ca Setările.
+  unsaved_floorTitle: 'Ai modificări nesalvate pe harta sălii',
+  unsaved_floorLeaveDesc:
+    'Dacă pleci acum, modificările hărții se pierd. Apasă întâi „Salvează” în editor.',
+  unsaved_floorSwitchDesc:
+    'Dacă treci la „{next}”, modificările nesalvate ale hărții pentru „{current}” se pierd. Salvează-le întâi.',
+  unsaved_stayOnFloor: 'Rămân pe hartă',
 
   // ── Limita de produse atinsă (UpgradeModal) ──
   upgrade_title: 'Deblochează mai mult',
