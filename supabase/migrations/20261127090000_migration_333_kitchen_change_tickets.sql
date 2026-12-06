@@ -58,20 +58,33 @@
 --        (2) tichetul ANULAT, doar dacă: comanda venea din new/confirmed/
 --            preparing (bucătăria o putea găti încă) SAU din ready/served cu
 --            un tichet de lucru (nu retipărire) ajuns la bridge DUPĂ momentul
---            terminării (`least(ready_at, served_at)`) — update_order_items
---            acceptă ready/served, deci un produs adăugat la o masă servită
---            iese ca MODIFICARE și trebuie oprit (recenzia C3c), anularea e făcută de un
+--            terminării (`least(ready_at, served_at)`; „ajuns” = `claimed_at`)
+--            — update_order_items acceptă ready/served, deci un produs adăugat
+--            la o masă servită iese ca MODIFICARE și trebuie oprit (recenzia
+--            C3c) —, anularea e făcută de un
 --            OM (`auth.uid()` ne-NULL — janitorul 288, `expire_stale_orders` pe
 --            pg_cron fără JWT, ar fi tipărit un ANULAT pentru fiecare comandă
 --            uitată, la ore distanță), featurea + imprimanta există și un
 --            tichet al comenzii a ajuns la bridge (`sent` / `success` / `error`
 --            — `error` include BRIDGE_TIMEOUT, posibil tipărit; hârtie în plus
 --            e inofensivă, un bucătar care gătește o comandă anulată nu).
+--        Liniile de pe ANULAT = `kitchen_lines` al ultimului tichet ajuns la
+--        bridge (ce a PRIMIT bucătăria), nu comanda de acum.
+--   §3b-d (recenzia CodeRabbit pe #401): coloanele `is_cancellation` +
+--      `kitchen_lines` pe `kitchen_tickets` (§0b; `kitchen_lines` completat de
+--      `trg_kitchen_tickets_lines`, BEFORE INSERT, catch-all); `bridge_claim_ticket`
+--      (227→333) nu revendică un tichet cât unul MAI VECHI al aceleiași comenzi
+--      e `pending`/`sent` (două bridge-uri nu mai tipăresc MODIFICAREA înaintea
+--      originalului); `kitchen_ticket_retry` (227→333) refuză (`order_cancelled`)
+--      orice tichet al unei comenzi anulate în afară de ANULAT. Tichetele noi
+--      (MODIFICARE, ANULAT) au `created_at = clock_timestamp()`, luat sub
+--      lacătul comenzii: ordinea din coadă = ordinea schimbărilor.
 --
--- SUPRAFAȚA: ambele funcții noi sunt DEFINER `public, pg_temp`, cu EXECUTE
+-- SUPRAFAȚA: cele trei funcții noi sunt DEFINER `public, pg_temp`, cu EXECUTE
 -- revocat de la public, anon, authenticated ȘI service_role (default privileges
 -- pe Supabase acordă implicit — CJ9): le cheamă doar `update_order_items` și
--- trigger-ul, ca proprietar (RP13 pentru funcția de trigger, AH1). Builder-ul
+-- trigger-ele, ca proprietar (RP13 pentru funcțiile de trigger, AH1).
+-- `bridge_claim_ticket`/`kitchen_ticket_retry` își păstrează ACL-ul din 227. Builder-ul
 -- are proprietarul lui `restaurant_time_zone` (altfel 42501, înghițit TĂCUT de
 -- catch-all — capcana 329 (h)). ACL-ul lui `update_order_items` e neschimbat
 -- (instantaneu înainte/după, asertat) și re-afirmat ca în 313.
@@ -79,7 +92,7 @@
 -- ORDINEA: după 320 (corpul) și 329 (etichetele + fusul — precondiții
 -- asertate). O re-aplicare ULTERIOARĂ a lui 320 ar scoate tăcut tichetul de
 -- modificare (capcana 290/296) — 320 nu se re-aplică după 333.
--- Teste permanente: tests/sql/auto/333_kitchen_change_tickets.sql (KC0–KC11).
+-- Teste permanente: tests/sql/auto/333_kitchen_change_tickets.sql (KC0–KC16).
 -- ═══════════════════════════════════════════════════════════════════
 
 begin;
@@ -115,13 +128,29 @@ select p.oid,
   from pg_proc p
  where p.oid = 'public.update_order_items(uuid, jsonb, numeric)'::regprocedure;
 
+-- ── §0b. Două coloane noi pe kitchen_tickets (recenzia CodeRabbit pe #401) ──
+--   `is_cancellation` — marchează tichetul ANULAT: pe o comandă anulată e
+--     SINGURUL tichet pe care kitchen_ticket_retry îl mai pune în coadă (altfel
+--     „Reîncearcă” retipărea munca unei comenzi anulate). Payload-ul e în 7
+--     limbi, deci un marcaj pe text ar fi fost fragil.
+--   `kitchen_lines` — liniile comenzii pe care le reflectă tichetul (forma
+--     builder-ului: product_id, product_name_snapshot, quantity,
+--     selected_modifiers, extras_added, notes), completate de
+--     `trg_kitchen_tickets_lines` la INSERT. ANULAT se construiește din ele
+--     (ce a PRIMIT bucătăria), nu din comanda de acum.
+alter table public.kitchen_tickets
+  add column if not exists is_cancellation boolean not null default false,
+  add column if not exists kitchen_lines   jsonb;
+
 -- ── §1. build_kitchen_ticket_change_payload ─────────────────────────
 -- p_old_lines: instantaneul liniilor de DINAINTE (kind = 'change'), fie
 -- obiectul `v_old_lines` din update_order_items (id → linie), fie un array de
 -- linii; fiecare linie: product_id, product_name_snapshot, quantity,
--- selected_modifiers, extras_added, notes. Ignorat pe kind = 'cancel' (atunci
--- „înainte” = liniile de acum, „după” = nimic). Întoarce NULL când nu există
--- nicio diferență pentru bucătărie.
+-- selected_modifiers, extras_added, notes. Pe kind = 'cancel' „după” = nimic,
+-- iar „înainte” = instantaneul dat (ce a PRIMIT bucătăria — `kitchen_lines` al
+-- ultimului tichet ajuns la bridge, recenzia CodeRabbit pe #401) sau, cu
+-- instantaneu NULL, liniile de acum. Întoarce NULL când nu există nicio
+-- diferență pentru bucătărie.
 create or replace function public.build_kitchen_ticket_change_payload(
   p_order_id  uuid,
   p_old_lines jsonb,
@@ -140,6 +169,7 @@ declare
   v_waiter  text;
   v_table   text;
   v_note    text;
+  v_snap    boolean;
 begin
   if p_kind is null or p_kind not in ('change', 'cancel') then
     raise exception 'build_kitchen_ticket_change_payload: kind % invalid (change | cancel)', p_kind;
@@ -149,6 +179,7 @@ begin
      and jsonb_typeof(p_old_lines) is distinct from 'array' then
     raise exception 'build_kitchen_ticket_change_payload: kind change cere instantaneul liniilor (object sau array)';
   end if;
+  v_snap := jsonb_typeof(p_old_lines) in ('object', 'array');
 
   select o.id, o.restaurant_id, o.source, o.notes,
          coalesce(o._table_name_snapshot, t.name) as table_name,
@@ -164,13 +195,15 @@ begin
 
   -- Diferența multiset: fiecare linie intră cu semnul ei (înainte = -1,
   -- după = +1), grupată pe cheia de bucătărie; rămân doar cheile cu sumă ≠ 0.
+  -- Pe 'cancel' cu instantaneu, liniile de acum NU intră: o editare încă
+  -- netipărită (anulată la pasul (1) al trigger-ului) n-a ajuns la bucătărie.
   with prev as (
     select e.value as j
-      from jsonb_array_elements(case when p_kind = 'change' and jsonb_typeof(p_old_lines) = 'array'
+      from jsonb_array_elements(case when jsonb_typeof(p_old_lines) = 'array'
                                      then p_old_lines else '[]'::jsonb end) e
     union all
     select e.value
-      from jsonb_each(case when p_kind = 'change' and jsonb_typeof(p_old_lines) = 'object'
+      from jsonb_each(case when jsonb_typeof(p_old_lines) = 'object'
                            then p_old_lines else '{}'::jsonb end) e
   ),
   cur as (
@@ -183,6 +216,7 @@ begin
              'notes',                 oi.notes) as j
       from public.order_items oi
      where oi.order_id = p_order_id
+       and (p_kind = 'change' or not coalesce(v_snap, false))
   ),
   sides as (
     select prev.j, -1 as sgn from prev
@@ -912,9 +946,14 @@ begin
                     where order_id = p_order_id and status <> 'cancelled') then
       v_kt_payload := public.build_kitchen_ticket_change_payload(p_order_id, v_old_lines, 'change');
       -- NULL = nimic de schimbat pentru bucătărie (doar prețul / ordinea).
+      -- `created_at = clock_timestamp()`, NU `now()` (recenzia CodeRabbit pe
+      -- #401): suntem sub lacătul `for update` al comenzii, deci momentul
+      -- INSERT-ului urmează ordinea schimbărilor; `now()` e începutul
+      -- tranzacției — două editări concurente pe aceeași comandă ar fi ieșit
+      -- la imprimantă în ordinea pornirii tranzacțiilor, nu a schimbărilor.
       if v_kt_payload is not null then
-        insert into public.kitchen_tickets (restaurant_id, order_id, payload)
-        values (v_order.restaurant_id, p_order_id, v_kt_payload);
+        insert into public.kitchen_tickets (restaurant_id, order_id, payload, created_at)
+        values (v_order.restaurant_id, p_order_id, v_kt_payload, clock_timestamp());
       end if;
     end if;
   exception when others then
@@ -961,32 +1000,43 @@ set search_path = public, pg_temp
 as $$
 declare
   v_payload text;
+  v_seen    jsonb;
 begin
+  -- (1) Ce n-a ajuns încă la imprimantă nu mai pleacă. Race-safe cu bridge-ul:
+  --     claim-ul (227) cere status = 'pending' sub lacătul rândului, iar
+  --     bridge-ul tipărește DOAR după un claim reușit. Bloc PROPRIU (recenzia
+  --     CodeRabbit pe #401): în același bloc cu ANULAT, un builder care aruncă
+  --     derula și acest UPDATE, iar MODIFICAREA netipărită a unei comenzi deja
+  --     anulate rămânea `pending` și pleca la imprimantă.
   begin
-    -- (1) Ce n-a ajuns încă la imprimantă nu mai pleacă. Race-safe cu bridge-ul:
-    --     claim-ul (227) cere status = 'pending' sub lacătul rândului, iar
-    --     bridge-ul tipărește DOAR după un claim reușit.
     update public.kitchen_tickets
        set status = 'cancelled', completed_at = now(), error_code = 'ORDER_CANCELLED'
      where order_id = new.id and status = 'pending';
+  exception when others then
+    raise warning 'enqueue_kitchen_cancel_ticket: pending tickets not cancelled for order %: %', new.id, sqlerrm;
+  end;
 
+  begin
     -- (2) Tichetul ANULAT — doar pentru o comandă pe care bucătăria o putea
     --     găti încă: new / confirmed / preparing, SAU ready / served cu un
     --     tichet de LUCRU (nu o retipărire) ajuns la bridge DUPĂ ce bucătăria a
     --     terminat. update_order_items acceptă ready/served, deci un „+1x
     --     Tiramisu” la o masă servită iese ca MODIFICARE; fără ANULAT, bucătăria
-    --     l-ar găti pentru o comandă anulată (recenzia C3c). Ancora e momentul
-    --     terminării — `least` ignoră NULL-ul (served direct din preparing n-are
-    --     ready_at); fără niciunul, crearea comenzii (originalul e pus în coadă
-    --     în aceeași tranzacție, deci nu e „după”). O MODIFICARE încă `pending`
-    --     a fost anulată la pasul (1): n-a văzut-o nimeni, deci nu contează.
+    --     l-ar găti pentru o comandă anulată (recenzia C3c). Momentul „ajuns la
+    --     bridge” e `claimed_at` (bridge-ul tipărește doar după claim), NU
+    --     `created_at`: o MODIFICARE pusă în coadă înainte de ready, cu bridge-ul
+    --     offline, și tipărită după ready e tot muncă nouă (recenzia CodeRabbit
+    --     pe #401). Ancora e momentul terminării — `least` ignoră NULL-ul
+    --     (served direct din preparing n-are ready_at); fără niciunul, crearea
+    --     comenzii. O MODIFICARE încă `pending` a fost anulată la pasul (1): n-a
+    --     văzut-o nimeni, deci nu contează.
     if old.status in ('ready', 'served') then
       if not exists (
         select 1 from public.kitchen_tickets kt
          where kt.order_id = new.id
            and not kt.is_reprint
            and kt.status in ('sent', 'success', 'error')
-           and kt.created_at > coalesce(least(old.ready_at, old.served_at), old.created_at)
+           and coalesce(kt.claimed_at, kt.created_at) > coalesce(least(old.ready_at, old.served_at), old.created_at)
       ) then
         return null;
       end if;
@@ -1008,19 +1058,30 @@ begin
       return null;
     end if;
     -- ... și doar dacă un tichet al ei a ajuns la bridge (sent / success /
-    -- error — error include BRIDGE_TIMEOUT, posibil tipărit).
-    if not exists (
-      select 1 from public.kitchen_tickets
-       where order_id = new.id and status in ('sent', 'success', 'error')
-    ) then
+    -- error — error include BRIDGE_TIMEOUT, posibil tipărit). Liniile de pe
+    -- ANULAT = ce a PRIMIT bucătăria: `kitchen_lines` al ULTIMULUI tichet ajuns
+    -- la bridge (recenzia CodeRabbit pe #401) — Burger tipărit, apoi o editare
+    -- Burger → Cola rămasă netipărită: bucătăria are Burger, deci ANULAT
+    -- trebuie să spună Burger, nu Cola. NULL (rând dinainte de 333) → liniile
+    -- de acum, ca înainte.
+    select kt.kitchen_lines into v_seen
+      from public.kitchen_tickets kt
+     where kt.order_id = new.id and kt.status in ('sent', 'success', 'error')
+     order by kt.created_at desc, kt.id desc
+     limit 1;
+    if not found then
       return null;
     end if;
-    v_payload := public.build_kitchen_ticket_change_payload(new.id, null, 'cancel');
+    v_payload := public.build_kitchen_ticket_change_payload(new.id, v_seen, 'cancel');
     if v_payload is null then
       return null;
     end if;
-    insert into public.kitchen_tickets (restaurant_id, order_id, payload)
-    values (new.restaurant_id, new.id, v_payload);
+    -- `is_cancellation` = singurul tichet al unei comenzi anulate care se mai
+    -- poate retrimite (kitchen_ticket_retry); `kitchen_lines` gol — după el,
+    -- bucătăria nu mai are nimic de gătit. `clock_timestamp()`: sub lacătul
+    -- comenzii (advance_order), după orice editare comisă înainte.
+    insert into public.kitchen_tickets (restaurant_id, order_id, payload, is_cancellation, kitchen_lines, created_at)
+    values (new.restaurant_id, new.id, v_payload, true, '[]'::jsonb, clock_timestamp());
   exception when others then
     -- Un tichet pierdut e hârtie, nu bani — anularea trece mai departe.
     raise warning 'enqueue_kitchen_cancel_ticket skipped for order %: %', new.id, sqlerrm;
@@ -1039,12 +1100,156 @@ create trigger trg_kitchen_ticket_on_cancel
   when (new.status = 'cancelled' and old.status is distinct from 'cancelled')
   execute function public.enqueue_kitchen_cancel_ticket();
 
+-- ── §3b. `kitchen_lines` completat la INSERT (orice scriitor) ───────
+-- Un trigger, nu fiecare scriitor în parte: originalul îl pune în coadă
+-- `enqueue_kitchen_ticket` (227, neatins), retipărirea `kitchen_ticket_reprint`
+-- (227), modificarea `update_order_items`. Completează DOAR ce lipsește (ANULAT
+-- vine cu `[]`). Catch-all: un eșec lasă NULL (ANULAT cade atunci pe liniile de
+-- acum, ca înainte) — NU are voie să arunce, altfel INSERT-ul tichetului ar
+-- pica (înghițit de catch-all-ul scriitorului: tichet pierdut).
+create or replace function public.kitchen_ticket_lines_snapshot()
+returns trigger
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.kitchen_lines is null then
+    begin
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'product_id',            oi.product_id,
+               'product_name_snapshot', oi.product_name_snapshot,
+               'quantity',              oi.quantity,
+               'selected_modifiers',    coalesce(oi.selected_modifiers, '[]'::jsonb),
+               'extras_added',          coalesce(oi.extras_added, '[]'::jsonb),
+               'notes',                 oi.notes) order by oi.created_at, oi.id), '[]'::jsonb)
+        into new.kitchen_lines
+        from public.order_items oi
+       where oi.order_id = new.order_id;
+    exception when others then
+      raise warning 'kitchen_ticket_lines_snapshot skipped for order %: %', new.order_id, sqlerrm;
+      new.kitchen_lines := null;
+    end;
+  end if;
+  return new;
+end$$;
+
+-- Funcție de TRIGGER: nicio cale /rpc (RP13), niciun grant implicit (CJ9).
+revoke all on function public.kitchen_ticket_lines_snapshot()
+  from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_kitchen_tickets_lines on public.kitchen_tickets;
+create trigger trg_kitchen_tickets_lines
+  before insert on public.kitchen_tickets
+  for each row execute function public.kitchen_ticket_lines_snapshot();
+
+-- ── §3c. bridge_claim_ticket (227→333): ordinea pe comandă ──────────
+-- Recenzia CodeRabbit pe #401: cu DOUĂ bridge-uri de bucătărie la același
+-- local, A revendică originalul și așteaptă imprimanta, iar B (care nu mai vede
+-- originalul în coada `pending`) revendica și tipărea MODIFICAREA înaintea lui.
+-- Regula stă la CLAIM, singurul punct prin care trece orice bridge: un tichet
+-- nu se revendică cât un tichet MAI VECHI al aceleiași comenzi (ordinea
+-- (created_at, id) — totală, deci fără blocaj reciproc) e încă `pending` sau
+-- `sent`. Refuzul e {claimed:false} (bridge-ul sare și reîncearcă la poll-ul
+-- următor); un `sent` agățat iese în `error` prin kitchen_tickets_mark_stale
+-- (10 min), deci nimic nu rămâne blocat pe veci. Aceeași semnătură și formă de
+-- răspuns (+ `reason`, aditiv).
+create or replace function public.bridge_claim_ticket(
+  p_device_secret text,
+  p_ticket_id     uuid
+) returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_restaurant_id uuid;
+  v_device_id     uuid;
+  v_updated       int;
+begin
+  select restaurant_id, id into v_restaurant_id, v_device_id
+    from public.bridge_devices
+   where device_secret = p_device_secret and prints_kitchen_receipts = true;
+  if not found then
+    raise exception 'Invalid device secret';
+  end if;
+
+  update public.kitchen_tickets kt
+     set status = 'sent', bridge_device_id = v_device_id, claimed_at = now()
+   where kt.id = p_ticket_id and kt.restaurant_id = v_restaurant_id and kt.status = 'pending'
+     and not exists (
+       select 1 from public.kitchen_tickets e
+        where e.order_id = kt.order_id
+          and e.id <> kt.id
+          and e.status in ('pending', 'sent')
+          and (e.created_at, e.id) < (kt.created_at, kt.id));
+  get diagnostics v_updated = row_count;
+
+  if v_updated > 0 then
+    return jsonb_build_object('claimed', true);
+  end if;
+  if exists (select 1 from public.kitchen_tickets
+              where id = p_ticket_id and restaurant_id = v_restaurant_id and status = 'pending') then
+    return jsonb_build_object('claimed', false, 'reason', 'earlier_ticket_open');
+  end if;
+  return jsonb_build_object('claimed', false);
+end$$;
+-- Re-afirmat ca în 227 (create or replace păstrează oricum ACL-ul; AH1).
+revoke all on function public.bridge_claim_ticket(text, uuid) from public;
+grant execute on function public.bridge_claim_ticket(text, uuid) to anon, authenticated;
+
+-- ── §3d. kitchen_ticket_retry (227→333): nu re-pune munca unei comenzi anulate ──
+-- Recenzia CodeRabbit pe #401: la anulare, tichetele `pending` devin
+-- `cancelled` (ORDER_CANCELLED), iar cele în `error` rămân; „Reîncearcă” le
+-- re-punea pe ORICARE în `pending` și bridge-ul tipărea munca unei comenzi
+-- anulate (un `error` vechi — chiar DUPĂ ANULAT). Pe o comandă anulată se mai
+-- poate retrimite DOAR tichetul ANULAT (`is_cancellation`). Lacăt FOR SHARE pe
+-- comandă: o anulare în curs (advance_order ține `for update`) se termină
+-- întâi, deci statusul citit e cel comis.
+create or replace function public.kitchen_ticket_retry(p_ticket_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_rid          uuid;
+  v_order_id     uuid;
+  v_is_cancel    boolean;
+  v_order_status text;
+begin
+  select restaurant_id, order_id, is_cancellation into v_rid, v_order_id, v_is_cancel
+    from public.kitchen_tickets where id = p_ticket_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  if not public.is_admin(v_rid) then
+    raise exception 'Acces interzis';
+  end if;
+  select o.status::text into v_order_status
+    from public.orders o where o.id = v_order_id
+     for share;
+  if v_order_status = 'cancelled' and not v_is_cancel then
+    return jsonb_build_object('ok', false, 'reason', 'order_cancelled');
+  end if;
+  update public.kitchen_tickets
+     set status = 'pending', bridge_device_id = null, claimed_at = null,
+         completed_at = null, error_code = null, error_info = null
+   where id = p_ticket_id and status in ('error', 'cancelled');
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_retryable');
+  end if;
+  return jsonb_build_object('ok', true);
+end$$;
+revoke all on function public.kitchen_ticket_retry(uuid) from public, anon;
+grant execute on function public.kitchen_ticket_retry(uuid) to authenticated;
+
 -- ── §4. Asserții fail-closed ────────────────────────────────────────
 do $$
 declare
   c_bld  constant regprocedure := 'public.build_kitchen_ticket_change_payload(uuid, jsonb, text)'::regprocedure;
   c_trg  constant regprocedure := 'public.enqueue_kitchen_cancel_ticket()'::regprocedure;
   c_uoi  constant regprocedure := 'public.update_order_items(uuid, jsonb, numeric)'::regprocedure;
+  c_lns  constant regprocedure := 'public.kitchen_ticket_lines_snapshot()'::regprocedure;
+  c_clm  constant regprocedure := 'public.bridge_claim_ticket(text, uuid)'::regprocedure;
+  c_rty  constant regprocedure := 'public.kitchen_ticket_retry(uuid)'::regprocedure;
   v_n    int;
   v_src  text;
   v_bad  text;
@@ -1063,7 +1268,7 @@ begin
   if not (select p.prosecdef and p.provolatile = 's' from pg_proc p where p.oid = c_bld) then
     raise exception 'ASSERT FAIL (mig 333): builder-ul trebuie să fie STABLE SECURITY DEFINER';
   end if;
-  foreach v_fn in array array[c_bld, c_trg] loop
+  foreach v_fn in array array[c_bld, c_trg, c_lns] loop
     if not exists (select 1 from pg_proc p, unnest(p.proconfig) c(e)
                     where p.oid = v_fn
                       and lower(regexp_replace(c.e, '[[:space:]]+', '', 'g')) = 'search_path=public,pg_temp') then
@@ -1129,8 +1334,51 @@ begin
   -- servită se gătea pentru o comandă anulată.
   if position('old.status in (''ready'', ''served'')' in v_src) = 0
      or position('not kt.is_reprint' in v_src) = 0
-     or position('kt.created_at > coalesce(least(old.ready_at, old.served_at), old.created_at)' in v_src) = 0 then
-    raise exception 'ASSERT FAIL (mig 333): enqueue_kitchen_cancel_ticket fără ANULAT pe ready/served cu muncă nouă';
+     or position('coalesce(kt.claimed_at, kt.created_at) > coalesce(least(old.ready_at, old.served_at), old.created_at)' in v_src) = 0 then
+    raise exception 'ASSERT FAIL (mig 333): enqueue_kitchen_cancel_ticket fără ANULAT pe ready/served cu muncă nouă (ancora pe claimed_at)';
+  end if;
+  -- ... pasul (1) în bloc PROPRIU (un builder care aruncă nu-l derulează),
+  -- ANULAT din `kitchen_lines`, marcat și ordonat sub lacăt.
+  v_n := (length(v_src) - length(replace(v_src, 'exception when others', ''))) / length('exception when others');
+  if v_n < 2
+     or position('kt.kitchen_lines into v_seen' in v_src) = 0
+     or position('build_kitchen_ticket_change_payload(new.id, v_seen, ''cancel'')' in v_src) = 0
+     or position('is_cancellation' in v_src) = 0
+     or position('clock_timestamp()' in v_src) = 0 then
+    raise exception 'ASSERT FAIL (mig 333): enqueue_kitchen_cancel_ticket — blocuri separate / kitchen_lines / is_cancellation / clock_timestamp';
+  end if;
+
+  -- (b2) coloanele noi + trigger-ul de instantaneu (BEFORE INSERT ROW, tgtype 7).
+  if not exists (select 1 from pg_attribute where attrelid = 'public.kitchen_tickets'::regclass
+                  and attname = 'is_cancellation' and attnotnull and not attisdropped)
+     or not exists (select 1 from pg_attribute where attrelid = 'public.kitchen_tickets'::regclass
+                     and attname = 'kitchen_lines' and atttypid = 'jsonb'::regtype and not attisdropped) then
+    raise exception 'ASSERT FAIL (mig 333): coloanele is_cancellation / kitchen_lines lipsesc';
+  end if;
+  if not exists (select 1 from pg_trigger t
+                  where t.tgname = 'trg_kitchen_tickets_lines' and t.tgrelid = 'public.kitchen_tickets'::regclass
+                    and t.tgfoid = c_lns and t.tgtype = 7 and t.tgenabled = 'O')
+     or not (select prosecdef from pg_proc where oid = c_lns)
+     or position('exception when others' in (select prosrc from pg_proc where oid = c_lns)) = 0 then
+    raise exception 'ASSERT FAIL (mig 333): trg_kitchen_tickets_lines lipsește / nu e BEFORE INSERT ROW DEFINER cu catch-all';
+  end if;
+
+  -- (b3) claim-ul păstrează ordinea pe comandă; retry-ul refuză comanda anulată.
+  select prosrc into v_src from pg_proc where oid = c_clm;
+  if position('(e.created_at, e.id) < (kt.created_at, kt.id)' in v_src) = 0
+     or position('e.status in (''pending'', ''sent'')' in v_src) = 0
+     or not has_function_privilege('anon', c_clm, 'execute')
+     or not has_function_privilege('authenticated', c_clm, 'execute') then
+    raise exception 'ASSERT FAIL (mig 333): bridge_claim_ticket fără gate-ul de ordine / ACL-ul 227';
+  end if;
+  select prosrc into v_src from pg_proc where oid = c_rty;
+  if position('order_cancelled' in v_src) = 0
+     or position('not v_is_cancel' in v_src) = 0
+     or position('for share' in v_src) = 0
+     or not (select prosecdef from pg_proc where oid = c_rty)
+     or has_function_privilege('anon', c_rty, 'execute')
+     or not has_function_privilege('authenticated', c_rty, 'execute') then
+    raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_retry fără gate-ul pe comanda anulată / ACL-ul 227';
   end if;
 
   -- (c) trigger-ul: AFTER UPDATE ROW (tgtype 17 EXACT), UPDATE OF status ȘI
@@ -1174,7 +1422,8 @@ begin
   end if;
   if position('build_kitchen_ticket_change_payload(p_order_id, v_old_lines, ''change'')' in v_src) = 0
      or position('kitchen change ticket skipped' in v_src) = 0
-     or position('''product_name_snapshot'', product_name_snapshot' in v_src) = 0 then
+     or position('''product_name_snapshot'', product_name_snapshot' in v_src) = 0
+     or position('v_kt_payload, clock_timestamp()' in v_src) = 0 then
     raise exception 'ASSERT FAIL (mig 333): update_order_items fără tichetul de modificare (catch-all)';
   end if;
   if not exists (select 1 from pg_proc p, unnest(p.proconfig) c(e)

@@ -21,6 +21,12 @@ import { EmptyState } from './ui/EmptyState'
 import { receiptStatsForRomaniaDay } from '../lib/receiptStats'
 import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { toUserMessage, zeroRowsAsDenied } from '../lib/userMessages'
+import {
+  KITCHEN_TICKET_COLUMNS,
+  KITCHEN_TICKET_COLUMNS_LEGACY,
+  canRetryKitchenTicket,
+  kitchenTicketRefusal,
+} from '../lib/kitchenTickets'
 
 // Coloanele EXPLICITE pe care ecranul le afișează (perf-staff-5). Înainte
 // `select('*')` aducea, la fiecare 15 s, `device_secret` (cheia cu care
@@ -32,7 +38,6 @@ const DEVICE_COLUMNS =
   'id,name,status,last_seen_at,fiscalnet_brand,fiscalnet_model,prints_kitchen_receipts'
 const RECEIPT_COLUMNS =
   'id,order_id,status,bon_number,error_code,error_info,retry_count,total_snapshot,created_at'
-const TICKET_COLUMNS = 'id,order_id,status,error_code,retry_count,is_reprint,created_at'
 const VAT_COLUMNS = 'vat_group,rate_percent,label,fiscalnet_group'
 // Ritmul „live" (status casă, bonuri, tichete) — DOAR cu fila vizibilă.
 const LIVE_POLL_MS = 15_000
@@ -84,6 +89,9 @@ interface KitchenTicket {
   retry_count: number
   is_reprint: boolean
   created_at: string
+  // mig 333: tichetul ANULAT + statusul comenzii (decid „Reîncearcă”).
+  is_cancellation?: boolean | null
+  order?: { status?: string | null } | null
 }
 
 // ── Style tokens ──────────────────────────────────────────────
@@ -237,7 +245,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
             .order('created_at'),
           supabase
             .from('kitchen_tickets')
-            .select(TICKET_COLUMNS)
+            .select(KITCHEN_TICKET_COLUMNS)
             .eq('restaurant_id', restaurantId)
             .order('created_at', { ascending: false })
             .limit(50),
@@ -269,7 +277,19 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
           setVatRates((vRes.data || []) as VatRateRow[])
           configPendingRef.current = false
         }
-        setTickets(tRes.error ? [] : ((tRes.data || []) as KitchenTicket[]))
+        // Bază fără mig 333 (coloana is_cancellation lipsește) → lista veche,
+        // nu o listă goală.
+        let ticketRes: { data: unknown; error: unknown } = tRes
+        if (tRes.error) {
+          ticketRes = await supabase
+            .from('kitchen_tickets')
+            .select(KITCHEN_TICKET_COLUMNS_LEGACY)
+            .eq('restaurant_id', restaurantId)
+            .order('created_at', { ascending: false })
+            .limit(50)
+          if (seq !== loadSeqRef.current) return
+        }
+        setTickets(ticketRes.error ? [] : ((ticketRes.data || []) as KitchenTicket[]))
       } catch (e) {
         if (seq === loadSeqRef.current)
           setErr(toUserMessage(e, 'Eroare la încărcare'))
@@ -458,8 +478,11 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
 
   async function handleTicketRetry(id: string) {
     try {
-      const { error } = await supabase.rpc('kitchen_ticket_retry', { p_ticket_id: id })
+      const { data, error } = await supabase.rpc('kitchen_ticket_retry', { p_ticket_id: id })
       if (error) throw error
+      // {ok:false} (ex. `order_cancelled`, mig 333) nu mai trece tăcut.
+      const refusal = kitchenTicketRefusal(data)
+      if (refusal) throw refusal
       await load()
     } catch (e) {
       setErr(toUserMessage(e, 'Eroare la retrimitere tichet'))
@@ -1077,7 +1100,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
                         {t.error_code || (t.retry_count > 0 ? `${t.retry_count} încercări` : '')}
                       </td>
                       <td style={{ padding: '10px 8px', textAlign: 'right' }}>
-                        {(t.status === 'error' || t.status === 'cancelled') && (
+                        {canRetryKitchenTicket(t) && (
                           <button
                             onClick={() => handleTicketRetry(t.id)}
                             style={btn({
