@@ -84,6 +84,10 @@
 --      (§0c, secvență atribuită la INSERT, sub lacătul comenzii), folosită de
 --      `bridge_get_pending_tickets` (247→333) și de claim; ANULAT fără
 --      instantaneu iese GENERIC (fără linii).
+--   §3e `kitchen_ticket_reprint` (227→333, aceeași semnătură/ACL) ia lacătul
+--      comenzii (`for update`, ca update_order_items) ÎNAINTE de payload: o
+--      retipărire concurentă cu o editare NEcomisă nu mai citește liniile vechi
+--      și nu mai închide MODIFICAREA SUPERSEDED_BY_REPRINT fără s-o conțină.
 --
 -- SUPRAFAȚA: cele trei funcții noi DEFINER sunt `public, pg_temp`, cu EXECUTE
 -- revocat de la public, anon, authenticated ȘI service_role (default privileges
@@ -100,7 +104,7 @@
 -- ORDINEA: după 320 (corpul) și 329 (etichetele + fusul — precondiții
 -- asertate). O re-aplicare ULTERIOARĂ a lui 320 ar scoate tăcut tichetul de
 -- modificare (capcana 290/296) — 320 nu se re-aplică după 333.
--- Teste permanente: tests/sql/auto/333_kitchen_change_tickets.sql (KC0–KC20).
+-- Teste permanente: tests/sql/auto/333_kitchen_change_tickets.sql (KC0–KC21).
 -- ═══════════════════════════════════════════════════════════════════
 
 begin;
@@ -1605,6 +1609,87 @@ end$$;
 revoke all on function public.kitchen_ticket_retry(uuid) from public, anon;
 grant execute on function public.kitchen_ticket_retry(uuid) to authenticated;
 
+-- ── §3e. kitchen_ticket_reprint (227→333): retipărirea se serializează după editare ──
+-- A șasea rundă a recenziei CodeRabbit pe #401: `update_order_items` pune
+-- MODIFICAREA în coadă (queue_seq N) sub `for update` pe comandă, dar încă
+-- NEcomisă; retipărirea 227 nu lua niciun lacăt pe comandă, citea liniile
+-- VECHI comise, construia payload-ul și primea queue_seq > N. După ambele
+-- commit-uri retipărirea se tipărea, iar `bridge_confirm_ticket` (§3c1) închidea
+-- MODIFICAREA `SUPERSEDED_BY_REPRINT` deși payload-ul retipăririi n-o conținea
+-- — diferența se PIERDEA (bucătarul nu gătea ce s-a adăugat).
+-- Remediul: corpul 227 VERBATIM (semnătura, gate-ul `is_member`, featurea,
+-- imprimanta, `p_reprint=true` → payload regenerat în limba / pe fusul CURENT
+-- al localului, 329) + `perform 1 from public.orders where id = p_order_id
+-- for update` — ACELAȘI lacăt pe care îl ia `update_order_items` (și
+-- `advance_order`) — DUPĂ gate-uri (un ne-membru nu poate ține lacătul pe
+-- comanda altcuiva) și ÎNAINTE de INSERT. Sub READ COMMITTED fiecare
+-- instrucțiune ia un instantaneu NOU, deci INSERT-ul de după lacăt (builder-ul
+-- 329 + `trg_kitchen_tickets_lines`) vede liniile comise de editare, iar
+-- `nextval` (queue_seq) se ia DUPĂ queue_seq-ul MODIFICĂRII. Ordinea inversă
+-- (retipărirea întâi) era deja corectă: editarea așteaptă lacătul, MODIFICAREA
+-- primește queue_seq > retipărire, deci nu e acoperită de ea și se tipărește.
+-- Lacătul ajunge: singurii scriitori de linii care pun un tichet de lucru în
+-- coadă sunt `create_order` (comanda nu e vizibilă retipăririi înainte de
+-- COMMIT) și `update_order_items` (sub același lacăt). Un `covers_through_seq`
+-- pe retipărire ar dubla aceeași garanție cu o coloană în plus — nefăcut.
+-- Teste: KC21 (structural: lacătul înaintea builder-ului; payload-ul și
+-- `kitchen_lines` reflectă ultima editare comisă).
+--
+-- Concurența reală, verificată MANUAL cu două sesiuni psql pe replay-ul local
+-- (`KEEP=1 bash scripts/verify-migrations-local.sh`, PG 16; fixtura KC comisă,
+-- o comandă NOUĂ cu originalul tipărit la fiecare rulare), ca §0c: A face
+-- `begin`, cheamă update_order_items (+Cola) la 09:20:52.525 și ține lacătul
+-- 3 s, NEcomisă; B cheamă kitchen_ticket_reprint la 09:20:53.527 și așteaptă;
+-- A comite la 09:20:55.553, B se întoarce la 09:20:55.558. Rezultat:
+-- MODIFICAREA queue_seq 422, retipărirea 423 cu Cola în payload ȘI în
+-- `kitchen_lines`; claim + confirm success pe retipărire → MODIFICAREA
+-- `SUPERSEDED_BY_REPRINT`, dar acoperită de conținut. MUTAȚIA (lacătul scos):
+-- B tot așteaptă ~2 s (verificarea FK `kitchen_tickets.order_id` ia KEY SHARE
+-- pe comandă — DAR abia după ce payload-ul și `nextval` au fost evaluate, pe
+-- instantaneul de dinaintea commit-ului lui A; `pg_blocking_pids` arată B
+-- blocat pe tranzacția lui A, `transactionid`), deci MODIFICAREA 419 are Cola,
+-- retipărirea 420 NU (nici payload, nici `kitchen_lines`), iar confirmarea ei
+-- închide 419 SUPERSEDED_BY_REPRINT — exact pierderea raportată. Așteptarea
+-- singură NU dovedește nimic; dovada e CONȚINUTUL retipăririi. Lacătul
+-- restabilit după (definiția din acest fișier).
+create or replace function public.kitchen_ticket_reprint(p_order_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_rid uuid;
+  v_id  uuid;
+begin
+  select restaurant_id into v_rid from public.orders where id = p_order_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  if not public.is_member(v_rid) then
+    raise exception 'Acces interzis';
+  end if;
+  perform public.enforce_feature_for_restaurant(v_rid, 'kitchen_tickets');
+  if not exists (
+    select 1 from public.bridge_devices
+    where restaurant_id = v_rid and prints_kitchen_receipts = true
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'no_kitchen_printer');
+  end if;
+
+  -- Lacătul editării (§3e): o editare în curs se comite întâi, deci payload-ul
+  -- și queue_seq-ul de mai jos o includ / vin după ea.
+  perform 1 from public.orders where id = p_order_id for update;
+
+  insert into public.kitchen_tickets (restaurant_id, order_id, payload, is_reprint)
+  values (v_rid, p_order_id, public.build_kitchen_ticket_payload(p_order_id, true), true)
+  returning id into v_id;
+
+  return jsonb_build_object('ok', true, 'ticket_id', v_id);
+end$$;
+-- Re-afirmat ca în 227 (create or replace păstrează oricum ACL-ul).
+revoke all on function public.kitchen_ticket_reprint(uuid) from public, anon;
+grant execute on function public.kitchen_ticket_reprint(uuid) to authenticated;
+
 -- ── §4. Asserții fail-closed ────────────────────────────────────────
 do $$
 declare
@@ -1618,6 +1703,7 @@ declare
   c_hld  constant regprocedure := 'public.kitchen_ticket_held_by_error(uuid, bigint, boolean, boolean)'::regprocedure;
   c_hrp  constant regprocedure := 'public.kitchen_ticket_held_by_reprint(uuid, bigint, boolean, boolean)'::regprocedure;
   c_get  constant regprocedure := 'public.bridge_get_pending_tickets(text, integer)'::regprocedure;
+  c_rpr  constant regprocedure := 'public.kitchen_ticket_reprint(uuid)'::regprocedure;
   v_n    int;
   v_src  text;
   v_bad  text;
@@ -1775,6 +1861,27 @@ begin
      or has_function_privilege('anon', c_rty, 'execute')
      or not has_function_privilege('authenticated', c_rty, 'execute') then
     raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_retry fără gate-ul pe comanda anulată / ACL-ul 227';
+  end if;
+  -- (b3c) §3e: retipărirea ia lacătul editării (`for update` pe comandă)
+  --       ÎNAINTEA builder-ului, după gate-ul de membru; o semnătură, DEFINER,
+  --       search_path exact, ACL-ul 227 (authenticated da, anon nu).
+  select prosrc into v_src from pg_proc where oid = c_rpr;
+  if (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname = 'kitchen_ticket_reprint') <> 1
+     or position('perform 1 from public.orders where id = p_order_id for update' in v_src) = 0
+     or position('build_kitchen_ticket_payload(p_order_id, true)' in v_src) = 0
+     or position('perform 1 from public.orders where id = p_order_id for update' in v_src)
+        > position('build_kitchen_ticket_payload(p_order_id, true)' in v_src)
+     or position('is_member(v_rid)' in v_src) = 0
+     or position('is_member(v_rid)' in v_src)
+        > position('perform 1 from public.orders where id = p_order_id for update' in v_src)
+     or not (select prosecdef from pg_proc where oid = c_rpr)
+     or not exists (select 1 from pg_proc p, unnest(p.proconfig) c(e)
+                     where p.oid = c_rpr
+                       and lower(regexp_replace(c.e, '[[:space:]]+', '', 'g')) = 'search_path=public,pg_temp')
+     or has_function_privilege('anon', c_rpr, 'execute')
+     or not has_function_privilege('authenticated', c_rpr, 'execute') then
+    raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_reprint fără lacătul pe comandă înaintea payload-ului / contractul 227';
   end if;
 
   -- (b4) ordinea cozii (§0c): secvență, implicit nextval, NOT NULL, unică,

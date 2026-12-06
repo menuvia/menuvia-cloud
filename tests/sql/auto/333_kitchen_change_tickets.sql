@@ -1,6 +1,6 @@
 -- tests/sql/auto/333_kitchen_change_tickets.sql
 -- =============================================================================
--- KC0–KC20 — clichetul PERMANENT al mig 333 (lotul C3c): tichetul de
+-- KC0–KC21 — clichetul PERMANENT al mig 333 (lotul C3c): tichetul de
 -- MODIFICARE (la `update_order_items`) și tichetul ANULAT (la intrarea comenzii
 -- în `cancelled`) la imprimanta bucătăriei. Tichete NEfiscale. Rulează din
 -- tests/sql/auto/ (scripts/run-sql-auto.sh) pe AMBELE medii; autonom, ROLLBACK.
@@ -153,6 +153,16 @@
 --        nu ține; retipărirea `pending` peste un original `pending` pleacă
 --        prima. [PICĂ: fără kitchen_ticket_held_by_reprint la claim — diferența
 --        tipărită de două ori; fără scutirea din gate — blocaj reciproc]
+--   KC21 (a șasea rundă a recenziei CodeRabbit pe #401) `kitchen_ticket_reprint`
+--        ia lacătul comenzii (`for update`, ca update_order_items) DUPĂ gate-ul
+--        de membru și ÎNAINTEA builder-ului — structural, pe `prosrc`, fiindcă
+--        cursa cere două sesiuni (verificată manual, antetul §3e din migrație);
+--        plus, într-o sesiune: după o editare comisă (+Cola), retipărirea are
+--        Cola în payload ȘI în `kitchen_lines`, queue_seq > MODIFICAREA, iar
+--        confirmarea ei o închide SUPERSEDED_BY_REPRINT (acoperită de conținut);
+--        control pozitiv: originalul NU conține Cola (verificarea discriminează).
+--        [PICĂ: lacătul scos din kitchen_ticket_reprint / mutat după INSERT
+--         (structural); retipărirea care nu regenerează payload-ul]
 -- =============================================================================
 
 begin;
@@ -1751,6 +1761,70 @@ begin
       (select status || '/' || coalesce(error_code, '') from public.kitchen_tickets where id = v_orig);
   end if;
   raise notice 'KC20 PASS: un tichet anterior în error ține munca nouă; retry / cancel / retipărire / BRIDGE_TIMEOUT / ANULAT / retipărire-sau-ANULAT în error; retipărirea picată nu pierde diferența; retipărirea în zbor ține munca mai veche (fără dublură, cu recuperare)';
+end $$;
+
+-- ── KC21: retipărirea se serializează după editare (lacătul comenzii) ───────
+do $$
+declare
+  c_rpr constant regprocedure := 'public.kitchen_ticket_reprint(uuid)'::regprocedure;
+  c_lck constant text := 'perform 1 from public.orders where id = p_order_id for update';
+  c_bld constant text := 'build_kitchen_ticket_payload(p_order_id, true)';
+  v_src text; v_oid uuid; v_orig uuid; v_chg uuid; v_rp uuid;
+  v_rp_row record; v_chg_seq bigint;
+begin
+  -- (a) structural: lacătul există, după gate-ul de membru, înaintea builder-ului.
+  select prosrc into v_src from pg_proc where oid = c_rpr;
+  if position(c_lck in v_src) = 0 then
+    raise exception 'KC21 FAIL (a): kitchen_ticket_reprint nu ia lacătul comenzii (for update)';
+  end if;
+  if position(c_bld in v_src) = 0 or position(c_lck in v_src) > position(c_bld in v_src) then
+    raise exception 'KC21 FAIL (a): lacătul comenzii nu precede builder-ul retipăririi';
+  end if;
+  if position('is_member(v_rid)' in v_src) = 0 or position('is_member(v_rid)' in v_src) > position(c_lck in v_src) then
+    raise exception 'KC21 FAIL (a): lacătul e luat înaintea gate-ului de membru (un ne-membru ar ține comanda)';
+  end if;
+  if has_function_privilege('anon', c_rpr, 'execute') or not has_function_privilege('authenticated', c_rpr, 'execute') then
+    raise exception 'KC21 FAIL (a): ACL-ul lui kitchen_ticket_reprint (anon NU, authenticated DA)';
+  end if;
+
+  -- (b) o sesiune: editarea comisă e în retipărire.
+  update public.kitchen_tickets set status = 'cancelled' where status = 'pending';
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform pg_temp.kc_print(v_oid);
+  if position('Cola EO' in (select payload from public.kitchen_tickets where id = v_orig)) > 0 then
+    raise exception 'KC21 SETUP: originalul conține deja Cola (verificarea n-ar discrimina)';
+  end if;
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id, queue_seq into v_chg, v_chg_seq from public.kitchen_tickets
+   where order_id = v_oid and status = 'pending' and not is_reprint;
+  if v_chg is null then
+    raise exception 'KC21 SETUP: MODIFICAREA lipsește';
+  end if;
+  v_rp := (public.kitchen_ticket_reprint(v_oid) ->> 'ticket_id')::uuid;
+  select payload, kitchen_lines, queue_seq into v_rp_row from public.kitchen_tickets where id = v_rp;
+  if position('Cola EO' in v_rp_row.payload) = 0 then
+    raise exception 'KC21 FAIL (b): payload-ul retipăririi fără editarea comisă: %', v_rp_row.payload;
+  end if;
+  if not exists (select 1 from jsonb_array_elements(v_rp_row.kitchen_lines) l
+                  where l ->> 'product_id' = '333d0000-0000-4000-8000-000000000002') then
+    raise exception 'KC21 FAIL (b): kitchen_lines al retipăririi fără editarea comisă: %', v_rp_row.kitchen_lines;
+  end if;
+  if v_rp_row.queue_seq <= v_chg_seq then
+    raise exception 'KC21 FAIL (b): retipărirea (%) nu vine după MODIFICARE (%)', v_rp_row.queue_seq, v_chg_seq;
+  end if;
+  -- Retipărirea tipărită acoperă MODIFICAREA (pe care o CONȚINE) → închisă.
+  if (public.bridge_claim_ticket('kc333_secret_1', v_rp) ->> 'claimed')::boolean is not true then
+    raise exception 'KC21 SETUP: claim-ul retipăririi a fost respins';
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_rp, true);
+  if not exists (select 1 from public.kitchen_tickets where id = v_chg
+                  and status = 'cancelled' and error_code = 'SUPERSEDED_BY_REPRINT') then
+    raise exception 'KC21 FAIL (b): MODIFICAREA acoperită de retipărire = %',
+      (select status || '/' || coalesce(error_code, '') from public.kitchen_tickets where id = v_chg);
+  end if;
+  raise notice 'KC21 PASS: retipărirea ia lacătul comenzii înaintea payload-ului; editarea comisă e în retipărire, care o acoperă';
 end $$;
 
 rollback;
