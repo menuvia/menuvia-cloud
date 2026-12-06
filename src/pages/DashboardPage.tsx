@@ -586,10 +586,19 @@ export default function DashboardPage({
     const path = dashboardPathFor(next)
     if (window.location.pathname + window.location.search !== path) navigateRef.current(path)
   }
+  // Lotul C5a: editorul hărții sălii are aceeași gardă — demontarea lui (alt
+  // tab, alt restaurant prin `key`, Back) pierdea ciorna TĂCUT.
+  const floorDirtyRef = useRef(false)
+  const setFloorDirty = useCallback((dirty: boolean) => {
+    floorDirtyRef.current = dirty
+  }, [])
   // Formularul Setărilor e montat ȘI are modificări nesalvate.
   const hasUnsavedSettings = () =>
     settingsDirtyRef.current && settingsSectionOf(shownTabRef.current) != null
   const leavesDirtySettings = (next: Tab) => hasUnsavedSettings() && settingsSectionOf(next) == null
+  // Editorul hărții e montat ȘI are modificări nesalvate.
+  const hasUnsavedFloor = () => floorDirtyRef.current && shownTabRef.current === 'arhitectura'
+  const leavesDirtyFloor = (next: Tab) => hasUnsavedFloor() && next !== 'arhitectura'
   // Doar întrebarea: `true` = omul acceptă pierderea. NU atinge
   // `settingsDirtyRef` — apelantul decide (la „Adaugă o locație" formularul
   // rămâne modificat dacă omul închide apoi dialogul fără să creeze nimic).
@@ -608,10 +617,17 @@ export default function DashboardPage({
     confirmLabel: t('unsaved_leaveConfirm'),
     cancelLabel: t('unsaved_stayInSettings'),
   }
+  const leaveFloorCopy: DiscardCopy = {
+    title: t('unsaved_floorTitle'),
+    description: t('unsaved_floorLeaveDesc'),
+    confirmLabel: t('unsaved_leaveConfirm'),
+    cancelLabel: t('unsaved_stayOnFloor'),
+  }
   const confirmLeaveSettings = (onLeave: () => void, copy: DiscardCopy = leaveSettingsCopy) => {
     void askDiscardSettings(copy).then((ok) => {
       if (!ok) return
       settingsDirtyRef.current = false
+      floorDirtyRef.current = false
       onLeave()
     })
   }
@@ -619,6 +635,10 @@ export default function DashboardPage({
     if (next === requestedTab && next === shownTabRef.current) return
     if (leavesDirtySettings(next)) {
       confirmLeaveSettings(() => commitTab(next))
+      return
+    }
+    if (leavesDirtyFloor(next)) {
+      confirmLeaveSettings(() => commitTab(next), leaveFloorCopy)
       return
     }
     commitTab(next)
@@ -633,6 +653,12 @@ export default function DashboardPage({
         // rămân montate), apoi întrebăm — la „Pleacă" mergem unde a cerut Back-ul.
         navigateRef.current(dashboardPathFor(shownTabRef.current))
         confirmLeaveSettings(() => commitTab(next))
+        return
+      }
+      if (leavesDirtyFloor(next)) {
+        // Ca la Setări: harta rămâne montată, URL-ul revine pe ea (lotul C5a).
+        navigateRef.current(dashboardPathFor(shownTabRef.current))
+        confirmLeaveSettings(() => commitTab(next), leaveFloorCopy)
         return
       }
       setTabState(next)
@@ -802,15 +828,19 @@ export default function DashboardPage({
   // întâi; la „Rămân aici" select-ul controlat revine singur pe localul curent.
   const switchRestaurant = (nextId: string) => {
     if (nextId === restaurant?.id) return
-    if (!hasUnsavedSettings()) {
+    // Lotul C5a: editorul hărții are `key={restaurant.id}`, deci comutarea îl
+    // REMONTEAZĂ cu harta localului nou — ciorna nesalvată se pierdea tăcut.
+    const floorDirty = hasUnsavedFloor()
+    if (!hasUnsavedSettings() && !floorDirty) {
       setActive(nextId)
       return
     }
     const nextName =
       restaurants.find((r) => r.id === nextId)?.name ?? t('unsaved_otherRestaurant')
+    const vars = { next: nextName, current: restaurant?.name ?? '' }
     confirmLeaveSettings(() => setActive(nextId), {
-      title: t('unsaved_title'),
-      description: t('unsaved_switchDesc', { next: nextName, current: restaurant?.name ?? '' }),
+      title: floorDirty ? t('unsaved_floorTitle') : t('unsaved_title'),
+      description: floorDirty ? t('unsaved_floorSwitchDesc', vars) : t('unsaved_switchDesc', vars),
       confirmLabel: t('unsaved_switchConfirm'),
       cancelLabel: t('unsaved_stayHere'),
     })
@@ -1925,6 +1955,7 @@ export default function DashboardPage({
                     }
                     timeZone={localTz}
                     baseLang={menuBaseLang(restaurant.language)}
+                    onDirtyChange={setFloorDirty}
                   />
                 </Suspense>
               )}

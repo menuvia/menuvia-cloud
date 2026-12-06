@@ -111,6 +111,12 @@ const en: Translation<typeof ro> = {
   unsaved_addLocationDesc:
     'Once it’s created, the dashboard switches to the new location and your unsaved changes are lost. Save them first, then add the location.',
   unsaved_addLocationConfirm: 'Continue without saving',
+  unsaved_floorTitle: 'You have unsaved changes on the floor plan',
+  unsaved_floorLeaveDesc:
+    'If you leave now, your floor plan changes will be lost. Press “Save” in the editor first.',
+  unsaved_floorSwitchDesc:
+    'If you switch to “{next}”, the unsaved floor plan changes for “{current}” will be lost. Save them first.',
+  unsaved_stayOnFloor: 'Stay on the floor plan',
 
   upgrade_title: 'Unlock more',
   upgrade_productLimit: 'You’ve reached the product limit on the {plan} plan ({n} products).',

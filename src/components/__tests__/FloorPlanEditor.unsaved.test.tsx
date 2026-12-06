@@ -1,0 +1,217 @@
+// FloorPlanEditor — ciorna hărții nu se pierde (lotul C5a). Harness-ul de mock
+// e cel din FloorPlanEditor.save.test.tsx (supabase.rpc + lanț „thenable” gol).
+//
+//   C5A-FE1 „nesalvat" = ciorna diferă de harta salvată: la montare NU e
+//        nesalvată (control pozitiv: `onDirtyChange(false)`, fără eticheta
+//        „Modificări nesalvate", `beforeunload` NEoprit); după „+ Etaj" e
+//        nesalvată (`onDirtyChange(true)`, eticheta apare, `beforeunload` cere
+//        confirmarea browserului). La demontare, `onDirtyChange(false)`.
+//        Mutații care pică: efectul `beforeunload` scos; `dirty` fix `false`;
+//        cleanup-ul efectului de raportare scos.
+//   C5A-FE2 salvare reușită → nu mai e nesalvată (eticheta dispare,
+//        `beforeunload` liber, `onDirtyChange(false)`). Mutația care pică:
+//        `setSavedJson(sentJson)` scos din handleSave (harta rămânea „nesalvată"
+//        pe veci, iar panoul întreba degeaba).
+//   C5A-FE3 salvare respinsă → ciorna rămâne (tot nesalvată, eroarea afișată),
+//        iar reîncercarea trimite CIORNA (2 etaje), nu harta veche. Mutația care
+//        pică: `setSavedJson` mutat înaintea ramurii `if (error)`.
+//   C5A-FE4 RPC-ul ARUNCĂ (transport) → butonul revine pe „Salvează" (activ),
+//        eroarea generică apare, ciorna rămâne nesalvată. Mutația care pică:
+//        `try/finally` scos (butonul rămânea blocat pe „Se salvează...").
+//   C5A-FE5 două click-uri în același act (înainte ca `disabled` să ajungă în
+//        DOM) → UN singur RPC. Mutația care pică: garda `savingRef` scoasă.
+//   C5A-FE6 o reîncărcare a listei de restaurante (alt `initialLayout`, aceeași
+//        instanță) NU rescrie ciorna: rămâne nesalvată și salvarea trimite tot
+//        cele 2 etaje ale ciornei. Mutația care pică: un efect care
+//        resincronizează `floors` din `initialLayout`.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { FloorLayout } from '../../lib/floorPlan'
+
+const m = vi.hoisted(() => ({ rpc: vi.fn() }))
+
+vi.mock('../../lib/supabase', () => {
+  function chain() {
+    const b: Record<string, unknown> = {}
+    for (const k of ['select', 'eq', 'neq', 'not', 'in', 'order', 'gte', 'lte']) {
+      b[k] = () => b
+    }
+    b.then = (
+      onFulfilled: (v: { data: unknown[]; error: null }) => unknown,
+      onRejected?: (e: unknown) => unknown,
+    ) => Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected)
+    return b
+  }
+  return { supabase: { from: () => chain(), rpc: m.rpc } }
+})
+vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }))
+
+import FloorPlanEditor from '../FloorPlanEditor'
+
+const LAYOUT: FloorLayout = {
+  floors: [
+    {
+      id: 'f1',
+      name: 'Sala 1',
+      tables: [
+        {
+          id: 't1',
+          x: 100,
+          y: 100,
+          w: 80,
+          h: 80,
+          shape: 'round',
+          label: '1',
+          seats: 4,
+          rotation: 0,
+          status: 'free',
+        },
+      ],
+      walls: [],
+      decos: [],
+      zones: [],
+    },
+  ],
+  version: 1,
+  savedAt: '2026-11-01T10:00:00.000Z',
+}
+
+// `true` = un ascultător a cerut confirmarea browserului la închidere.
+function beforeUnloadBlocked(): boolean {
+  const ev = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(ev)
+  return ev.defaultPrevented
+}
+const UNSAVED = /Modificări nesalvate/
+const lastDirty = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls[fn.mock.calls.length - 1]?.[0]
+const sentFloors = (call: number) =>
+  (m.rpc.mock.calls[call][1] as { p_layout: FloorLayout }).p_layout.floors
+
+beforeEach(() => {
+  m.rpc.mockReset()
+})
+
+describe('FloorPlanEditor — modificări nesalvate (lotul C5a)', () => {
+  it('C5A-FE1: montată = salvată; după o modificare e nesalvată și cere confirmare la închidere', async () => {
+    const onDirty = vi.fn()
+    const view = render(
+      <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={vi.fn()} onDirtyChange={onDirty} />,
+    )
+    // Control pozitiv: nimic de pierdut la montare.
+    expect(lastDirty(onDirty)).toBe(false)
+    expect(screen.queryByText(UNSAVED)).toBeNull()
+    expect(beforeUnloadBlocked()).toBe(false)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '+ Etaj' }))
+    expect(lastDirty(onDirty)).toBe(true)
+    expect(screen.getByText(UNSAVED)).toBeInTheDocument()
+    expect(beforeUnloadBlocked()).toBe(true)
+
+    view.unmount()
+    expect(lastDirty(onDirty)).toBe(false)
+    expect(beforeUnloadBlocked()).toBe(false)
+  })
+
+  it('C5A-FE2: salvare reușită → nu mai e nesalvată', async () => {
+    m.rpc.mockResolvedValue({ data: null, error: null })
+    const onDirty = vi.fn()
+    render(
+      <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={vi.fn()} onDirtyChange={onDirty} />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '+ Etaj' }))
+    expect(lastDirty(onDirty)).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    await waitFor(() => expect(lastDirty(onDirty)).toBe(false))
+    expect(screen.queryByText(UNSAVED)).toBeNull()
+    expect(beforeUnloadBlocked()).toBe(false)
+    expect(sentFloors(0)).toHaveLength(2)
+  })
+
+  it('C5A-FE3: salvare respinsă → ciorna rămâne, iar reîncercarea trimite ciorna', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    m.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } })
+    const onDirty = vi.fn()
+    const onSaved = vi.fn()
+    render(
+      <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={onSaved} onDirtyChange={onDirty} />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '+ Etaj' }))
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(lastDirty(onDirty)).toBe(true)
+    expect(screen.getByText(UNSAVED)).toBeInTheDocument()
+    expect(beforeUnloadBlocked()).toBe(true)
+    expect(onSaved).not.toHaveBeenCalled()
+
+    // Reîncercarea, de data asta reușită, trimite tot cele 2 etaje.
+    m.rpc.mockResolvedValue({ data: null, error: null })
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    expect(sentFloors(1)).toHaveLength(2)
+    expect(lastDirty(onDirty)).toBe(false)
+    errSpy.mockRestore()
+  })
+
+  it('C5A-FE4: RPC-ul aruncă → butonul se deblochează, ciorna rămâne', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    m.rpc.mockRejectedValue(new Error('Failed to fetch'))
+    const onDirty = vi.fn()
+    render(
+      <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={vi.fn()} onDirtyChange={onDirty} />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '+ Etaj' }))
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Salvează' })).toBeEnabled()
+    expect(lastDirty(onDirty)).toBe(true)
+    errSpy.mockRestore()
+  })
+
+  it('C5A-FE5: două click-uri înainte de randare → un singur RPC', async () => {
+    const gate: { release?: (v: { data: null; error: null }) => void } = {}
+    m.rpc.mockReturnValue(
+      new Promise<{ data: null; error: null }>((r) => {
+        gate.release = r
+      }),
+    )
+    render(<FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Salvează' })
+    act(() => {
+      button.click()
+      button.click()
+    })
+    expect(m.rpc).toHaveBeenCalledTimes(1)
+    await act(async () => gate.release?.({ data: null, error: null }))
+    expect(await screen.findByRole('button', { name: '✓ Salvat' })).toBeInTheDocument()
+    expect(m.rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('C5A-FE6: o reîncărcare cu altă hartă inițială nu rescrie ciorna', async () => {
+    m.rpc.mockResolvedValue({ data: null, error: null })
+    const onDirty = vi.fn()
+    const view = render(
+      <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={vi.fn()} onDirtyChange={onDirty} />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '+ Etaj' }))
+
+    const reloaded: FloorLayout = { ...LAYOUT, floors: [{ ...LAYOUT.floors[0], tables: [] }] }
+    view.rerender(
+      <FloorPlanEditor restaurantId="r1" initialLayout={reloaded} onSaved={vi.fn()} onDirtyChange={onDirty} />,
+    )
+    expect(lastDirty(onDirty)).toBe(true)
+    expect(screen.getByText(UNSAVED)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    await waitFor(() => expect(m.rpc).toHaveBeenCalledTimes(1))
+    expect(sentFloors(0)).toHaveLength(2)
+    expect(sentFloors(0)[0].tables).toHaveLength(1)
+  })
+})
