@@ -1765,7 +1765,7 @@ function ProductModal({
                                 {e.name}
                               </span>
                               <span style={{ fontSize: '0.85rem', fontWeight: 600, color: D.gold }}>
-                                {t('upsell_extraPrice', { amount: e.price.toFixed(2) })}
+                                {t('upsell_extraPrice', { amount: tc.fmt.amount(e.price) })}
                               </span>
                               <button
                                 type="button"
@@ -1955,7 +1955,7 @@ function ProductModal({
                                 {p.name}
                               </span>
                               <span style={{ color: D.t3, fontSize: '0.72rem' }}>
-                                {t('money', { amount: p.price.toFixed(2) })}
+                                {tc.fmt.money(p.price)}
                               </span>
                             </button>
                           )
@@ -2115,7 +2115,7 @@ function ProductModal({
                               {r.quantity} {ingredientUnitLabel(ing.unit, { t })}
                             </span>
                             <span style={{ fontSize: '0.7rem', color: D.t3 }}>
-                              {t('recipe_lineCost', { amount: (r.quantity * ing.cost_per_unit).toFixed(2) })}
+                              {t('recipe_lineCost', { amount: tc.fmt.amount(r.quantity * ing.cost_per_unit) })}
                             </span>
                             <button
                               type="button"
@@ -2166,14 +2166,12 @@ function ProductModal({
                       }}
                     >
                       💰 <strong>{t('recipe_totalCost')}</strong>{' '}
-                      {t('money', {
-                        amount: recipeRows
-                          .reduce((sum, r) => {
-                            const ing = allIngredients.find((i) => i.id === r.ingredient_id)
-                            return sum + (ing ? r.quantity * ing.cost_per_unit : 0)
-                          }, 0)
-                          .toFixed(2),
-                      })}
+                      {tc.fmt.money(
+                        recipeRows.reduce((sum, r) => {
+                          const ing = allIngredients.find((i) => i.id === r.ingredient_id)
+                          return sum + (ing ? r.quantity * ing.cost_per_unit : 0)
+                        }, 0),
+                      )}
                       {form.price &&
                         form.price > 0 &&
                         (() => {
@@ -3048,7 +3046,7 @@ export default function ProductsTab({
                     }}
                   >
                     <div style={{ fontSize: '0.9rem', color: D.gold, fontWeight: 600 }}>
-                      {t('money', { amount: p.price.toFixed(2) })}
+                      {tc.fmt.money(p.price)}
                     </div>
                     {showVat && (
                       <div style={{ fontSize: '0.62rem', color: D.t3, fontWeight: 500 }}>
@@ -3238,7 +3236,7 @@ export default function ProductsTab({
                 </div>
                 <div>
                   <div style={{ fontSize: '0.875rem', color: D.t1, fontWeight: 500 }}>
-                    {t('money', { amount: p.price.toFixed(2) })}
+                    {tc.fmt.money(p.price)}
                   </div>
                   {showVat && (
                     <div style={{ fontSize: '0.65rem', color: D.t3, fontWeight: 500, marginTop: 2 }}>

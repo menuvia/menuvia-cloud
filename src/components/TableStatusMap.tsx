@@ -207,7 +207,7 @@ function TableStatusMap({
                     fill={color}
                     style={{ userSelect: 'none', pointerEvents: 'none' }}
                   >
-                    {tw.t('money', { amount: st.total.toFixed(0) })}
+                    {tw.fmt.money(st.total, undefined, { whole: true })}
                   </text>
                 )}
                 {/* Punct de status în colț — semnal redundant față de culoare */}

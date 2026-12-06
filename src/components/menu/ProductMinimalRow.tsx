@@ -4,7 +4,7 @@ import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
 import { readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
-import { fmtPrice, currencyLabel, currencyDecimals, type MenuCurrency } from '../../lib/currency'
+import { fmtAmount, fmtPrice, currencyLabel, type MenuCurrency } from '../../lib/currency'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
 import { Tf, dietaryLabel } from '../../lib/guestI18n'
@@ -83,10 +83,10 @@ function ProductMinimalRow({
 
   const priceLabel = hasDiscount
     ? Tf(lang, 'price_discounted_aria', {
-        price: fmtPrice(effectivePrice, currency),
-        base: fmtPrice(basePrice, currency),
+        price: fmtPrice(effectivePrice, currency, lang),
+        base: fmtPrice(basePrice, currency, lang),
       })
-    : `${hasRequiredMods ? `${T(lang, 'price_from')} ` : ''}${fmtPrice(effectivePrice, currency)}`
+    : `${hasRequiredMods ? `${T(lang, 'price_from')} ` : ''}${fmtPrice(effectivePrice, currency, lang)}`
 
   return (
     <div
@@ -169,14 +169,14 @@ function ProductMinimalRow({
                   textDecoration: 'line-through',
                 }}
               >
-                {basePrice.toFixed(currencyDecimals(currency))}
+                {fmtAmount(basePrice, currency, lang)}
               </span>
             )}
             <span
               aria-hidden
               style={{ ...t.price, fontSize: FS_PRICE, color: priceMain, letterSpacing: '0.01em' }}
             >
-              {effectivePrice.toFixed(currencyDecimals(currency))}
+              {fmtAmount(effectivePrice, currency, lang)}
             </span>
             <span
               aria-hidden

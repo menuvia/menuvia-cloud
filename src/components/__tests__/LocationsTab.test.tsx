@@ -3,7 +3,7 @@
 //   LT1  două locații → câte un card, cu comenzile de azi, deschise acum și
 //        ultima comandă; încasările apar DOAR pe locația cu sumă (non-null) —
 //        pe cea cu `revenueToday: null` NU se afișează „0 lei" (nici
-//        eticheta „Încasări azi"). Mutația care pică: `fmtPrice(loc.revenueToday ?? 0)`
+//        eticheta „Încasări azi"). Mutația care pică: `fmt.money(loc.revenueToday ?? 0)`
 //        afișat necondiționat.
 //   LT2  „Deschide" pe cardul altei locații → `onOpen(id)`; locația curentă
 //        are „Deschisă acum", fără buton. Mutația care pică: butonul legat de
@@ -75,7 +75,7 @@ describe('LocationsTab', () => {
     expect(a.getByText('12')).toBeInTheDocument()
     expect(a.getByText('3')).toBeInTheDocument()
     expect(a.getByText('Încasări azi')).toBeInTheDocument()
-    expect(a.getByText('845.50 lei')).toBeInTheDocument()
+    expect(a.getByText('845,50 lei')).toBeInTheDocument()
     expect(a.getByText(/^azi, \d{2}:\d{2}$/)).toBeInTheDocument()
 
     const b = card('Bistro Gară')

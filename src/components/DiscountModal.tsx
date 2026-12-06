@@ -183,8 +183,8 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
               <strong>{t('disc_active')}</strong>{' '}
               {order.discount_type === 'percent'
                 ? t('disc_activePct', { value: String(order.discount_value) })
-                : t('money', { amount: String(order.discount_value?.toFixed(2)) })}{' '}
-              {t('disc_off', { amount: order.discount_amount.toFixed(2) })}
+                : tc.fmt.money(order.discount_value)}{' '}
+              {t('disc_off', { amount: tc.fmt.amount(order.discount_amount) })}
             </div>
             {order.discount_reason && (
               <div style={{ color: D.t2, fontSize: 12 }}>
@@ -281,12 +281,12 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
         <div style={{ background: D.s3, borderRadius: 10, padding: 14, fontSize: 13 }}>
           <Row
             label={t('disc_subtotal')}
-            value={t('money', { amount: subtotal.toFixed(2) })}
+            value={tc.fmt.money(subtotal)}
             color={D.t1}
           />
           <Row
             label={t('disc_discount')}
-            value={t('disc_minusMoney', { amount: previewDiscount.toFixed(2) })}
+            value={t('disc_minusMoney', { amount: tc.fmt.amount(previewDiscount) })}
             color={previewDiscount > 0 ? D.green : D.t3}
           />
           <div style={{ borderTop: `1px solid ${D.border}`, marginTop: 8, paddingTop: 8 }}>
@@ -294,7 +294,7 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
             <Row
               bold
               label={t('disc_newTotal')}
-              value={t('money', { amount: previewTotal.toFixed(2) })}
+              value={tc.fmt.money(previewTotal)}
               color={D.gold}
             />
           </div>

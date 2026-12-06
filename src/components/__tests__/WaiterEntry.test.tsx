@@ -100,7 +100,7 @@ describe('WaiterEntry — fluxul de bani al comenzii manuale', () => {
     expect(args.idempotency_key).toBeTruthy()
   })
 
-  it('totalul din coș reflectă cantitatea (22 × 2 = 44.00 lei)', async () => {
+  it('totalul din coș reflectă cantitatea (22 × 2 = 44,00 lei)', async () => {
     const user = userEvent.setup()
     render(<WaiterEntry restaurantId="r1" onClose={vi.fn()} onOrderCreated={vi.fn()} />)
 
@@ -110,11 +110,11 @@ describe('WaiterEntry — fluxul de bani al comenzii manuale', () => {
     await user.click(screen.getByRole('button', { name: /coș \(1\)/i }))
 
     await user.click(screen.getByRole('button', { name: '+' }))
-    expect(screen.getByText('Total: 44.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('Total: 44,00 lei')).toBeInTheDocument()
     // Minusul sub 1 e clamp-uit — două minusuri nu duc totalul la 0.
     await user.click(screen.getByRole('button', { name: '−' }))
     await user.click(screen.getByRole('button', { name: '−' }))
-    expect(screen.getByText('Total: 22.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('Total: 22,00 lei')).toBeInTheDocument()
   })
 
   it('retry pe eroare de rețea REFOLOSEȘTE aceeași cheie de idempotență (dedup server)', async () => {

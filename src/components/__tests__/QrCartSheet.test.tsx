@@ -71,7 +71,7 @@ describe('QrCartSheet — coșul QR (bani + gating)', () => {
       ],
       cartTotal: 26.5,
     })
-    const cta = screen.getByRole('button', { name: /trimite comanda · 26\.50 lei/i })
+    const cta = screen.getByRole('button', { name: /trimite comanda · 26,50 lei/i })
     expect(cta).toBeEnabled()
   })
 

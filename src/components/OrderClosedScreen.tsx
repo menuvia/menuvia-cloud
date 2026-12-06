@@ -92,7 +92,7 @@ export default function OrderClosedScreen({
           #{confirmation.short_id} · {T(lang, 'total')}{' '}
           {/* Totalul e text în accent pe crem: auriul brut avea ~2,5:1 (ux-guest-4). */}
           <strong style={{ color: legibleOn(accent, PUB.bg), fontVariantNumeric: 'tabular-nums' }}>
-            {fmtPrice(Number(confirmation.total) || 0, currency)}
+            {fmtPrice(Number(confirmation.total) || 0, currency, lang)}
           </strong>
         </div>
 

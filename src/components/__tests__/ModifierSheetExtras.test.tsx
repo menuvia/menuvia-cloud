@@ -44,7 +44,7 @@ describe('ModifierSheet — extra-urile ospătarului', () => {
     await user.click(bacon)
     expect(bacon).toHaveAttribute('aria-pressed', 'true')
     const add = screen.getByRole('button', { name: /adaugă în comandă/i })
-    expect(add).toHaveTextContent('30.00 lei')
+    expect(add).toHaveTextContent('30,00 lei')
     await user.click(add)
     expect(onAdd.mock.calls[0][0].selected_extras).toEqual([{ id: 'e1', name: 'Bacon', price: 5 }])
   })

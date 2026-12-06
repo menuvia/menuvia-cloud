@@ -4,7 +4,6 @@ import type ro from './ro'
 // „Extra” e „supplément” (ca `orders.mod_extras`), „Pereche” e „accord”,
 // „plan” e „formule”. Espaces ordinaires avant : ? ! et dans « ».
 const fr: Translation<typeof ro> = {
-  money: '{amount} lei',
   loadingDots: 'Chargement…',
   optional: '(facultatif)',
   saving: 'Enregistrement…',

@@ -73,7 +73,7 @@ export default function ModifierSheet({
   submitLabel,
   allowExtras = false,
 }: ModifierSheetProps) {
-  const { t } = useT(ordersNs)
+  const { t, fmt } = useT(ordersNs)
   const groups = product.modifier_groups
   const availableExtras = allowExtras
     ? (product.extras ?? []).filter((e) => e.is_available !== false)
@@ -138,7 +138,7 @@ export default function ModifierSheet({
   }
 
   const unitTotal = product.price + modDelta() + chosenExtras.reduce((s, e) => s + e.price, 0)
-  const labelDefault = t('mod_addToOrder', { amount: (unitTotal * qty).toFixed(2) })
+  const labelDefault = t('mod_addToOrder', { amount: fmt.amount(unitTotal * qty) })
 
   return (
     <div
@@ -189,7 +189,7 @@ export default function ModifierSheet({
             {product.name}
           </div>
           <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 18, color: D.gold }}>
-            {t('money', { amount: unitTotal.toFixed(2) })}
+            {fmt.money(unitTotal)}
           </div>
 
           {groups.map((g) => {

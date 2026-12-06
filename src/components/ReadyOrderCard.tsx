@@ -26,7 +26,7 @@ function ReadyOrderCardInner({
   actionError = null,
   onDismissError,
 }: ReadyOrderCardProps) {
-  const { t } = useT(ordersNs)
+  const { t, fmt } = useT(ordersNs)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div
@@ -82,7 +82,7 @@ function ReadyOrderCardInner({
               marginTop: 6,
             }}
           >
-            {t('money', { amount: order.total.toFixed(2) })}
+            {fmt.money(order.total)}
           </div>
         </div>
         <button

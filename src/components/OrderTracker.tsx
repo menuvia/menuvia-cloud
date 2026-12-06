@@ -282,7 +282,7 @@ function OrderTracker({
           marginBottom: 32,
         }}
       >
-        {fmtPrice(Number(confirmation.total), currency)}
+        {fmtPrice(Number(confirmation.total), currency, lang)}
       </div>
 
       {isCancelled ? (
@@ -412,6 +412,7 @@ function OrderTracker({
           {fmtPrice(
             previousOrders.reduce((s, o) => s + Number(o.total), 0) + Number(confirmation.total),
             currency,
+            lang,
           )}{' '}
           ({previousOrders.length + 1} {T(lang, 'order_many')})
         </div>
@@ -566,7 +567,7 @@ function ActiveOrdersBanner({
               }}
             >
               {orders.length} {orders.length === 1 ? T(lang, 'order_one') : T(lang, 'order_many')} ·{' '}
-              {fmtPrice(totalSpent, currency)} {T(lang, 'total_suffix')}
+              {fmtPrice(totalSpent, currency, lang)} {T(lang, 'total_suffix')}
             </span>
             {activeCount > 0 && (
               <span
@@ -657,7 +658,7 @@ function ActiveOrdersBanner({
                     {meta.label}
                   </span>
                   <span style={{ fontSize: '0.78rem', color: PUB.muted }}>
-                    {fmtPrice(Number(order.total), currency)}
+                    {fmtPrice(Number(order.total), currency, lang)}
                   </span>
                 </div>
               </div>

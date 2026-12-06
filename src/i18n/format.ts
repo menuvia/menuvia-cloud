@@ -4,9 +4,11 @@
 //   - MONEDA restaurantului dă simbolul (o sumă în lei rămâne în lei pentru un
 //     ospătar francez — nu se convertește nimic);
 //   - FUSUL restaurantului dă ora (un manager în concediu vede ora LOCALULUI).
-// În română ieșirea e BYTE-identică cu helperii de azi (`fmtPrice`,
-// `formatTimeInZone`): migrarea unui ecran pe `fmt` nu schimbă nimic vizibil.
-import { fmtPrice, resolveMenuCurrency } from '../lib/currency'
+// Ora în română e BYTE-identică cu `formatTimeInZone`. Banii (lotul M2) au o
+// singură sursă a formei, `formatMoneyInLocale` (lib/currency.ts): separatorii
+// limbii („1.234,50 lei” în română, „1,234.50 lei” în engleză) și simbolul
+// MONEDEI în poziția ei — aceeași convenție ca meniul oaspetelui.
+import { formatAmountInLocale, formatMoneyInLocale, resolveMenuCurrency } from '../lib/currency'
 import { DEFAULT_RESTAURANT_TZ, formatTimeInZone, safeTimeZone } from '../lib/dates'
 import type { StaffLang } from './langs'
 
@@ -37,8 +39,13 @@ export function staffLocale(lang: StaffLang, country?: string | null): string {
 }
 
 export interface StaffFormatters {
-  /** Suma în moneda restaurantului (cod ISO 4217; necunoscut → RON). */
-  money: (amount: number, currency?: string | null) => string
+  /** Suma în moneda restaurantului (cod ISO 4217; necunoscut → RON), cu
+   *  separatorii limbii. `whole` = fără zecimale (cifrele compacte de pe hartă).
+   *  Sumă nevalidă → „—”. Doar AFIȘARE: nu se parsează înapoi. */
+  money: (amount: number | null | undefined, currency?: string | null, opts?: { whole?: boolean }) => string
+  /** Doar numărul, cu zecimalele monedei și separatorii limbii — pentru
+   *  șabloanele care au deja simbolul („Total: {amount} lei”). */
+  amount: (amount: number | null | undefined, currency?: string | null) => string
   /** Ora (HH:mm în română) în fusul restaurantului; ISO invalid → ''. */
   time: (iso: string | null | undefined, timeZone?: string | null) => string
   /** Data scurtă în fusul restaurantului; ISO invalid → ''. */
@@ -54,15 +61,8 @@ function parse(iso: string | null | undefined): number | null {
 export function makeFormatters(lang: StaffLang, country?: string | null): StaffFormatters {
   const locale = staffLocale(lang, country)
   return {
-    money: (amount, currency) => {
-      const cur = resolveMenuCurrency(currency)
-      if (lang === 'ro') return fmtPrice(amount, cur)
-      try {
-        return new Intl.NumberFormat(locale, { style: 'currency', currency: cur }).format(amount)
-      } catch {
-        return fmtPrice(amount, cur)
-      }
-    },
+    money: (amount, currency, opts) => formatMoneyInLocale(amount, resolveMenuCurrency(currency), locale, opts),
+    amount: (amount, currency) => formatAmountInLocale(amount, resolveMenuCurrency(currency), locale),
     time: (iso, timeZone) => {
       const tz = safeTimeZone(timeZone ?? DEFAULT_RESTAURANT_TZ)
       if (lang === 'ro') return formatTimeInZone(iso, tz)
