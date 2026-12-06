@@ -30,7 +30,7 @@
 // Controlul pozitiv al lui RPL4/RPL5: RPL1 (browser suportat → limba lui); al
 // lui RPL10: RPL6 (alegerea explicită pleacă la meniu).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { T } from '../../lib/publicMenuStrings'
@@ -217,5 +217,59 @@ describe('ReservePage — limba paginii și a confirmării', () => {
     await screen.findByText(T('de', 'rp_tagline'))
     await user.click(screen.getByRole('button', { name: T('de', 'rp_view_menu') }))
     expect(navigate).toHaveBeenCalledWith(`/m/${SLUG}?lang=de`)
+  })
+})
+
+// Recenzia CodeRabbit pe #400: eroarea formularului de anulare se ține ca CHEIE
+// și se traduce la randare, deci urmează limba curentă — și când răspunsul
+// RPC-ului sosește DUPĂ schimbarea limbii.
+//   RPL11 cod gol în engleză → alerta în engleză; „Română” → alerta în română.
+//         [PICĂ: `setCancelError(T(lang, 'rp_enter_code'))` — rămâne engleza]
+//   RPL12 refuzul `not_cancellable` sosit după trecerea pe germană → germană.
+//         [PICĂ: textul tradus în `submitCancel` cu `lang` de la apăsare]
+// Control pozitiv: alerta e verificată ÎNTÂI în limba de pornire (RPL11), iar
+// RPL12 cere și absența textului românesc.
+describe('ReservePage — eroarea de anulare urmează limba curentă', () => {
+  it('RPL11 o eroare afișată se traduce la schimbarea limbii', async () => {
+    const user = userEvent.setup()
+    setBrowserLangs('en-US')
+    open(`/rezervare/${SLUG}?cancel=X`)
+
+    const input = await screen.findByPlaceholderText(T('en', 'rp_code_ph'))
+    await user.clear(input)
+    await user.click(screen.getByRole('button', { name: T('en', 'rp_cancel_btn') }))
+    expect(screen.getByRole('alert')).toHaveTextContent(T('en', 'rp_enter_code'))
+
+    await user.click(within(heroGroup('en')).getByRole('button', { name: 'Română' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(T('ro', 'rp_enter_code'))
+  })
+
+  it('RPL12 un refuz sosit după schimbarea limbii e în limba nouă', async () => {
+    const user = userEvent.setup()
+    setBrowserLangs('ro-RO')
+    const { supabase } = await import('../../lib/supabase')
+    let resolve: (v: unknown) => void = () => {}
+    // Fabrica de mock e `vi.fn()` netipat; cast-ul ocolește semnătura generică
+    // a lui `rpc` din supabase-js. `Once`: `clearAllMocks` nu resetează
+    // implementările, deci una permanentă ar curge în testele următoare.
+    const rpc = supabase.rpc as unknown as ReturnType<typeof vi.fn>
+    rpc.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolve = res
+        }),
+    )
+    open(`/rezervare/${SLUG}?cancel=AB12CD34`)
+
+    await screen.findByPlaceholderText(T('ro', 'rp_code_ph'))
+    await user.click(screen.getByRole('button', { name: T('ro', 'rp_cancel_btn') }))
+    await user.click(within(heroGroup('ro')).getByRole('button', { name: 'Deutsch' }))
+    await act(async () => {
+      resolve({ data: { ok: false, hint: 'not_cancellable' }, error: null })
+    })
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(T('de', 'rp_not_cancellable'))
+    expect(alert).not.toHaveTextContent(T('ro', 'rp_not_cancellable'))
   })
 })

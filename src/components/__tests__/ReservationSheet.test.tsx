@@ -668,3 +668,127 @@ describe('ReservationSheet — schimbarea limbii nu pierde masa aleasă (C8e)', 
     expect(await mapTable('ro')).toHaveAttribute('aria-pressed', 'false')
   })
 })
+
+// Recenzia CodeRabbit pe #400: selectorul de limbă (C8e) schimbă `lang` cu
+// alerta încă afișată. Eroarea se ține ca CHEIE și se traduce la randare, deci
+// textul urmează limba CURENTĂ — inclusiv un refuz al serverului sosit DUPĂ
+// schimbare. Prefixul RLE: verificat cu grep în src/, tests/, e2e/, supabase/,
+// docs/ și CLAUDE.md.
+//   RLE1 validare locală (fără oră) în română, apoi germană → alerta în germană.
+//        [PICĂ: `setError(T(lang, 'rs_choose_time'))` — textul român rămâne]
+//   RLE2 serverul refuză DUPĂ trecerea pe germană → alerta în germană, nu în
+//        limba de la apăsarea butonului. [PICĂ: `describeGuestError(lang, …)`
+//        în closure-ul lui `submit`, cu `lang` vechi]
+//   RLE3 mesajul „masa X e ocupată” urmează limba curentă.
+//        [PICĂ: `setOccupiedTable(Tf(lang, 'rs_table_taken', …))`]
+// Control pozitiv: în fiecare test mesajul e ÎNTÂI verificat în română (altfel
+// „textul german e în pagină” ar putea trece și dintr-un mesaj care lipsește),
+// iar RLE2 revine pe română la final.
+describe('ReservationSheet — erorile urmează limba curentă (recenzia #400)', () => {
+  const restaurant = makeRestaurant({ slug: 'demo' })
+  const sheet = (lang: string) => (
+    <ReservationSheet
+      restaurant={restaurant}
+      theme={getTheme('cafe')}
+      accent="#c8102e"
+      PUB={PUB}
+      lang={lang}
+      onClose={() => {}}
+    />
+  )
+  const BUSY_LAYOUT: FloorLayout = {
+    floors: [
+      {
+        id: 'f1',
+        name: 'Parter',
+        tables: [
+          {
+            id: 'ft7',
+            x: 100,
+            y: 100,
+            w: 80,
+            h: 80,
+            shape: 'square',
+            label: '7',
+            seats: 4,
+            rotation: 0,
+            status: 'free',
+            tableId: 't7',
+          },
+        ],
+        walls: [],
+        decos: [],
+        zones: [],
+      },
+    ],
+    version: 1,
+    savedAt: '2026-11-01T00:00:00Z',
+  }
+
+  beforeEach(() => {
+    h.createMock.mockReset()
+    sessionStorage.clear()
+  })
+  afterEach(() => {
+    vi.mocked(fetchPublicFloorPlan).mockImplementation(async () => ({ floor_layout: null, tables: [] }))
+    vi.mocked(fetchTablesAvailability).mockImplementation(async () => [])
+  })
+
+  it('RLE1 o eroare de validare afișată se traduce la schimbarea limbii', async () => {
+    const { rerender } = render(sheet('ro'))
+    // Implicit „Astăzi”, fără oră aleasă → prima regulă care cade e ora.
+    await userEvent.click(byText('button', /^Rezervă$/))
+    expect(await screen.findByRole('alert')).toHaveTextContent(T('ro', 'rs_choose_time'))
+
+    rerender(sheet('de'))
+    expect(screen.getByRole('alert')).toHaveTextContent(T('de', 'rs_choose_time'))
+  })
+
+  it('RLE2 un refuz al serverului sosit după schimbarea limbii e în limba nouă', async () => {
+    let reject: (e: unknown) => void = () => {}
+    h.createMock.mockImplementation(
+      () =>
+        new Promise((_resolve, rej) => {
+          reject = rej
+        }),
+    )
+    const { rerender } = render(sheet('ro'))
+    await fillAndSubmit()
+    await waitFor(() => expect(h.createMock).toHaveBeenCalledTimes(1))
+
+    rerender(sheet('de'))
+    await act(async () => {
+      reject(new Error('boom'))
+    })
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(T('de', 'err_reservation_failed'))
+    expect(alert).not.toHaveTextContent(T('ro', 'err_reservation_failed'))
+
+    // Control: înapoi pe română, aceeași eroare în română.
+    rerender(sheet('ro'))
+    expect(screen.getByRole('alert')).toHaveTextContent(T('ro', 'err_reservation_failed'))
+  })
+
+  it('RLE3 „masa e ocupată” urmează limba curentă', async () => {
+    vi.mocked(fetchPublicFloorPlan).mockImplementation(async () => ({
+      floor_layout: BUSY_LAYOUT,
+      tables: [{ id: 't7', name: '7', seats: 4, zone: null }],
+    }))
+    vi.mocked(fetchTablesAvailability).mockImplementation(async () => [
+      { table_id: 't7', table_name: '7', seats: 4, zone: null, is_available: false },
+    ])
+    const { rerender } = render(sheet('ro'))
+    await userEvent.click(byText('button', /^Mâine$/))
+    const row = await screen.findByTestId('time-slot-row')
+    const slot = within(row).getAllByRole('button')[0]
+    if (!slot) throw new Error('niciun slot randat')
+    await userEvent.click(slot)
+    await userEvent.click(
+      await screen.findByRole('img', { name: Tf('ro', 'floor_table_busy', { name: '7' }) }),
+    )
+    expect(await screen.findByText(Tf('ro', 'rs_table_taken', { name: '7' }))).toBeInTheDocument()
+
+    rerender(sheet('de'))
+    expect(screen.getByText(Tf('de', 'rs_table_taken', { name: '7' }))).toBeInTheDocument()
+  })
+})

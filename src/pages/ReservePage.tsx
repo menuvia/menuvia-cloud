@@ -19,7 +19,7 @@ import { fetchRestaurantBySlug } from '../lib/qr'
 import type { Restaurant } from '../lib/qr'
 import { resolveHideBranding, resolveTheme } from '../lib/themes'
 import { PageSpinner } from '../components/PageLoader'
-import { T } from '../lib/publicMenuStrings'
+import { T, type PublicMenuStringKey } from '../lib/publicMenuStrings'
 import { Tf, browserGuestLang } from '../lib/guestI18n'
 import {
   MENU_LANGS,
@@ -103,7 +103,9 @@ export default function ReservePage({
   const [cancelCode, setCancelCode] = useState<string>(initialCancel)
   const [cancelBusy, setCancelBusy] = useState(false)
   const [cancelDone, setCancelDone] = useState(false)
-  const [cancelError, setCancelError] = useState<string | null>(null)
+  // CHEIE, nu text: limba se poate schimba cu eroarea afișată (sau cu răspunsul
+  // RPC-ului încă în aer), iar textul se traduce la randare, în limba curentă.
+  const [cancelError, setCancelError] = useState<PublicMenuStringKey | null>(null)
   // Sheet-ul e DESCHIS din prima — ăsta e scopul paginii. onClose nu închide
   // într-un ecran mort: rămâne hero-ul cu buton de redeschidere + link meniu.
   const opensSheet = initialCancel === ''
@@ -112,7 +114,7 @@ export default function ReservePage({
   async function submitCancel() {
     const code = cancelCode.trim()
     if (!code) {
-      setCancelError(T(lang, 'rp_enter_code'))
+      setCancelError('rp_enter_code')
       return
     }
     setCancelBusy(true)
@@ -124,7 +126,7 @@ export default function ReservePage({
     setCancelBusy(false)
     const res = (data ?? null) as { ok?: boolean; hint?: string } | null
     if (rpcErr || !res) {
-      setCancelError(T(lang, 'rp_cancel_failed'))
+      setCancelError('rp_cancel_failed')
       return
     }
     if (res.ok) {
@@ -132,11 +134,11 @@ export default function ReservePage({
       return
     }
     if (res.hint === 'not_cancellable') {
-      setCancelError(T(lang, 'rp_not_cancellable'))
+      setCancelError('rp_not_cancellable')
     } else if (res.hint === 'rate_limited') {
-      setCancelError(T(lang, 'rp_rate_limited'))
+      setCancelError('rp_rate_limited')
     } else {
-      setCancelError(T(lang, 'err_invalid_code'))
+      setCancelError('err_invalid_code')
     }
   }
 
@@ -385,7 +387,7 @@ export default function ReservePage({
                   role="alert"
                   style={{ color: theme.colors.error, fontSize: 13, marginBottom: 10 }}
                 >
-                  {cancelError}
+                  {T(lang, cancelError)}
                 </div>
               )}
               <button
