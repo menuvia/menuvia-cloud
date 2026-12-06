@@ -191,7 +191,7 @@ describe('WaiterEntry — plafoanele serverului și meniul învechit (recenzia O
     await user.click(screen.getByRole('button', { name: /coș \(1\)/i }))
     const plus = screen.getByRole('button', { name: '+' })
     for (let i = 0; i < 19; i++) await user.click(plus)
-    expect(screen.getByText(`Total: ${(22 * MAX_LINE_QTY).toFixed(2)} lei`)).toBeInTheDocument()
+    expect(screen.getByText(`Total: ${(22 * MAX_LINE_QTY).toFixed(2).replace('.', ',')} lei`)).toBeInTheDocument()
     expect(plus).toBeDisabled()
     expect(screen.getByPlaceholderText(/mențiuni comandă/i)).toHaveAttribute(
       'maxLength',

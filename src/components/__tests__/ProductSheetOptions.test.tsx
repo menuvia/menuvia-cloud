@@ -93,7 +93,7 @@ describe('ProductSheet — opțiunile pe motorul comun', () => {
     const plus = screen.getByRole('button', { name: 'Crește cantitatea' })
     for (let i = 0; i < MAX_LINE_QTY + 2; i++) await user.click(plus)
     expect(plus).toBeDisabled()
-    expect(addButton()).toHaveTextContent(`${MAX_LINE_QTY.toFixed(2)} lei`)
+    expect(addButton()).toHaveTextContent(`${MAX_LINE_QTY.toFixed(2).replace('.', ',')} lei`)
     expect(screen.getByRole('textbox')).toHaveAttribute('maxLength', String(MAX_ITEM_NOTE))
   })
 })
