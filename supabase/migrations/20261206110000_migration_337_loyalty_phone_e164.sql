@@ -44,6 +44,20 @@
 --      punctele pe care victima le câștiga ulterior cu numărul ei. Identitatea
 --      cere acum un `anon_id` valid SAU telefon + cod (fără cod, telefonul singur
 --      nu mai deschide un portofel).
+--   5. Ghicirea CODULUI are plafon propriu, pe (restaurant, număr), în AMBELE
+--      RPC-uri (`fn_loyalty_code_guess_allowed`, 20 / 15 min): rate-limit-ul 258
+--      e per token de masă și există DOAR în `get_loyalty_state`, iar
+--      `loyalty_attach_order` cu `p_anon_id => null` + cod greșit întorcea
+--      `identity_required` FĂRĂ să consume comanda — o singură comandă reală
+--      dădea încercări NELIMITATE pe cele 16^6 coduri (recenzia lotului C8c).
+--      Plafonul se aplică ORICUI arată un cod pe un număr, cu excepția
+--      dispozitivului care deține deja portofelul (`anon_id` egal) — deci și pe
+--      numerele NEÎNROLATE (răspunsul peste plafon nu e oracol de înrolare);
+--      cheia pe număr, nu pe token, ca rotirea meselor să nu înmulțească
+--      încercările. Peste plafon: `{enabled, rate_limited}` / `{ok:false,
+--      reason:'rate_limited'}`, comanda NEATINSĂ. Rezidual: cineva care ghicește
+--      poate ține blocată ~15 min verificarea codului pentru un număr (nu și
+--      dispozitivul proprietar).
 --
 -- Rezidual consemnat (fără SMS nu există dovadă de posesie a numărului):
 --   • primul dispozitiv care leagă un număr LIBER îl „ocupă"; proprietarul
@@ -58,7 +72,7 @@
 --   • portofelele create pe forma „00<prefix străin>" (codul vechi) nu mai sunt
 --     găsite pe telefon; dispozitivul care le-a creat le citește în continuare
 --     prin cardul anonim.
--- Teste: C8cP1–C8cP8 `tests/sql/auto/337_loyalty_phone_e164.sql` + LY4 rescris în
+-- Teste: C8cP1–C8cP9 `tests/sql/auto/337_loyalty_phone_e164.sql` + LY4 rescris în
 -- `tests/sql/loyalty_assertions.sql`.
 -- =============================================================================
 
@@ -108,6 +122,32 @@ $$;
 revoke all on function public.fn_loyalty_wallet_readable(text, text, text, text)
   from public, anon, authenticated;
 
+-- ── 2b. Plafonul pe ghicirea codului (per restaurant + număr) ────────────────
+-- Cheamă `check_rate_limit` (038), care SCRIE → VOLATILE. NE-definer: e apelat
+-- doar din RPC-urile DEFINER de mai jos (rulează ca proprietarul lor).
+create or replace function public.fn_loyalty_code_guess_allowed(
+  p_restaurant_id uuid,
+  p_phone_hash    text,
+  p_short_code    text,
+  p_wallet_anon   text,
+  p_anon_id       text
+) returns boolean
+language plpgsql volatile
+set search_path = public, pg_temp
+as $$
+begin
+  -- Fără cod sau fără număr nu se ghicește nimic; dispozitivul care deține
+  -- portofelul nu are ce ghici (îl citește prin `anon_id`).
+  if p_phone_hash is null or upper(btrim(coalesce(p_short_code, ''))) = ''
+     or (p_anon_id is not null and p_wallet_anon = p_anon_id) then
+    return true;
+  end if;
+  return public.check_rate_limit('loyalty_code_guess',
+    p_restaurant_id::text || ':' || p_phone_hash, 20, 15);
+end$$;
+revoke all on function public.fn_loyalty_code_guess_allowed(uuid, text, text, text, text)
+  from public, anon, authenticated;
+
 -- ── 3. get_loyalty_state (258 → 337) ────────────────────────────────────────
 drop function if exists public.get_loyalty_state(uuid, text, text);
 
@@ -154,6 +194,12 @@ begin
   if v_hash is not null then
     select * into v_phone_w from public.loyalty_wallets
      where restaurant_id = v_token.restaurant_id and phone_hash = v_hash;
+    -- Plafonul pe cod (§2b), ÎNAINTEA verificării lui; aplicat și când numărul
+    -- nu are portofel, deci răspunsul nu deosebește înrolat de neînrolat.
+    if not public.fn_loyalty_code_guess_allowed(v_token.restaurant_id, v_hash,
+             p_short_code, v_phone_w.anon_id, p_anon_id) then
+      return jsonb_build_object('enabled', true, 'rate_limited', true);
+    end if;
     if v_phone_w.id is not null
        and public.fn_loyalty_wallet_readable(v_phone_w.anon_id, v_phone_w.short_code,
                                              p_anon_id, p_short_code) then
@@ -236,6 +282,13 @@ begin
   if v_hash is not null then
     select * into v_phone_w from public.loyalty_wallets
      where restaurant_id = v_token.restaurant_id and phone_hash = v_hash;
+    -- Plafonul pe cod (§2b), ÎNAINTEA verificării lui: fără el, `p_anon_id =>
+    -- null` + cod greșit dădea `identity_required` fără să consume comanda,
+    -- adică încercări nelimitate pe o singură comandă. Comanda rămâne NEATINSĂ.
+    if not public.fn_loyalty_code_guess_allowed(v_token.restaurant_id, v_hash,
+             p_short_code, v_phone_w.anon_id, v_anon) then
+      return jsonb_build_object('ok', false, 'reason', 'rate_limited');
+    end if;
     if v_phone_w.id is not null
        and public.fn_loyalty_wallet_readable(v_phone_w.anon_id, v_phone_w.short_code,
                                              v_anon, p_short_code) then
@@ -339,6 +392,16 @@ begin
   if not has_function_privilege('anon', 'public.get_loyalty_state(uuid,text,text,text)', 'execute')
      or not has_function_privilege('anon', 'public.loyalty_attach_order(uuid,uuid,text,text,text)', 'execute') then
     raise exception 'mig 337: oaspetele (anon) a pierdut RPC-urile de fidelitate';
+  end if;
+  if position('fn_loyalty_code_guess_allowed' in pg_get_functiondef(
+       'public.loyalty_attach_order(uuid,uuid,text,text,text)'::regprocedure)) = 0
+     or position('fn_loyalty_code_guess_allowed' in pg_get_functiondef(
+       'public.get_loyalty_state(uuid,text,text,text)'::regprocedure)) = 0 then
+    raise exception 'mig 337: plafonul pe ghicirea codului lipsește dintr-un RPC';
+  end if;
+  if has_function_privilege('anon', 'public.fn_loyalty_code_guess_allowed(uuid,text,text,text,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.fn_loyalty_code_guess_allowed(uuid,text,text,text,text)', 'execute') then
+    raise exception 'mig 337: plafonul pe cod e apelabil de rolurile client';
   end if;
   if has_function_privilege('anon', 'public.fn_loyalty_wallet_readable(text,text,text,text)', 'execute')
      or has_function_privilege('anon', 'public.fn_loyalty_phone_hash(text)', 'execute') then

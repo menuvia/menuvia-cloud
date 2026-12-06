@@ -13,6 +13,13 @@
 //   C8cF5  Codul: confirmat de server → păstrat + „Card regăsit”; cod greșit →
 //          „nu se potrivește”, nimic păstrat. [PICĂ: păstrarea oricărui cod tastat]
 //   C8cF6  Confirmarea e în limba meniului (de), cu numărul formatat.
+//   C8cF7  Codul CORECT peste plafon (`rate_limited`) sau la eroare (`null`)
+//          → „reîncearcă”, NU „nu se potrivește”, nimic păstrat. [PICĂ: orice
+//          răspuns fără codul egal tratat ca nepotrivire]. Control pozitiv: un
+//          răspuns normal cu alt cod dă tot „nu se potrivește” (C8cF5).
+//   C8cF8  Un cod păstrat la ALT restaurant nu ascunde intrarea codului aici.
+//          [PICĂ: cheie globală — după o verificare la A, „Ai deja card…?”
+//          dispărea la orice local]
 // Control pozitiv: C8cF1 verifică întâi că RPC-ul NU a fost chemat înainte de
 // confirmare, apoi că a fost chemat cu E.164.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -26,13 +33,14 @@ import LoyaltyIdentityForm from '../LoyaltyIdentityForm'
 
 const COLORS = { bg: 'white', surface: 'white', text: 'black', text2: 'gray', text3: 'gray', border: 'gray' }
 const PHONE_KEY = 'menuvia_loyalty_phone'
-const CODE_KEY = 'menuvia_loyalty_code'
+const CODE_KEY = 'menuvia_loyalty_code:rest-1'
 
 function renderForm(lang = 'ro', onState = vi.fn()) {
   render(
     <LoyaltyIdentityForm
       lang={lang}
       qrTokenId="tok-1"
+      restaurantId="rest-1"
       colors={COLORS}
       fontFamily="sans-serif"
       shortCode={null}
@@ -122,6 +130,35 @@ describe('LoyaltyIdentityForm (C8c)', () => {
       expect.objectContaining({ p_phone: '+40712345678', p_short_code: 'ABC123' }),
     )
     expect(onState).toHaveBeenCalledWith(expect.objectContaining({ points: 31 }))
+  })
+
+  it('C8cF7 plafonul sau o eroare nu se raportează drept cod greșit', async () => {
+    localStorage.setItem(PHONE_KEY, '+40712345678')
+    h.rpc
+      .mockResolvedValueOnce({ data: { enabled: true, rate_limited: true }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })
+    const onState = renderForm()
+    await userEvent.click(screen.getByRole('button', { name: /Introdu codul cardului/ }))
+    await userEvent.type(screen.getByRole('textbox', { name: /Codul cardului/ }), 'ABC123')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Verifică' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nu am putut verifica codul acum. Reîncearcă în câteva minute.',
+    )
+    expect(screen.queryByText('Codul nu se potrivește cu acest număr.')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Verifică' }))
+    await waitFor(() => expect(h.rpc).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('alert')).toHaveTextContent(/Reîncearcă în câteva minute/)
+    expect(localStorage.getItem(CODE_KEY)).toBeNull()
+    expect(onState).not.toHaveBeenCalled()
+  })
+
+  it('C8cF8 codul păstrat la alt restaurant nu ascunde intrarea codului', () => {
+    localStorage.setItem(PHONE_KEY, '+40712345678')
+    localStorage.setItem('menuvia_loyalty_code:rest-alt', 'XYZ789')
+    renderForm()
+    expect(screen.getByRole('button', { name: /Introdu codul cardului/ })).toBeInTheDocument()
   })
 
   it('C8cF6 confirmarea e în limba meniului', async () => {

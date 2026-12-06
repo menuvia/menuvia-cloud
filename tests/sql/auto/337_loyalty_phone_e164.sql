@@ -33,6 +33,17 @@
 --        exact {enabled, rate_limited} peste plafonul 258 (40/5 min per token),
 --        inclusiv când se trimite un cod (ghicirea codului e plafonată).
 --        [PICĂ: rate-limit scos / o cheie nouă în răspuns]
+--   C8cP9  Ghicirea codului are plafon pe (restaurant, număr) în AMBELE RPC-uri
+--        (recenzia lotului C8c): `loyalty_attach_order` cu `p_anon_id => null`
+--        și 20 de coduri greșite pe ACEEAȘI comandă (comanda nu se consumă);
+--        a 21-a încercare, cu codul CORECT, e `rate_limited` și comanda rămâne
+--        nelegată; `get_loyalty_state` de pe alt dispozitiv, cu codul corect și
+--        pe un token proaspăt (258 nu se atinge), e `{enabled, rate_limited}`.
+--        Un număr NEÎNROLAT primește același `rate_limited` (fără oracol).
+--        Control pozitiv: dispozitivul proprietar (anon A) NU e plafonat, iar
+--        sub plafon codul greșit dă `identity_required`. [PICĂ pe eb5d7ea: a
+--        21-a încercare cu codul corect întorcea ok:true + codul cardului; PICĂ
+--        și cu plafonul scos doar din get_loyalty_state sau doar din attach]
 --   C8cP8  Catalog: o singură semnătură per RPC (anti PGRST203), DEFINER cu
 --        `public, pg_temp`, get_loyalty_state VOLATILE, executabile de anon;
 --        helperii (hash, regula de citire) NU. [PICĂ: `create or replace` fără
@@ -263,6 +274,66 @@ begin
   raise notice 'C8cP7 OK: forma anti-oracol și plafonul de 40/5 min neschimbate';
 end $$;
 
+-- ── C8cP9: plafonul pe ghicirea codului (per restaurant + număr) ─────────────
+do $$
+declare
+  v jsonb; i int; v_code text; v_keys text[];
+  o constant uuid := '33740000-0000-4000-8000-000000000005';
+begin
+  select short_code into v_code from public.loyalty_wallets where anon_id = 'anonLP337deviceA';
+  -- Bugetul consumat deja pe P1 în C8cP4/C8cP6 (fereastra de 15 min e aceeași
+  -- în tranzacție) — completăm până la exact 20 de încercări.
+  i := coalesce((select sum(request_count) from public.function_rate_limits
+                  where function_name = 'loyalty_code_guess'
+                    and scope_key = '33710000-0000-4000-8000-000000000001:' || md5('0712345678')), 0);
+  while i < 20 loop
+    v := public.loyalty_attach_order(o, '33730000-0000-4000-8000-000000000003', null,
+           '+40712345678', 'ZZ' || lpad(i::text, 4, '0'));
+    if v->>'reason' is distinct from 'identity_required' then
+      raise exception 'C8cP9 FAIL: sub plafon un cod greșit trebuia identity_required (%)', v;
+    end if;
+    i := i + 1;
+  end loop;
+  -- A 21-a, cu codul CORECT: plafonată, comanda neatinsă.
+  v := public.loyalty_attach_order(o, '33730000-0000-4000-8000-000000000003', null,
+         '+40712345678', v_code);
+  if v is distinct from jsonb_build_object('ok', false, 'reason', 'rate_limited') then
+    raise exception 'C8cP9 FAIL: peste plafon codul corect a trecut prin attach (%)', v;
+  end if;
+  if (select loyalty_wallet_id from public.orders where id = o) is not null then
+    raise exception 'C8cP9 FAIL: comanda legată peste plafon';
+  end if;
+  -- Aceeași cheie și în get_loyalty_state (token 3: puțin folosit, 258 intact).
+  v := public.get_loyalty_state('33730000-0000-4000-8000-000000000003', 'anonLP337deviceB',
+         '0712345678', v_code);
+  select array_agg(k order by k collate "C") into v_keys from jsonb_object_keys(v) k;
+  if v_keys is distinct from array['enabled','rate_limited'] collate "C" then
+    raise exception 'C8cP9 FAIL: get_loyalty_state cu codul corect peste plafon (%)', v;
+  end if;
+  -- Control pozitiv: proprietarul (anon A) nu e plafonat, nici cu codul.
+  v := public.get_loyalty_state('33730000-0000-4000-8000-000000000003', 'anonLP337deviceA',
+         '0712345678', v_code);
+  if (v->>'points')::int is distinct from 30 then
+    raise exception 'C8cP9 FAIL: proprietarul a fost plafonat (%)', v;
+  end if;
+  v := public.loyalty_attach_order(o, '33730000-0000-4000-8000-000000000003', 'anonLP337deviceA',
+         '+40712345678', v_code);
+  if (v->>'ok')::boolean is not true then
+    raise exception 'C8cP9 FAIL: proprietarul nu și-a putut lega comanda (%)', v;
+  end if;
+  -- Număr neînrolat: același plafon, deci același răspuns (fără oracol).
+  for i in 1..20 loop
+    perform public.loyalty_attach_order('33740000-0000-4000-8000-000000000006',
+      '33730000-0000-4000-8000-000000000003', null, '+40733000999', 'ABC' || lpad(i::text, 3, '0'));
+  end loop;
+  v := public.loyalty_attach_order('33740000-0000-4000-8000-000000000006',
+         '33730000-0000-4000-8000-000000000003', null, '+40733000999', 'ABCDEF');
+  if v is distinct from jsonb_build_object('ok', false, 'reason', 'rate_limited') then
+    raise exception 'C8cP9 FAIL: numărul neînrolat răspunde altfel peste plafon (%)', v;
+  end if;
+  raise notice 'C8cP9 OK: ghicirea codului e plafonată pe număr în ambele RPC-uri';
+end $$;
+
 -- ── C8cP8: catalog ─────────────────────────────────────────────────────────────
 do $$
 declare r record; v_n int;
@@ -290,7 +361,9 @@ begin
        where oid = 'public.get_loyalty_state(uuid,text,text,text)'::regprocedure) <> 'v' then
     raise exception 'C8cP8 FAIL: get_loyalty_state nu e VOLATILE';
   end if;
-  if has_function_privilege('anon', 'public.fn_loyalty_wallet_readable(text,text,text,text)', 'execute')
+  if has_function_privilege('anon', 'public.fn_loyalty_code_guess_allowed(uuid,text,text,text,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.fn_loyalty_code_guess_allowed(uuid,text,text,text,text)', 'execute')
+     or has_function_privilege('anon', 'public.fn_loyalty_wallet_readable(text,text,text,text)', 'execute')
      or has_function_privilege('authenticated', 'public.fn_loyalty_wallet_readable(text,text,text,text)', 'execute')
      or has_function_privilege('anon', 'public.fn_loyalty_phone_hash(text)', 'execute')
      or has_function_privilege('authenticated', 'public.fn_loyalty_phone_hash(text)', 'execute') then

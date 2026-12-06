@@ -9,13 +9,20 @@
 // Din mig 337 (lotul C8c): telefonul se salvează în E.164 (PhoneInput +
 // toE164 — un „07…” străin nu mai cade pe portofelul unui român), iar cardul
 // găsit pe telefon se citește de pe ALT dispozitiv doar cu codul cardului
-// (`short_code`), păstrat local după ce serverul l-a confirmat.
+// (`short_code`), păstrat local după ce serverul l-a confirmat — PER
+// RESTAURANT: portofelele și codurile sunt per local (uq pe restaurant_id +
+// short_code), deci codul de la A nu are ce căuta la B și nu ascunde intrarea
+// codului lui B.
 // ─────────────────────────────────────────────────────────────
 import { supabase } from './supabase'
 
 const ANON_KEY = 'menuvia_loyalty_anon_id'
 const PHONE_KEY = 'menuvia_loyalty_phone'
-const CODE_KEY = 'menuvia_loyalty_code'
+const CODE_KEY_PREFIX = 'menuvia_loyalty_code:'
+
+function codeKey(restaurantId: string): string {
+  return CODE_KEY_PREFIX + restaurantId
+}
 
 // ID anonim persistent per browser (cardul digital). Generat o singură dată;
 // respectă regexul server-side ^[A-Za-z0-9_-]{8,64}$.
@@ -55,19 +62,19 @@ export function normalizeLoyaltyCode(raw: string): string {
   return raw.replace(/\s/g, '').toUpperCase()
 }
 
-export function getStoredLoyaltyCode(): string {
+export function getStoredLoyaltyCode(restaurantId: string): string {
   try {
-    return localStorage.getItem(CODE_KEY) ?? ''
+    return localStorage.getItem(codeKey(restaurantId)) ?? ''
   } catch {
     return ''
   }
 }
 
-export function storeLoyaltyCode(code: string): void {
+export function storeLoyaltyCode(restaurantId: string, code: string): void {
   try {
     const c = normalizeLoyaltyCode(code)
-    if (c) localStorage.setItem(CODE_KEY, c)
-    else localStorage.removeItem(CODE_KEY)
+    if (c) localStorage.setItem(codeKey(restaurantId), c)
+    else localStorage.removeItem(codeKey(restaurantId))
   } catch {
     /* private mode — merge și fără */
   }
@@ -106,7 +113,11 @@ async function rpcWithCode<T>(
 // Starea cardului pentru meniul QR. `null` = eroare de rețea/RPC nedeployat
 // (UI-ul ascunde secțiunea, fără zgomot) — distinct de {enabled:false}.
 // `code` suprascrie codul păstrat (verificarea unui cod tocmai tastat).
-export async function fetchLoyaltyState(qrTokenId: string, code?: string): Promise<LoyaltyState | null> {
+export async function fetchLoyaltyState(
+  qrTokenId: string,
+  restaurantId: string,
+  code?: string,
+): Promise<LoyaltyState | null> {
   const { data, error } = await rpcWithCode<LoyaltyState>(
     'get_loyalty_state',
     {
@@ -114,7 +125,7 @@ export async function fetchLoyaltyState(qrTokenId: string, code?: string): Promi
       p_anon_id: getLoyaltyAnonId(),
       p_phone: getStoredLoyaltyPhone() || null,
     },
-    normalizeLoyaltyCode(code ?? getStoredLoyaltyCode()),
+    normalizeLoyaltyCode(code ?? getStoredLoyaltyCode(restaurantId)),
   )
   if (error) {
     console.warn('[loyalty] fetchLoyaltyState:', error.code, error.message)
@@ -128,6 +139,7 @@ export async function fetchLoyaltyState(qrTokenId: string, code?: string): Promi
 export async function attachOrderToLoyalty(
   orderId: string,
   qrTokenId: string,
+  restaurantId: string,
   phone?: string,
 ): Promise<{ ok: boolean; points?: number; short_code?: string }> {
   const { data, error } = await rpcWithCode<{ ok: boolean; points?: number; short_code?: string }>(
@@ -138,7 +150,7 @@ export async function attachOrderToLoyalty(
       p_anon_id: getLoyaltyAnonId(),
       p_phone: phone?.trim() || getStoredLoyaltyPhone() || null,
     },
-    getStoredLoyaltyCode(),
+    getStoredLoyaltyCode(restaurantId),
   )
   if (error || !data) {
     if (error) console.warn('[loyalty] attachOrder:', error.code, error.message)

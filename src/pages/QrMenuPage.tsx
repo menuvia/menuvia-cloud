@@ -493,9 +493,9 @@ export default function QrMenuPage({ token }: Props) {
         // Loyalty (mig 226): legăm comanda de cardul de puncte — best-effort,
         // eșecul nu are voie să atingă confirmarea. Punctele se acordă
         // server-side abia la închiderea/plata comenzii.
-        void attachOrderToLoyalty(result.id, ctx.token.id).then((r) => {
+        void attachOrderToLoyalty(result.id, ctx.token.id, ctx.restaurant.id).then((r) => {
           if (r.ok && ctx.token.id) {
-            void fetchLoyaltyState(ctx.token.id).then(setLoyalty)
+            void fetchLoyaltyState(ctx.token.id, ctx.restaurant.id).then(setLoyalty)
           }
         })
         return
@@ -553,16 +553,18 @@ export default function QrMenuPage({ token }: Props) {
   // {enabled:false} = program inactiv/plan sub growth.
   const [loyalty, setLoyalty] = useState<LoyaltyState | null>(null)
 
+  const loyaltyTokenId = ctx?.token.id
+  const loyaltyRestaurantId = ctx?.restaurant.id
   useEffect(() => {
-    if (!ctx?.token.id) return
+    if (!loyaltyTokenId || !loyaltyRestaurantId) return
     let cancelled = false
-    void fetchLoyaltyState(ctx.token.id).then((s) => {
+    void fetchLoyaltyState(loyaltyTokenId, loyaltyRestaurantId).then((s) => {
       if (!cancelled) setLoyalty(s)
     })
     return () => {
       cancelled = true
     }
-  }, [ctx?.token.id])
+  }, [loyaltyTokenId, loyaltyRestaurantId])
 
   async function handleRequestBill(tipAmount?: number | null): Promise<void> {
     if (!ctx || requestingBill || billRequested) return
@@ -1222,6 +1224,7 @@ export default function QrMenuPage({ token }: Props) {
             <LoyaltyIdentityForm
               lang={lang}
               qrTokenId={ctx.token.id}
+              restaurantId={ctx.restaurant.id}
               colors={PUB}
               fontFamily={theme.fonts.body}
               shortCode={loyalty.short_code ?? null}

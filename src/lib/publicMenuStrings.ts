@@ -795,6 +795,16 @@ export const PUBLIC_MENU_STRINGS = {
     hu: 'A kód nem egyezik ezzel a számmal.',
     es: 'El código no coincide con este número.',
   },
+  // Codul n-a putut fi verificat (plafon anti-ghicire sau eroare) — NU „greșit”.
+  loyalty_code_retry: {
+    ro: 'Nu am putut verifica codul acum. Reîncearcă în câteva minute.',
+    en: "We couldn't check the code right now. Try again in a few minutes.",
+    de: 'Der Code konnte gerade nicht geprüft werden. Versuche es in ein paar Minuten erneut.',
+    fr: 'Impossible de vérifier le code pour le moment. Réessayez dans quelques minutes.',
+    it: 'Non è stato possibile verificare il codice ora. Riprova tra qualche minuto.',
+    hu: 'Most nem sikerült ellenőrizni a kódot. Próbáld újra néhány perc múlva.',
+    es: 'No hemos podido comprobar el código ahora. Inténtalo de nuevo en unos minutos.',
+  },
   // ── Butoanele de sesiune QR: cheamă ospătarul / cere nota ─────
   call_waiter: {
     ro: 'Cheamă ospătarul',

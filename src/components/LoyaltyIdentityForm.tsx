@@ -7,9 +7,12 @@
 //   (`+46 701 234 567`) — un număr greșit leagă punctele de altcineva.
 // • Codul cardului: serverul dă cardul găsit pe telefon unui ALT dispozitiv
 //   doar cu codul (fără SMS nu există dovadă de posesie a numărului). Codul
-//   tastat se păstrează local DOAR dacă serverul l-a confirmat; altfel mesajul
-//   spune că nu se potrivește (aceeași informație pe care punctele afișate ar
-//   da-o oricum — oracolul pe cod e plafonat de rate-limit-ul 258).
+//   tastat se păstrează local (per restaurant) DOAR dacă serverul l-a
+//   confirmat. „Nu se potrivește” apare DOAR la un răspuns normal cu alt cod;
+//   peste plafon (`rate_limited`) sau la eroare (`null`) mesajul cere o
+//   reîncercare — altfel cine tasta codul CORECT afla că e greșit. Ghicirea
+//   codului e plafonată server-side pe (restaurant, număr), în ambele RPC-uri
+//   (mig 337 §2b), nu doar de rate-limit-ul 258 per token.
 import { useId, useState } from 'react'
 import { T } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
@@ -37,6 +40,8 @@ export interface LoyaltyIdentityColors {
 export interface LoyaltyIdentityFormProps {
   lang: string
   qrTokenId: string
+  /** Restaurantul meniului — codul cardului se păstrează per local. */
+  restaurantId: string
   colors: LoyaltyIdentityColors
   fontFamily: string
   /** Codul cardului citit de server pentru acest dispozitiv (sau null). */
@@ -50,6 +55,7 @@ export interface LoyaltyIdentityFormProps {
 export default function LoyaltyIdentityForm({
   lang,
   qrTokenId,
+  restaurantId,
   colors,
   fontFamily,
   shortCode,
@@ -57,14 +63,14 @@ export default function LoyaltyIdentityForm({
   onState,
 }: LoyaltyIdentityFormProps) {
   const [storedPhone, setStoredPhone] = useState(() => getStoredLoyaltyPhone())
-  const [storedCode, setStoredCode] = useState(() => getStoredLoyaltyCode())
+  const [storedCode, setStoredCode] = useState(() => getStoredLoyaltyCode(restaurantId))
   const [cc, setCc] = useState<string>(DEFAULT_CALLING_CODE)
   const [national, setNational] = useState('')
   const [pending, setPending] = useState<string | null>(null)
   const [phoneError, setPhoneError] = useState(false)
   const [codeOpen, setCodeOpen] = useState(false)
   const [code, setCode] = useState('')
-  const [codeMsg, setCodeMsg] = useState<'ok' | 'mismatch' | null>(null)
+  const [codeMsg, setCodeMsg] = useState<'ok' | 'mismatch' | 'retry' | null>(null)
   const [busy, setBusy] = useState(false)
   const phoneId = useId()
 
@@ -105,7 +111,7 @@ export default function LoyaltyIdentityForm({
     storeLoyaltyPhone(pending)
     setStoredPhone(pending)
     setPending(null)
-    onState(await fetchLoyaltyState(qrTokenId))
+    onState(await fetchLoyaltyState(qrTokenId, restaurantId))
   }
 
   async function checkCode(): Promise<void> {
@@ -113,9 +119,12 @@ export default function LoyaltyIdentityForm({
     if (!c || busy) return
     setBusy(true)
     try {
-      const s = await fetchLoyaltyState(qrTokenId, c)
-      if (s?.short_code === c) {
-        storeLoyaltyCode(c)
+      const s = await fetchLoyaltyState(qrTokenId, restaurantId, c)
+      if (s === null || s.rate_limited) {
+        // Serverul n-a verificat codul (eroare / plafon) — nu e „greșit”.
+        setCodeMsg('retry')
+      } else if (s.short_code === c) {
+        storeLoyaltyCode(restaurantId, c)
         setStoredCode(c)
         setCodeMsg('ok')
         onState(s)
@@ -236,9 +245,9 @@ export default function LoyaltyIdentityForm({
               </button>
             </div>
           )}
-          {codeMsg === 'mismatch' ? (
+          {codeMsg === 'mismatch' || codeMsg === 'retry' ? (
             <div role="alert" style={{ ...small, color: colors.text }}>
-              {T(lang, 'loyalty_code_mismatch')}
+              {T(lang, codeMsg === 'retry' ? 'loyalty_code_retry' : 'loyalty_code_mismatch')}
             </div>
           ) : null}
         </div>
