@@ -30,6 +30,8 @@ type TableIdByName = Map<string, string>
 
 interface Props {
   layout: FloorLayout
+  // Etajul randat (lotul C2c: panoul are comutator de etaje). Lipsă = primul.
+  floorIndex?: number
   stateById: StateById
   tablesByName: TableIdByName
   selectedId: string | null
@@ -40,6 +42,7 @@ const WALL_COLOR = { wall: '#64748b', window: '#7EB8F7', door: '#9B72CF' } as co
 
 function TableStatusMap({
   layout,
+  floorIndex = 0,
   stateById,
   tablesByName,
   selectedId,
@@ -47,8 +50,9 @@ function TableStatusMap({
 }: Props) {
   // Lotul L4b: traducătorul nu se numește `t` — `t` e masa din `floor.tables`.
   const tw = useT(waiterNs)
-  // Multi-etaj = follow-up: randăm primul etaj (ca vizualizatorul public).
-  const floor = layout.floors[0]
+  // Etajul ales în panou (TableStatusBoard); un index ieșit din listă cade pe
+  // primul etaj, nu pe o hartă goală.
+  const floor = layout.floors[floorIndex] ?? layout.floors[0]
   if (!floor) return null
 
   return (

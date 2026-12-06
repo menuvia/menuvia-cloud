@@ -150,7 +150,24 @@ const de: Translation<typeof ro> = {
   rotate_desc:
     'Der alte QR-Code funktioniert dann nicht mehr. Möchten Sie einen neuen für diesen Tisch erstellen?',
   rotate_confirm: 'Neu erstellen',
-  delete_desc: 'Alle zugehörigen QR-Codes werden gelöscht. Bestehende Bestellungen sind nicht betroffen.',
+  delete_desc: 'Alle zugehörigen QR-Codes werden gelöscht. Bestehende Bestellungen bleiben im Verlauf, aber ohne Tisch.',
+  delete_openOrders: {
+    one: 'Achtung: Dieser Tisch hat {n} offene Bestellung. Nach dem Löschen hat sie keinen Tisch mehr, und die QR-Sitzungen des Tisches werden gelöscht.',
+    other: 'Achtung: Dieser Tisch hat {n} offene Bestellungen. Nach dem Löschen haben sie keinen Tisch mehr, und die QR-Sitzungen des Tisches werden gelöscht.',
+  },
+  delete_openUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch offene Bestellungen hat.',
+  delete_checking: 'Offene Bestellungen werden geprüft…',
+  delete_onlinePayments: {
+    one: 'Dieser Tisch hat {n} erfasste Online-Zahlung. Beim Löschen wird sie aus den Zahlungsaufzeichnungen entfernt. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
+    other: 'Dieser Tisch hat {n} erfasste Online-Zahlungen. Beim Löschen werden sie aus den Zahlungsaufzeichnungen entfernt. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
+  },
+  delete_paymentsUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch Online-Zahlungen hat. Das Löschen würde die Online-Zahlungen des Tisches aus den Aufzeichnungen entfernen; das Deaktivieren behält sie.',
+  deactivate_title: '{name} deaktivieren?',
+  deactivate_openOrders: {
+    one: 'Dieser Tisch hat {n} offene Bestellung. Sie bleibt für das Servicepersonal sichtbar, bis sie abgeschlossen ist.',
+    other: 'Dieser Tisch hat {n} offene Bestellungen. Sie bleiben für das Servicepersonal sichtbar, bis sie abgeschlossen sind.',
+  },
+  deactivate_openUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch offene Bestellungen hat. Bitte prüfen Sie die Bestellliste, bevor Sie ihn deaktivieren.',
 }
 
 export default de

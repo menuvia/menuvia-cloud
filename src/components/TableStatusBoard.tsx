@@ -21,6 +21,16 @@ import { useT } from '../i18n/useT'
 import { waiterNs } from '../i18n/ns/waiter'
 import type { StringKey, Translator } from '../i18n/core'
 import type waiterRo from '../i18n/ns/waiter/ro'
+// Lotul C2c: mesele din afara listei, rezervările, etajele hărții.
+import {
+  boardReservationsByTable,
+  groupBoardOrders,
+  initialFloorIndex,
+  placedTableIds,
+  type BoardReservation,
+} from '../lib/tableBoard'
+import { formatTimeInZone } from '../lib/dates'
+import { useRestaurantModules } from '../hooks/useRestaurantModules'
 
 type WaiterT = Translator<typeof waiterRo>
 
@@ -30,7 +40,7 @@ interface BoardTable {
   seats: number | null
 }
 
-type TableState = 'bill' | 'calling' | 'ready' | 'occupied' | 'free'
+type TableState = 'bill' | 'calling' | 'ready' | 'occupied' | 'reserved' | 'free'
 
 interface TableStatusBoardProps {
   tables: BoardTable[]
@@ -39,6 +49,18 @@ interface TableStatusBoardProps {
   onAddToTable: (tableId: string | null) => void
   renderOrderCard: (order: Order) => ReactNode
   floorLayout?: FloorLayout | null // harta sălii desenată (dacă există)
+  // Rezervările zilei (lotul C2c). Se afișează doar cu modulul
+  // `reservations` pornit (gate-ul de mai jos); lipsă/gol = panoul de dinainte.
+  reservations?: readonly BoardReservation[]
+  timeZone?: string // fusul localului, pentru ora rezervării
+  // Restaurantul — pentru gate-ul pe modulul `reservations` (citit aici, ca
+  // pagina să nu mai poarte încă un hook).
+  restaurantId?: string | null
+  // Lista meselor e CUNOSCUTĂ (încărcată fără eroare). `false` = încă se
+  // încarcă / a picat / tocmai s-a schimbat restaurantul: o comandă pe o masă
+  // din afara listei NU primește atunci nota „nu mai e activă” (ar fi falsă).
+  // Lipsă = cunoscută (comportamentul de dinainte).
+  tablesKnown?: boolean
 }
 
 // Meta per stare: culoare, etichetă, icon. Ordinea de mai jos = și prioritatea
@@ -52,7 +74,10 @@ const STATE_META: Record<
   calling: { labelKey: 'state_calling', color: D.amber, icon: 'bell', priority: 1 },
   ready: { labelKey: 'state_ready', color: D.green, icon: 'check', priority: 2 },
   occupied: { labelKey: 'state_occupied', color: D.gold, icon: 'utensils', priority: 3 },
-  free: { labelKey: 'state_free', color: D.t3, icon: 'table', priority: 4 },
+  // Lotul C2c: masă fără comenzi, dar ținută de o rezervare (așezată sau care
+  // începe în următoarele 2 ore) — nu e „Liberă” pentru un client nou.
+  reserved: { labelKey: 'state_reserved', color: D.info, icon: 'calendar', priority: 4 },
+  free: { labelKey: 'state_free', color: D.t3, icon: 'table', priority: 5 },
 }
 
 // „de 45 min" / „de 1h 20m" din cel mai vechi created_at al rundelor.
@@ -74,12 +99,38 @@ interface ComputedTable {
   total: number
   rounds: number
   oldestIso: string | null
+  reservation: BoardReservation | null
+  // Masa nu e în lista panoului (dezactivată / lista necitită): cardul rămâne
+  // pentru comenzile ei, dar fără „Adaugă la masă”.
+  offList: boolean
+  // Nota „nu mai e activă” se afișează doar când lista meselor e cunoscută.
+  offListKnown: boolean
+}
+
+// Rândul rezervării de pe card: așezată, întârziată sau la ora ei.
+function reservationLine(
+  r: BoardReservation,
+  now: number,
+  timeZone: string | undefined,
+  t: WaiterT['t'],
+  tp: WaiterT['tp'],
+): string {
+  const time = formatTimeInZone(r.starts_at, timeZone)
+  const name = r.customer_name
+  const head =
+    r.status === 'seated'
+      ? t('board_resvSeated', { name })
+      : Date.parse(r.starts_at) < now
+        ? t('board_resvLate', { time, name })
+        : t('board_resvAt', { time, name })
+  return `${head} · ${tp('board_resvParty', r.party_size)}`
 }
 
 // Un card de masă — folosit de grilă ȘI de detaliul de sub hartă.
 const BoardTableCard = memo(function BoardTableCard({
   c,
   now,
+  timeZone,
   isOpen,
   onToggle,
   onAddToTable,
@@ -87,6 +138,7 @@ const BoardTableCard = memo(function BoardTableCard({
 }: {
   c: ComputedTable
   now: number
+  timeZone?: string
   isOpen: boolean
   onToggle: (key: string) => void
   onAddToTable: (tableId: string | null) => void
@@ -150,6 +202,25 @@ const BoardTableCard = memo(function BoardTableCard({
         </span>
       </div>
 
+      {c.reservation != null && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 12,
+            color: D.info,
+            lineHeight: 1.4,
+          }}
+        >
+          <Icon name="calendar" size={13} color={D.info} />
+          <span>{reservationLine(c.reservation, now, timeZone, t, tp)}</span>
+        </div>
+      )}
+      {c.offList && c.offListKnown && (
+        <div style={{ fontSize: 12, color: D.amber, lineHeight: 1.4 }}>{t('board_offList')}</div>
+      )}
+
       {occupied ? (
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
@@ -187,10 +258,15 @@ const BoardTableCard = memo(function BoardTableCard({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button onClick={() => onAddToTable(c.id)} style={primaryBtn}>
-              <Icon name="plus" size={15} />
-              {t('board_addToTable')}
-            </button>
+            {/* Pe o masă din afara listei CUNOSCUTE nu se adaugă runde; cu lista
+                necunoscută butonul rămâne (WaiterEntry cade pe fluxul normal
+                dacă masa nu mai e activă). */}
+            {(!c.offList || !c.offListKnown) && (
+              <button onClick={() => onAddToTable(c.id)} style={primaryBtn}>
+                <Icon name="plus" size={15} />
+                {t('board_addToTable')}
+              </button>
+            )}
             <button onClick={() => onToggle(c.key)} aria-expanded={isOpen} style={ghostBtn}>
               {isOpen ? t('board_hide') : t('board_show', { n: c.rounds })}
               <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={14} />
@@ -227,11 +303,25 @@ export default function TableStatusBoard({
   onAddToTable,
   renderOrderCard,
   floorLayout,
+  reservations,
+  timeZone,
+  restaurantId,
+  tablesKnown = true,
 }: TableStatusBoardProps) {
   const { t } = useT(waiterNs)
+  // Rezervările apar pe mese DOAR cu modulul `reservations` pornit (default
+  // OFF, mig 200). Modulele necitite (eroare de rețea) nu ascund informația:
+  // rândurile vin oricum din RLS-ul personalului (mig 073) și sunt doar afișaj.
+  const modules = useRestaurantModules(restaurantId)
+  const reservationsOn = modules.isEnabled('reservations') || modules.loadError
+  const boardReservations = reservationsOn ? reservations : undefined
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [mapMode, setMapMode] = useState<'grid' | 'map'>('grid')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Cheia cardului selectat sub hartă (id-ul mesei, sau '__none__' pentru
+  // „Fără masă”): se poate alege și din lista meselor care nu sunt pe hartă.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  // Etajul afișat pe hartă (lotul C2c: înainte doar primul etaj se vedea).
+  const [floorPick, setFloorPick] = useState<number | null>(null)
   // OPT-9: `now` e stare cu tick de 30s — înainte era Date.now() la fiecare
   // render, ceea ce invalida orice memoizare a derivărilor de mai jos.
   const [now, setNow] = useState(() => Date.now())
@@ -242,16 +332,17 @@ export default function TableStatusBoard({
 
   // OPT-9: TOATE derivările (grupări, stări, sortare, countere) se
   // recalculează doar când se schimbă datele — nu la fiecare render
-  // (expand/collapse, selecție pe hartă, tick de timp).
+  // (expand/collapse, selecție pe hartă). Tick-ul de 30 s intră și el din
+  // lotul C2c: fereastra rezervărilor („următoarele 2 ore”) curge cu timpul.
   const derived = useMemo(() => {
-  // Grupăm comenzile deschise pe table_id (null = „Fără masă").
-  const ordersByTable = new Map<string, Order[]>()
-  for (const o of orders) {
-    const key = o.table_id ?? '__none__'
-    const arr = ordersByTable.get(key)
-    if (arr) arr.push(o)
-    else ordersByTable.set(key, [o])
-  }
+  // Grupăm comenzile deschise pe masă. Comenzile pe o masă care nu e în listă
+  // (dezactivată / lista necitită) NU se mai pierd: primesc card propriu.
+  const groups = groupBoardOrders(new Set(tables.map((tb) => tb.id)), orders)
+  // Mesele cu comenzi deschise (din listă sau nu): o rezervare așezată rămâne
+  // afișată pe ele oricât; fără comenzi, doar imediat după așezare.
+  const busyTableIds = new Set<string>(groups.byTable.keys())
+  for (const off of groups.offList) busyTableIds.add(off.id)
+  const resvByTable = boardReservationsByTable(boardReservations ?? [], now, busyTableIds)
 
   // Apeluri pending pe fiecare masă (bill = cere nota, prioritate peste chemarea simplă).
   const callByTable = new Map<string, 'bill' | 'waiter'>()
@@ -262,7 +353,11 @@ export default function TableStatusBoard({
     if (existing !== 'bill') callByTable.set(c.table_id, kind)
   }
 
-  function computeState(tableId: string | null, tableOrders: Order[]): TableState {
+  function computeState(
+    tableId: string | null,
+    tableOrders: Order[],
+    reservation: BoardReservation | null,
+  ): TableState {
     if (tableId) {
       const call = callByTable.get(tableId)
       if (call === 'bill') return 'bill'
@@ -270,11 +365,17 @@ export default function TableStatusBoard({
     }
     if (tableOrders.some((o) => o.status === 'ready')) return 'ready'
     if (tableOrders.length > 0) return 'occupied'
+    if (reservation != null) return 'reserved'
     return 'free'
   }
 
-  const computed: ComputedTable[] = tables.map((tb) => {
-    const tableOrders = ordersByTable.get(tb.id) ?? []
+  function tableCard(
+    id: string,
+    name: string,
+    seats: number | null,
+    tableOrders: Order[],
+    offList: boolean,
+  ): ComputedTable {
     const total = tableOrders.reduce((s, o) => s + o.total, 0)
     const oldestIso =
       tableOrders.length > 0
@@ -283,21 +384,32 @@ export default function TableStatusBoard({
             tableOrders[0]!.created_at,
           )
         : null
+    const reservation = resvByTable.get(id) ?? null
     return {
-      key: tb.id,
-      id: tb.id,
-      name: tb.name,
-      seats: tb.seats,
+      key: id,
+      id,
+      name,
+      seats,
       orders: tableOrders,
-      state: computeState(tb.id, tableOrders),
+      state: computeState(id, tableOrders, reservation),
       total,
       rounds: tableOrders.length,
       oldestIso,
+      reservation,
+      offList,
+      offListKnown: tablesKnown,
     }
-  })
+  }
+
+  const computed: ComputedTable[] = tables.map((tb) =>
+    tableCard(tb.id, tb.name, tb.seats, groups.byTable.get(tb.id) ?? [], false),
+  )
+  for (const off of groups.offList) {
+    computed.push(tableCard(off.id, off.name ?? t('board_unknownTable'), null, off.orders, true))
+  }
 
   // Comenzi fără masă (takeaway / manual „Fără masă") — pseudo-card separat.
-  const noneOrders = ordersByTable.get('__none__') ?? []
+  const noneOrders = groups.none
   if (noneOrders.length > 0) {
     const total = noneOrders.reduce((s, o) => s + o.total, 0)
     const oldestIso = noneOrders.reduce(
@@ -314,6 +426,9 @@ export default function TableStatusBoard({
       total,
       rounds: noneOrders.length,
       oldestIso,
+      reservation: null,
+      offList: false,
+      offListKnown: tablesKnown,
     })
   }
 
@@ -329,13 +444,14 @@ export default function TableStatusBoard({
 
   const occupiedCount = computed.filter((c) => c.rounds > 0).length
   const freeCount = computed.filter((c) => c.state === 'free').length
+  const reservedCount = computed.filter((c) => c.state === 'reserved').length
   const attentionCount = computed.filter(
     (c) => c.state === 'bill' || c.state === 'calling' || c.state === 'ready',
   ).length
 
-  return { computed, noneOrdersCount: noneOrders.length, occupiedCount, freeCount, attentionCount }
-  }, [tables, orders, waiterCalls, t])
-  const { computed, noneOrdersCount, occupiedCount, freeCount, attentionCount } = derived
+  return { computed, occupiedCount, freeCount, reservedCount, attentionCount }
+  }, [tables, orders, waiterCalls, boardReservations, now, tablesKnown, t])
+  const { computed, occupiedCount, freeCount, reservedCount, attentionCount } = derived
 
   // ATENȚIE: toate hook-urile ÎNAINTE de orice early-return (Rules of Hooks).
   // `toggle` era declarat DUPĂ early-return-ul de „nicio masă" → la tranziția
@@ -350,7 +466,10 @@ export default function TableStatusBoard({
     })
   }, [])
 
-  if (tables.length === 0 && noneOrdersCount === 0) {
+  // Gol doar când nu există NICIUN card: nici mese, nici comenzi (cu masă
+  // necunoscută sau fără masă) — înainte comenzile pe mese inactive erau
+  // ascunse sub „Nicio masă configurată”.
+  if (computed.length === 0) {
     return (
       <EmptyState
         icon="table"
@@ -361,9 +480,17 @@ export default function TableStatusBoard({
   }
 
   // ── Pregătire pentru modul Hartă ──
-  const hasMap = (floorLayout?.floors?.[0]?.tables?.length ?? 0) > 0
+  // Harta există dacă ORICE etaj are mese (înainte doar primul conta).
+  const floors = floorLayout?.floors ?? []
+  const hasMap = floors.some((f) => f.tables.length > 0)
+  const floorIndex =
+    floorPick != null && floorPick < floors.length ? floorPick : initialFloorIndex(floorLayout)
   const tablesByName = new Map<string, string>()
   for (const tb of tables) tablesByName.set(tb.name.trim().toLowerCase(), tb.id)
+  // Cardurile care nu apar pe NICIUN etaj (mese nedesenate, mese inactive,
+  // „Fără masă”) — pe hartă primesc o listă proprie, ca să nu dispară.
+  const placed = placedTableIds(floorLayout, tablesByName)
+  const offMap = computed.filter((c) => c.id == null || !placed.has(c.id))
   const stateById = new Map<string, MapTableState>()
   for (const c of computed) {
     if (c.id == null) continue
@@ -375,7 +502,7 @@ export default function TableStatusBoard({
       total: c.total,
     })
   }
-  const selected = selectedId != null ? computed.find((c) => c.id === selectedId) ?? null : null
+  const selected = selectedKey != null ? computed.find((c) => c.key === selectedKey) ?? null : null
 
   return (
     <div>
@@ -393,6 +520,9 @@ export default function TableStatusBoard({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <SummaryPill label={t('board_attention')} value={attentionCount} color={D.amber} />
           <SummaryPill label={t('board_occupied')} value={occupiedCount} color={D.gold} />
+          {reservedCount > 0 && (
+            <SummaryPill label={t('board_reserved')} value={reservedCount} color={D.info} />
+          )}
           <SummaryPill label={t('board_free')} value={freeCount} color={D.t3} />
         </div>
         {hasMap && (
@@ -449,18 +579,86 @@ export default function TableStatusBoard({
 
       {mapMode === 'map' && hasMap && floorLayout != null ? (
         <div>
+          {floors.length > 1 && (
+            <div
+              role="tablist"
+              aria-label={t('board_floorAria')}
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}
+            >
+              {floors.map((f, i) => (
+                <button
+                  key={f.id}
+                  role="tab"
+                  aria-selected={i === floorIndex}
+                  onClick={() => setFloorPick(i)}
+                  style={{
+                    ...ghostBtn,
+                    minHeight: 38,
+                    background: i === floorIndex ? D.gold : D.s3,
+                    color: i === floorIndex ? D.bg : D.t1,
+                  }}
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          )}
           <TableStatusMap
             layout={floorLayout}
+            floorIndex={floorIndex}
             stateById={stateById}
             tablesByName={tablesByName}
-            selectedId={selectedId}
-            onSelectTable={setSelectedId}
+            selectedId={selected?.id ?? null}
+            onSelectTable={setSelectedKey}
           />
+          {offMap.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 6,
+                marginTop: 10,
+              }}
+            >
+              <span style={{ fontSize: 12, color: D.t3 }}>{t('board_offMap')}</span>
+              {offMap.map((c) => {
+                const meta = STATE_META[c.state]
+                const active = c.key === selectedKey
+                return (
+                  <button
+                    key={c.key}
+                    onClick={() => setSelectedKey(c.key)}
+                    aria-pressed={active}
+                    aria-label={`${c.name} — ${t(meta.labelKey)}`}
+                    style={{
+                      ...ghostBtn,
+                      minHeight: 38,
+                      gap: 6,
+                      border: `1px solid ${active ? meta.color : D.border}`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: meta.color,
+                        flexShrink: 0,
+                      }}
+                    />
+                    {c.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <div style={{ marginTop: 12 }}>
             {selected != null ? (
               <BoardTableCard
                 c={selected}
                 now={now}
+                timeZone={timeZone}
                 isOpen={expanded.has(selected.key)}
                 onToggle={toggle}
                 onAddToTable={onAddToTable}
@@ -494,6 +692,7 @@ export default function TableStatusBoard({
               key={c.key}
               c={c}
               now={now}
+              timeZone={timeZone}
               isOpen={expanded.has(c.key)}
               onToggle={toggle}
               onAddToTable={onAddToTable}

@@ -31,6 +31,15 @@
 //       București. WZ1 + WZ2 sunt PERECHE: o gazdă coincide cu cel mult unul
 //       dintre fusuri, deci mutația „ora pe fusul tabletei” pică pe ORICE gazdă.
 //   WZ3 fus invalid = WZ2 (fără RangeError).
+//   Lotul C2c: `useReservations` primește ziua LĂRGITĂ (`boardReservationRange`:
+//   −12 h / +2 h, pentru panoul „Stadiu mese”), iar „Rezervări azi” filtrează
+//   CLIENT-SIDE pe ziua localului (`startsWithin`). Mock-ul hook-ului ignoră
+//   intervalul, deci: (a) LW8/LW9 fixează ceasul în ziua rezervării (fără ceas,
+//   fixtura din iulie nu mai e „azi” și lista ar fi goală pe orice dată reală);
+//   (b) WZ1–WZ3 întorc în plus rezervarea de IERI, la ACEEAȘI oră pe ceasul
+//   localului, pe care intervalul lărgit chiar o aduce din bază — `getByText`
+//   pe oră pică dacă filtrul pe zi dispare (ar apărea de două ori), iar
+//   numărul din „Rezervări azi (1)” la fel.
 //       Mutațiile care pică: hook-ul chemat cu fusul implicit (WZ1); orele cu
 //       `toLocaleTimeString` (WZ1/WZ2).
 // Hook-urile de date sunt mock-uite, ca în WaiterPage.quickActions.test.tsx.
@@ -230,7 +239,18 @@ function busyRestaurant(): Order[] {
 }
 
 describe('pagina ospătarului în limba personalului', () => {
+  // Ceasul în ziua fixturii (15:00 la București pe 20 iulie): lista „Rezervări
+  // azi” filtrează pe ziua localului (lotul C2c), iar rezervarea e la 21:00.
+  const fixtureDay = () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-07-20T12:00:00Z'))
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('LW8: control — fără provider, româna de dinainte', async () => {
+    fixtureDay()
     setup(busyRestaurant(), { truncated: true })
     const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('CERE NOTA', { exact: false })).toBeInTheDocument()
@@ -259,6 +279,7 @@ describe('pagina ospătarului în limba personalului', () => {
   })
 
   it('LW9: în engleză — fără text românesc al ecranului', async () => {
+    fixtureDay()
     setup(busyRestaurant(), { truncated: true })
     const { container } = inLang('en', <WaiterPage />)
     expect(await screen.findByText('BILL REQUESTED', { exact: false })).toBeInTheDocument()
@@ -386,6 +407,29 @@ describe('pagina ospătarului pe fusul localului (G2c)', () => {
   })
   const lastCall = (): unknown[] | undefined => h.useReservations.mock.calls[h.useReservations.mock.calls.length - 1]
   const rangeArg = () => lastCall()?.[1] as { from: string; to: string } | undefined
+  // Rezervarea cu 24 h înaintea celei din fixtură: aceeași oră pe ceasul
+  // localului, dar IERI — în intervalul lărgit (−12 h), deci reală, nu inventată.
+  const dayBefore = (r: Reservation, id: string): Reservation => ({
+    ...r,
+    id,
+    customer_name: 'Ieri Ieri',
+    starts_at: new Date(Date.parse(r.starts_at) - 86_400_000).toISOString(),
+    ends_at: new Date(Date.parse(r.ends_at) - 86_400_000).toISOString(),
+  })
+  const withYesterday = (today: Reservation) =>
+    h.useReservations.mockReturnValue({
+      reservations: [dayBefore(today, 'rv0'), today],
+      updateStatus: vi.fn(),
+      seat: vi.fn(),
+    })
+
+  // La 02:00Z pe 21 iulie, la București e deja 21 (05:00): rezervarea „de azi”
+  // e la 21:00 pe 21 (18:00Z), iar fixtura de bază (18:00Z pe 20) e de IERI.
+  const TODAY_RO: Reservation = {
+    ...RESERVATION,
+    starts_at: '2026-07-21T18:00:00Z',
+    ends_at: '2026-07-21T20:00:00Z',
+  }
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -397,32 +441,45 @@ describe('pagina ospătarului pe fusul localului (G2c)', () => {
 
   it('WZ1 New York: „azi”, ora rezervării și ora apelului sunt pe ceasul localului', async () => {
     setup(busyRestaurant())
+    // 18:00Z pe 20 = 14:00 la NY, „azi” (20 iulie la NY); cea de ieri = 14:00 pe 19.
+    withYesterday(RESERVATION)
     h.useRestaurantCtx.mockReturnValue(
       ctx({ id: 'r1', name: 'Bistro', slug: 'bistro', timezone: 'America/New_York', country: 'US' }),
     )
-    inLang(null, <WaiterPage />)
+    const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('05:10')).toBeInTheDocument()
     expect(screen.getByText('14:00')).toBeInTheDocument()
+    expect(container).toHaveTextContent('Rezervări azi (1)')
+    expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()
     expect(lastCall()?.[0]).toBe('r1')
-    expect(rangeArg()).toEqual({ from: '2026-07-20T04:00:00.000Z', to: '2026-07-21T03:59:59.999Z' })
+    // Ziua NY [20 iul 04:00Z, 21 iul 03:59:59.999Z] lărgită cu −12 h / +2 h.
+    expect(rangeArg()).toEqual({ from: '2026-07-19T16:00:00.000Z', to: '2026-07-21T05:59:59.999Z' })
   })
 
   it('WZ2 control RO: fără restaurant activ în context → București, ca înainte', async () => {
     setup(busyRestaurant())
-    inLang(null, <WaiterPage />)
+    withYesterday(TODAY_RO)
+    const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('12:10')).toBeInTheDocument()
     expect(screen.getByText('21:00')).toBeInTheDocument()
-    expect(rangeArg()).toEqual({ from: '2026-07-20T21:00:00.000Z', to: '2026-07-21T20:59:59.999Z' })
+    expect(container).toHaveTextContent('Rezervări azi (1)')
+    expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()
+    // Ziua Bucureștiului [20 iul 21:00Z, 21 iul 20:59:59.999Z] lărgită cu −12 h / +2 h.
+    expect(rangeArg()).toEqual({ from: '2026-07-20T09:00:00.000Z', to: '2026-07-21T22:59:59.999Z' })
   })
 
   it('WZ3 fus invalid → București, fără RangeError', async () => {
     setup(busyRestaurant())
+    withYesterday(TODAY_RO)
     h.useRestaurantCtx.mockReturnValue(
       ctx({ id: 'r1', name: 'Bistro', slug: 'bistro', timezone: 'Mars/Olympus', country: 'US' }),
     )
-    inLang(null, <WaiterPage />)
+    const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('12:10')).toBeInTheDocument()
     expect(screen.getByText('21:00')).toBeInTheDocument()
-    expect(rangeArg()).toEqual({ from: '2026-07-20T21:00:00.000Z', to: '2026-07-21T20:59:59.999Z' })
+    expect(container).toHaveTextContent('Rezervări azi (1)')
+    expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()
+    // Ziua Bucureștiului [20 iul 21:00Z, 21 iul 20:59:59.999Z] lărgită cu −12 h / +2 h.
+    expect(rangeArg()).toEqual({ from: '2026-07-20T09:00:00.000Z', to: '2026-07-21T22:59:59.999Z' })
   })
 })
