@@ -1294,6 +1294,9 @@ declare
   v_device_id     uuid;
   v_updated       int;
   v_ticket        public.kitchen_tickets%rowtype;
+  v_order_id      uuid;
+  v_queue_seq     bigint;
+  v_is_reprint    boolean;
 begin
   select restaurant_id, id into v_restaurant_id, v_device_id
     from public.bridge_devices
@@ -1302,6 +1305,14 @@ begin
     raise exception 'Invalid device secret';
   end if;
 
+  -- Un `pending` MAI VECHI care e el însuși ținut de o eroare (§3c0) NU ține
+  -- tichetul de față: ținerea lui e nedefinită, iar el nu poate pleca înaintea
+  -- erorii — fără scutire, error → MODIFICARE → Retipărește bloca comanda
+  -- PENTRU TOTDEAUNA (retipărirea, remediul, refuzată `earlier_ticket_open` de
+  -- MODIFICAREA ținută, iar MODIFICAREA ținută de o eroare pe care doar o
+  -- retipărire ajunsă ÎNTRE ele o deblochează). Un tichet de lucru de după
+  -- MODIFICAREA ținută e ținut de aceeași eroare, deci scutirea lasă să treacă
+  -- doar ce oricum nu e ținut: retipărirea și ANULAT.
   update public.kitchen_tickets kt
      set status = 'sent', bridge_device_id = v_device_id, claimed_at = now()
    where kt.id = p_ticket_id and kt.restaurant_id = v_restaurant_id and kt.status = 'pending'
@@ -1309,13 +1320,29 @@ begin
        select 1 from public.kitchen_tickets e
         where e.order_id = kt.order_id
           and e.id <> kt.id
-          and (e.status = 'pending'
+          and ((e.status = 'pending'
+                and not public.kitchen_ticket_held_by_error(e.order_id, e.queue_seq, e.is_reprint, e.is_cancellation))
                or (e.status = 'sent' and e.claimed_at > now() - interval '2 minutes'))
           and e.queue_seq < kt.queue_seq)
-     and not public.kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation);
+     and not public.kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation)
+  returning kt.order_id, kt.queue_seq, kt.is_reprint into v_order_id, v_queue_seq, v_is_reprint;
   get diagnostics v_updated = row_count;
 
   if v_updated > 0 then
+    -- O RETIPĂRIRE ajunsă la bridge conține TOATĂ comanda de acum, deci
+    -- diferențele MAI VECHI încă `pending` (după gate-ul de mai sus, doar cele
+    -- ținute de o eroare) sunt acoperite de ea: rămase `pending`, ar ieși — la
+    -- un retry ulterior al originalului — ca hârtie STALE peste comanda deja
+    -- tipărită integral. Se închid `cancelled` cu un cod care spune de ce.
+    if v_is_reprint then
+      update public.kitchen_tickets
+         set status = 'cancelled', completed_at = now(), error_code = 'SUPERSEDED_BY_REPRINT'
+       where order_id = v_order_id
+         and status = 'pending'
+         and queue_seq < v_queue_seq
+         and not is_reprint
+         and not is_cancellation;
+    end if;
     return jsonb_build_object('claimed', true);
   end if;
   select * into v_ticket from public.kitchen_tickets
@@ -1571,6 +1598,8 @@ begin
      or position('kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq' in v_src) = 0
      or position('earlier_ticket_error' in v_src) = 0
      or position('e.status = ''pending''' in v_src) = 0
+     or position('kitchen_ticket_held_by_error(e.order_id, e.queue_seq' in v_src) = 0
+     or position('SUPERSEDED_BY_REPRINT' in v_src) = 0
      or position('e.claimed_at > now() - interval ''2 minutes''' in v_src) = 0
      or not has_function_privilege('anon', c_clm, 'execute')
      or not has_function_privilege('authenticated', c_clm, 'execute') then
