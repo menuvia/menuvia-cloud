@@ -6,8 +6,12 @@
 //           (`dayAllowed(days, dow)` în ramura de după miezul nopții).
 //           Control pozitiv: 07:00 și 10:59 sunt deschise.
 //   C4B-S2  fusul LOCALULUI, nu al telefonului: 13:00Z luni = 08:00 la New York
-//           (deschis 07–11) și 15:00 la București (închis); fus invalid →
-//           București. Mutația care pică: `wallTimeInZone(at, 'Europe/Bucharest')`.
+//           (deschis 07–11) și 15:00 la București (închis). Fus lipsă sau
+//           respins de Intl → fail-open (categoria rămâne; serverul decide) —
+//           modulul NU mai importă `lib/dates` (clichetul ZT8: graful meniului
+//           QR), deci nu are fusul implicit. Mutațiile care pică: fusul fix al
+//           Bucureștiului în formatter (New York închis); fallback pe fusul
+//           DISPOZITIVULUI sau pe București (13:00Z închis pe UTC/București).
 //   C4B-S3  `guestVisibleCategories` ascunde DOAR categoriile închise (ordinea
 //           păstrată, cele fără program rămân); `visibleActiveCategoryId` cade
 //           pe primul tab vizibil. Mutația: filtrul scos (închisa rămâne).
@@ -26,6 +30,13 @@
 //           (`isStaleMenuGuestError`). Mutațiile: hint-ul scos din HINT_KEYS
 //           (cade pe rezerva generică) / cheia scoasă din STALE_MENU_KEYS.
 //           Control: un hint necunoscut NU reîncarcă meniul.
+//   C4B-S7  ridicarea se judecă la ORA DE RIDICARE (create_order 335,
+//           `coalesce(p_pickup_time, now())`), nu la „acum”: cu o listă de
+//           momente (sloturile), categoria e vizibilă dacă e deschisă la măcar
+//           unul; `cartLinesClosedAt` numește liniile închise la slotul dat.
+//           Mutațiile care pică: doar primul moment (`moments[0]`) / `every`
+//           în loc de `some`; produsul fără categorie cunoscută blochează
+//           (`c == null ||`). Control pozitiv: o linie deschisă nu e numită.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type QueryResult = { data: unknown; error: { message: string; code?: string } | null }
@@ -59,6 +70,7 @@ vi.mock('../supabase', () => {
 })
 
 import {
+  cartLinesClosedAt,
   guestVisibleCategories,
   isCategoryOpenAt,
   normalizeScheduleDays,
@@ -115,9 +127,11 @@ describe('C4B-S2 fusul localului', () => {
     expect(isCategoryOpenAt(breakfast, 'America/New_York', at)).toBe(true)
     expect(isCategoryOpenAt(breakfast, 'Europe/Bucharest', at)).toBe(false)
   })
-  it('fus invalid → București', () => {
-    expect(isCategoryOpenAt(breakfast, 'Mars/Olympus', at)).toBe(false)
-    expect(isCategoryOpenAt(breakfast, 'Mars/Olympus', new Date('2026-12-07T06:00:00Z'))).toBe(true)
+  it('fus lipsă sau invalid → fail-open (serverul decide)', () => {
+    expect(isCategoryOpenAt(breakfast, 'Mars/Olympus', at)).toBe(true)
+    expect(isCategoryOpenAt(breakfast, 'Mars/Olympus', new Date('2026-12-07T23:00:00Z'))).toBe(true)
+    expect(isCategoryOpenAt(breakfast, null, at)).toBe(true)
+    expect(isCategoryOpenAt(breakfast, '', at)).toBe(true)
   })
 })
 
@@ -141,6 +155,47 @@ describe('C4B-S3 ce vede oaspetele', () => {
     expect(visibleActiveCategoryId('mic-dejun', shown)).toBe('pranz')
     expect(visibleActiveCategoryId('bauturi', shown)).toBe('bauturi')
     expect(visibleActiveCategoryId(null, [])).toBeNull()
+  })
+})
+
+describe('C4B-S7 ridicarea: ora de ridicare, nu „acum”', () => {
+  const cats = [
+    { id: 'mic-dejun', available_from: '07:00', available_until: '11:00' },
+    { id: 'pranz', available_from: '11:00', available_until: '16:00' },
+    { id: 'bauturi' },
+  ]
+  const ids = (xs: readonly { id: string }[]) => xs.map((c) => c.id)
+  it('vizibilă dacă e deschisă la MĂCAR un slot', () => {
+    // 06:30: micul dejun e închis ACUM, dar se poate ridica la 07:30.
+    expect(ids(guestVisibleCategories(cats, 'Europe/Bucharest', [buc('2026-12-07T06:50'), buc('2026-12-07T07:30')]))).toEqual([
+      'mic-dejun',
+      'bauturi',
+    ])
+    // 10:45 cu 20 de minute pregătire: primul slot e 11:05 → micul dejun dispare, prânzul apare.
+    expect(ids(guestVisibleCategories(cats, 'Europe/Bucharest', [buc('2026-12-07T11:05'), buc('2026-12-07T11:20')]))).toEqual([
+      'pranz',
+      'bauturi',
+    ])
+    // Ambele ferestre acoperite de sloturi → ambele.
+    expect(ids(guestVisibleCategories(cats, 'Europe/Bucharest', [buc('2026-12-07T10:30'), buc('2026-12-07T11:30')]))).toEqual([
+      'mic-dejun',
+      'pranz',
+      'bauturi',
+    ])
+    // Niciun moment → doar categoriile fără program.
+    expect(ids(guestVisibleCategories(cats, 'Europe/Bucharest', []))).toEqual(['bauturi'])
+  })
+  it('liniile din coș închise la slotul ales', () => {
+    const categoryOf = new Map<string, (typeof cats)[number]>([
+      ['omleta', cats[0]],
+      ['ciorba', cats[1]],
+      ['apa', cats[2]],
+    ])
+    const cart = [{ product_id: 'omleta' }, { product_id: 'ciorba' }, { product_id: 'apa' }, { product_id: 'necunoscut' }]
+    const at = (t: string) => cartLinesClosedAt(cart, categoryOf, 'Europe/Bucharest', buc(t)).map((l) => l.product_id)
+    expect(at('2026-12-07T10:30')).toEqual(['ciorba'])
+    expect(at('2026-12-07T11:30')).toEqual(['omleta'])
+    expect(at('2026-12-07T17:00')).toEqual(['omleta', 'ciorba'])
   })
 })
 

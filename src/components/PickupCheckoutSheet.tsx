@@ -14,6 +14,7 @@ import { legibleOn, readableTextOn } from '../lib/themes'
 import PhoneInput from './PhoneInput'
 import { DEFAULT_CALLING_CODE, toE164 } from '../lib/phone'
 import { T } from '../lib/publicMenuStrings'
+import { Tf } from '../lib/guestI18n'
 import { guestErrorKey, isPickupRefusal, isStaleMenuGuestError, PICKUP_ERROR_OPTS } from '../lib/guestErrors'
 
 interface PUBColors {
@@ -41,6 +42,10 @@ export interface PickupCheckoutProps {
   onStaleMenu?: () => void
   /** Coșul are linii care nu mai corespund meniului: trimiterea e blocată. */
   blocked?: boolean
+  /** Numele liniilor din coș a căror categorie NU se servește la ora de
+   *  ridicare `at` (programul categoriei, lotul C4b / mig 335). Serverul judecă
+   *  ridicarea la ora ALEASĂ, deci foaia oferă doar sloturile fără blocaje. */
+  closedCartLinesAt?: (at: Date) => readonly string[]
   // Moneda meniului (mig 205) — default RON, ca la call-site-urile istorice.
   currency?: MenuCurrency
   // Limba aleasă de oaspete — toate textele sheet-ului. NU decide prefixul
@@ -59,6 +64,7 @@ export default function PickupCheckoutSheet({
   onSuccess,
   onStaleMenu,
   blocked = false,
+  closedCartLinesAt,
   currency = 'RON',
   lang = 'ro',
 }: PickupCheckoutProps) {
@@ -118,7 +124,20 @@ export default function PickupCheckoutSheet({
     [restaurant.pickup_settings, tz],
   )
 
-  const submitBlocked = submitting || blocked || (slots.length > 0 && !pickupTime)
+  // Lotul C4b: doar orele la care se servește TOT coșul (programul categoriilor).
+  // Niciuna → numim liniile care au alt program, în loc de un refuz `category_unavailable`
+  // după ce oaspetele și-a completat numele și telefonul.
+  const { openSlots, scheduleConflicts } = useMemo(() => {
+    const blockers = slots.map((iso) => closedCartLinesAt?.(new Date(iso)) ?? [])
+    const open = slots.filter((_, i) => blockers[i].length === 0)
+    return {
+      openSlots: open,
+      scheduleConflicts: open.length === 0 ? [...new Set(blockers.flat())] : [],
+    }
+  }, [slots, closedCartLinesAt])
+  const noCommonSlot = slots.length > 0 && openSlots.length === 0
+
+  const submitBlocked = submitting || blocked || noCommonSlot || (slots.length > 0 && !pickupTime)
 
   async function submitOrder() {
     if (blocked) return
@@ -126,6 +145,7 @@ export default function PickupCheckoutSheet({
       setError(T(lang, 'pk_closed_now'))
       return
     }
+    if (noCommonSlot) return
     if (name.trim().length === 0) {
       setError(T(lang, 'err_name_required'))
       return
@@ -139,7 +159,7 @@ export default function PickupCheckoutSheet({
       setError(T(lang, 'phone_invalid'))
       return
     }
-    if (!pickupTime) {
+    if (!pickupTime || !openSlots.includes(pickupTime)) {
       setError(T(lang, 'err_pickup_time_missing'))
       return
     }
@@ -309,7 +329,23 @@ export default function PickupCheckoutSheet({
             </div>
           </div>
 
-          {slots.length > 0 ? (
+          {noCommonSlot ? (
+            <div
+              role="alert"
+              style={{
+                padding: '12px 14px',
+                background: PUB.surface,
+                border: `1px solid ${PUB.border}`,
+                borderRadius: 10,
+                fontSize: 13,
+                color: PUB.text2,
+                marginBottom: 16,
+                lineHeight: 1.5,
+              }}
+            >
+              ⚠️ {Tf(lang, 'pk_no_common_slot', { items: scheduleConflicts.join(', ') })}
+            </div>
+          ) : slots.length > 0 ? (
             <div style={{ marginBottom: 16 }}>
               <div
                 id={slotsLabelId}
@@ -332,7 +368,7 @@ export default function PickupCheckoutSheet({
                   gap: 8,
                 }}
               >
-                {slots.map((iso) => {
+                {openSlots.map((iso) => {
                   const label = formatTimeInZone(iso, tz)
                   const isSel = pickupTime === iso
                   // Selecția nu doar prin culoare (WCAG 1.4.1): bifă + `aria-pressed`;

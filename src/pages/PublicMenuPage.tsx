@@ -55,7 +55,8 @@ import {
 import { useDocumentLang } from '../hooks/useDocumentLang'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
 import { useMinuteClock } from '../hooks/useMinuteClock'
-import { guestVisibleCategories } from '../lib/categorySchedule'
+import { cartLinesClosedAt, guestVisibleCategories } from '../lib/categorySchedule'
+import { buildPickupSlots } from '../lib/pickupSlots'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue, productIndex, repriceCart } from '../lib/cartReconcile'
 import {
@@ -124,14 +125,31 @@ interface Props {
 export default function PublicMenuPage({ slug, onBack }: Props) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
   const [allCategories, setCategories] = useState<Category[]>([])
-  // Lotul C4b (mig 335): oaspetele vede doar categoriile deschise ACUM, în fusul
-  // localului, reevaluat la fiecare minut și la fiecare reîncărcare a meniului.
+  // Lotul C4b (mig 335): oaspetele vede doar categoriile care se pot comanda, în
+  // fusul localului, reevaluat la fiecare minut și la fiecare reîncărcare a
+  // meniului. Cu ridicarea pornită, serverul judecă la ora de RIDICARE aleasă,
+  // deci contează sloturile oferite, nu „acum”: la 10:45 cu 20 de minute
+  // pregătire „Mic dejun” 07–11 nu mai are niciun slot, iar la 06:30 se poate
+  // comanda pentru 07:30. Fără sloturi (ridicare închisă / oprită) → „acum”.
   const minuteClock = useMinuteClock()
   const restaurantTz = restaurant?.timezone
-  const categories = useMemo(
-    () => guestVisibleCategories(allCategories, restaurantTz, new Date(Math.max(minuteClock, Date.now()))),
-    [allCategories, restaurantTz, minuteClock],
-  )
+  const pickupSettings = restaurant?.pickup_settings
+  const categories = useMemo(() => {
+    const now = new Date(Math.max(minuteClock, Date.now()))
+    const slots = pickupSettings?.enabled ? buildPickupSlots(pickupSettings, now, restaurantTz) : []
+    return guestVisibleCategories(
+      allCategories,
+      restaurantTz,
+      slots.length > 0 ? slots.map((iso) => new Date(iso)) : now,
+    )
+  }, [allCategories, restaurantTz, pickupSettings, minuteClock])
+  // Categoria fiecărui produs (meniul ÎNTREG): foaia de ridicare păstrează doar
+  // sloturile la care se servește tot coșul (lotul C4b).
+  const productCategory = useMemo(() => {
+    const m = new Map<string, Category>()
+    for (const c of allCategories) for (const p of c.products) m.set(p.id, c)
+    return m
+  }, [allCategories])
   const [happyHour, setHappyHour] = useState<HappyHourRule[]>([])
   const [loading, setLoading] = useState(true)
   // CHEIA erorii, nu textul: `loadMenu` rulează înainte ca limba aleasă/a
@@ -1497,6 +1515,9 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
             // Coșul nu mai corespunde meniului (marcat după refuz): „Trimite”
             // se blochează până oaspetele îl repară în coș (recenzia O4a).
             blocked={cartBlocked}
+            closedCartLinesAt={(at) =>
+              cartLinesClosedAt(cart, productCategory, restaurantTz, at).map((l) => l.product_name_snapshot)
+            }
             onSuccess={(short_id, pickup_time, total) => {
               setShowPickup(false)
               // Comanda a plecat: coșul salvat nu mai are voie să reînvie la o

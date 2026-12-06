@@ -8,15 +8,49 @@
 //   - `până la` < `de la` = peste miezul nopții; pe porțiunea [00:00, până la)
 //     contează ziua de SERVICIU = ziua precedentă (ca la rezervări, 201/241);
 //   - zilele sunt ISO: 1 = luni … 7 = duminică; null = toate zilele;
-//   - ora și ziua se citesc în fusul RESTAURANTULUI (safeTimeZone).
+//   - ora și ziua se citesc în fusul RESTAURANTULUI.
 //
 // Meniul public (RPC-ul ȘI fallback-ul pe straturi) poartă categoria cu tot
 // cu program, fiindcă același meniu îl folosește și ospătarul, care poate
 // comanda în afara ferestrei. Doar paginile OASPETELUI o ascund, cu
-// `guestVisibleCategories`, reevaluat la fiecare minut. Serverul refuză oricum
-// comanda (`category_unavailable`, create_order 335).
+// `guestVisibleCategories`, reevaluat la fiecare minut: meniul QR la „acum”,
+// ridicarea (/m) la orele de ridicare oferite — serverul judecă ridicarea la
+// ora ALEASĂ (`coalesce(p_pickup_time, now())`), deci și foaia de ridicare
+// păstrează doar sloturile la care tot coșul se servește
+// (`cartLinesClosedAt`). Serverul refuză oricum comanda (`category_unavailable`,
+// create_order 335).
+//
+// Modulul NU importă `lib/dates` (clichetul ZT8, dayZoneScope.test.ts: graful
+// meniului QR nu ajunge acolo — `lib/dates` construiește formatter-e Intl la
+// încărcare, iar intrarea oaspetelui e ținută mică, PR #293). Are formatter-ul
+// lui, construit LENEȘ, la primul apel, per fus.
 // ─────────────────────────────────────────────────────────────
-import { safeTimeZone, wallTimeInZone } from './dates'
+
+// Formatter-ul de perete per fus; `null` = fus respins de Intl (memorat, ca să
+// nu reîncercăm la fiecare randare).
+const ZONE_FMT_CACHE = new Map<string, Intl.DateTimeFormat | null>()
+
+function zoneFormatter(timeZone: string | null | undefined): Intl.DateTimeFormat | null {
+  if (typeof timeZone !== 'string' || timeZone.trim() === '') return null
+  const cached = ZONE_FMT_CACHE.get(timeZone)
+  if (cached !== undefined) return cached
+  let f: Intl.DateTimeFormat | null
+  try {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    f = null
+  }
+  ZONE_FMT_CACHE.set(timeZone, f)
+  return f
+}
 
 export interface CategorySchedule {
   available_from?: string | null
@@ -63,8 +97,11 @@ function dayAllowed(days: readonly number[] | null | undefined, dow: number): bo
 
 /**
  * Categoria e deschisă oaspetelui la momentul `at`, în fusul `timeZone`?
- * Un program STRICAT (o singură margine, ore ilizibile) = fără fereastră:
- * fail-open la afișare — serverul are ultimul cuvânt la comandă.
+ * Un program STRICAT (o singură margine, ore ilizibile) = fără fereastră, iar
+ * un fus lipsă sau respins de Intl = fără program: fail-open la afișare —
+ * serverul (care cade pe fusul implicit, `restaurant_time_zone`, mig 324) are
+ * ultimul cuvânt la comandă. Coloana `restaurants.timezone` e NOT NULL și
+ * validată, deci ramura e doar plasa pentru gunoi.
  */
 export function isCategoryOpenAt(
   c: CategorySchedule,
@@ -72,26 +109,55 @@ export function isCategoryOpenAt(
   at: Date,
 ): boolean {
   if (!hasCategorySchedule(c)) return true
-  const w = wallTimeInZone(at.getTime(), safeTimeZone(timeZone))
-  const dow = isoDow(w.year, w.month, w.day)
+  const fmt = zoneFormatter(timeZone)
+  if (!fmt) return true
+  const parts = fmt.formatToParts(at)
+  const part = (type: string): number => Number(parts.find((p) => p.type === type)?.value)
+  const dow = isoDow(part('year'), part('month'), part('day'))
   const from = parseScheduleTime(c.available_from)
   const until = parseScheduleTime(c.available_until)
   const days = c.available_days
   if (from == null || until == null || from === until) return dayAllowed(days, dow)
-  const now = w.hour * 60 + w.minute
+  const now = (part('hour') % 24) * 60 + part('minute')
   if (from < until) return now >= from && now < until && dayAllowed(days, dow)
   if (now >= from) return dayAllowed(days, dow)
   if (now < until) return dayAllowed(days, dow === 1 ? 7 : dow - 1)
   return false
 }
 
-/** Categoriile pe care oaspetele le vede ACUM (ordinea păstrată). */
+/**
+ * Categoriile pe care oaspetele le vede (ordinea păstrată): deschise la `at`,
+ * sau — pentru ridicare, cu o listă de momente (sloturile oferite) — deschise
+ * la MĂCAR unul dintre ele. Listă goală = niciun moment = nicio categorie cu
+ * program (apelantul dă „acum” când ridicarea n-are sloturi).
+ */
 export function guestVisibleCategories<T extends CategorySchedule>(
   categories: readonly T[],
   timeZone: string | null | undefined,
-  at: Date,
+  at: Date | readonly Date[],
 ): T[] {
-  return categories.filter((c) => isCategoryOpenAt(c, timeZone, at))
+  const moments: readonly Date[] = at instanceof Date ? [at] : at
+  return categories.filter(
+    (c) => !hasCategorySchedule(c) || moments.some((m) => isCategoryOpenAt(c, timeZone, m)),
+  )
+}
+
+/**
+ * Liniile din coș a căror categorie NU se servește la momentul `at` (ora de
+ * ridicare aleasă) — oglinda verificării din create_order 335 pe
+ * `coalesce(p_pickup_time, now())`. Un produs fără categorie cunoscută nu
+ * blochează (fail-open; serverul decide).
+ */
+export function cartLinesClosedAt<L extends { product_id: string }>(
+  lines: readonly L[],
+  categoryOf: ReadonlyMap<string, CategorySchedule>,
+  timeZone: string | null | undefined,
+  at: Date,
+): L[] {
+  return lines.filter((l) => {
+    const c = categoryOf.get(l.product_id)
+    return c != null && !isCategoryOpenAt(c, timeZone, at)
+  })
 }
 
 /** Tab-ul activ rămâne cel ales dacă încă e vizibil; altfel primul vizibil. */

@@ -2279,6 +2279,17 @@ export const GUEST_STRINGS = {
     hu: 'Az étterem most zárva van. Gyere holnap nyitvatartási időben.',
     es: 'El restaurante está cerrado. Vuelve mañana en horario de apertura.',
   },
+  // Lotul C4b (mig 335): nicio oră de ridicare oferită nu se potrivește cu
+  // programul TUTUROR categoriilor din coș — numim liniile cu alt program.
+  pk_no_common_slot: {
+    ro: 'Nicio oră de ridicare de azi nu se potrivește cu tot coșul. Au alt program: {items}. Scoate din coș ce nu se poate ridica împreună.',
+    en: 'No pickup time today works for your whole cart. These have different hours: {items}. Remove what can’t be picked up together.',
+    de: 'Keine Abholzeit heute passt zum ganzen Warenkorb. Andere Zeiten haben: {items}. Entferne, was nicht zusammen abgeholt werden kann.',
+    fr: 'Aucune heure de retrait aujourd’hui ne convient à tout le panier. Horaires différents : {items}. Retirez ce qui ne peut pas être retiré ensemble.',
+    it: 'Nessun orario di ritiro di oggi va bene per tutto il carrello. Hanno orari diversi: {items}. Rimuovi ciò che non si può ritirare insieme.',
+    hu: 'Ma egyik átvételi időpont sem jó a teljes kosárhoz. Más időben kaphatók: {items}. Vedd ki, amit nem lehet együtt átvenni.',
+    es: 'Ninguna hora de recogida de hoy sirve para todo el carrito. Tienen otro horario: {items}. Quita lo que no se pueda recoger junto.',
+  },
   // ── Rezervarea (ReservationSheet) ──
   rs_choose_date: {
     ro: 'Alege data',
