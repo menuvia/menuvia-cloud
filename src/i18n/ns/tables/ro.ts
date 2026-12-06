@@ -174,6 +174,18 @@ const ro = {
   toast_pngDownloaded: 'QR descărcat pentru {name}',
   toast_downloadFailed: 'Eroare la descărcare',
   toast_copyFailed: 'Nu s-a putut copia linkul',
+  // ── Lotul C5c: refuzul serverului la ștergerea unei mese folosite (mig
+  // 336, hint `table_in_use`; codurile blocanților vin în DETAIL) ──
+  inUse_title: 'Masa „{name}” e folosită acum',
+  inUse_desc: 'Nu poate fi ștearsă cât timp are: {list}. Dezactiveaz-o în loc s-o ștergi — istoricul rămâne intact.',
+  inUse_descGeneric: 'Nu poate fi ștearsă cât timp e folosită. Dezactiveaz-o în loc s-o ștergi — istoricul rămâne intact.',
+  inUse_inactive: 'Masa „{name}” e deja dezactivată și rămâne în istoric. Nu poate fi ștearsă cât timp are: {list}.',
+  inUse_inactiveGeneric: 'Masa „{name}” e deja dezactivată și rămâne în istoric. Nu poate fi ștearsă cât timp e folosită.',
+  inUse_openOrders: 'comenzi deschise',
+  inUse_openSession: 'o sesiune QR deschisă',
+  inUse_reservations: 'rezervări viitoare',
+  inUse_onlinePayments: 'plăți online (în curs sau încasate)',
+  inUse_deactivate: 'Dezactivează masa',
 
   // ── Confirmările (regenerare, ștergere) ──
   rotate_aria: 'Regenerează QR pentru {name}',
