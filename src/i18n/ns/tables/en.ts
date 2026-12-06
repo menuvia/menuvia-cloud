@@ -99,7 +99,7 @@ const en: Translation<typeof ro> = {
   sel_deactivateAria: 'Deactivate the selected tables',
   sel_activated: { one: '{n} table activated', other: '{n} tables activated' },
   sel_deactivated: { one: '{n} table deactivated', other: '{n} tables deactivated' },
-  sel_partial: 'Only {done} of {total} tables were updated. The list has been refreshed.',
+  sel_partial: 'Tables updated: {done} of {total}. The list has been refreshed.',
   zoneBulk_title: { one: 'Area for {n} table', other: 'Area for {n} tables' },
   zoneBulk_label: 'Area',
   zoneBulk_hint: 'Leave the field empty so the tables have no area.',

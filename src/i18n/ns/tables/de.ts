@@ -105,7 +105,7 @@ const de: Translation<typeof ro> = {
   sel_deactivateAria: 'Ausgewählte Tische deaktivieren',
   sel_activated: { one: '{n} Tisch aktiviert', other: '{n} Tische aktiviert' },
   sel_deactivated: { one: '{n} Tisch deaktiviert', other: '{n} Tische deaktiviert' },
-  sel_partial: 'Nur {done} von {total} Tischen wurden aktualisiert. Die Liste wurde neu geladen.',
+  sel_partial: 'Aktualisierte Tische: {done} von {total}. Die Liste wurde neu geladen.',
   zoneBulk_title: { one: 'Bereich für {n} Tisch', other: 'Bereich für {n} Tische' },
   zoneBulk_label: 'Bereich',
   zoneBulk_hint: 'Lassen Sie das Feld leer, damit die Tische keinem Bereich zugeordnet sind.',

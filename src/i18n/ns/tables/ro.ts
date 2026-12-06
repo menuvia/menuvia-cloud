@@ -156,7 +156,7 @@ const ro = {
     few: '{n} mese dezactivate',
     other: '{n} de mese dezactivate',
   },
-  sel_partial: 'Doar {done} din {total} mese au fost actualizate. Lista a fost reîmprospătată.',
+  sel_partial: 'Mese actualizate: {done} din {total}. Lista a fost reîmprospătată.',
   zoneBulk_title: {
     one: 'Zona pentru {n} masă',
     few: 'Zona pentru {n} mese',

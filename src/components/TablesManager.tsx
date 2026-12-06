@@ -465,7 +465,10 @@ function ZoneBulkModal({
           list="table-zones-bulk"
           defaultValue=""
           onKeyDown={(e) => {
-            if (e.key === 'Enter') apply()
+            // Câmpul rămâne editabil cât rulează UPDATE-ul, dar „Salvează” e
+            // dezactivat: un Enter acum ar trimite a doua scriere, iar zona
+            // stocată ar fi a celei care se comite ULTIMA.
+            if (e.key === 'Enter' && !busy) apply()
           }}
           placeholder={tm.t('modal_zonePlaceholder')}
           style={inp}
@@ -662,6 +665,9 @@ export default function TablesManager({
   const [cardMenu, setCardMenu] = useState<string | null>(null)
   const [cardBusy, setCardBusy] = useState<string | null>(null)
   const cardMenuRef = useRef<HTMLDivElement>(null)
+  // Trigger-ul rândului cu meniul deschis: Escape readuce focusul pe el (ca la
+  // meniul de export), altfel focusul cade pe document odată cu meniul.
+  const cardTriggerRef = useRef<HTMLButtonElement>(null)
 
   // Limita de mese: numărul REAL din DB (get_restaurant_features, aliniat cu
   // plans.ts prin mig 089); fallback pe config-ul comercial dacă fetch-ul
@@ -1787,11 +1793,15 @@ export default function TablesManager({
                   <div
                     ref={cardMenu === t.id ? cardMenuRef : undefined}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape' && cardMenu === t.id) setCardMenu(null)
+                      if (e.key === 'Escape' && cardMenu === t.id) {
+                        setCardMenu(null)
+                        cardTriggerRef.current?.focus()
+                      }
                     }}
                     style={{ position: 'relative' }}
                   >
                     <Button
+                      ref={cardMenu === t.id ? cardTriggerRef : undefined}
                       variant="secondary"
                       size="sm"
                       onClick={() => setCardMenu((cur) => (cur === t.id ? null : t.id))}

@@ -121,7 +121,7 @@ const fr: Translation<typeof ro> = {
     many: '{n} de tables désactivées',
     other: '{n} tables désactivées',
   },
-  sel_partial: 'Seules {done} tables sur {total} ont été mises à jour. La liste a été actualisée.',
+  sel_partial: 'Tables mises à jour : {done} sur {total}. La liste a été actualisée.',
   zoneBulk_title: {
     one: 'Zone pour {n} table',
     many: 'Zone pour {n} de tables',

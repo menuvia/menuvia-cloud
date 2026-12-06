@@ -47,6 +47,19 @@
 //        sau s-ar goli la orice reîncărcare.
 //   ZF6  9 mese, căutarea „Masa 1” (control: filtrează la un rând), ștearsă
 //        Masa 1 → 8 mese: câmpul se ascunde ȘI se golește, lista arată cele 8.
+// Recenzia CodeRabbit pe #403 (tastatura în modalul de zonă și în meniul
+// cardului):
+//   QG12 Enter în câmpul de zonă cât UPDATE-ul e în zbor NU trimite a doua
+//        scriere (butonul „Salvează” e deja dezactivat; câmpul rămâne
+//        editabil). Mutația care pică: garda `!busy` scoasă din onKeyDown →
+//        două UPDATE-uri (Terasa, apoi Bar), zona stocată = ultima comisă.
+//        Control POZITIV: primul Enter chiar pornește scrierea (un UPDATE,
+//        zona Terasa, toast-ul de succes după eliberare).
+//   QG13 Escape în meniul „Card PDF” al rândului readuce focusul pe trigger-ul
+//        rândului (ca meniul de export). Mutația care pică: `focus()` scos din
+//        handler → focusul cade pe body odată cu meniul. Control POZITIV:
+//        înainte de Escape focusul e chiar pe un item al meniului (altfel
+//        testul n-ar exersa nimic).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -65,6 +78,8 @@ const h = vi.hoisted(() => ({
   tokenInserts: [] as Row[][],
   updates: [] as UpdateCall[],
   updateDeny: false,
+  // Când e setat, UPDATE-ul rămâne în zbor până se rezolvă promisiunea (QG12).
+  updateHold: null as Promise<void> | null,
   download: vi.fn<(input: Record<string, unknown>) => Promise<string>>(() =>
     Promise.resolve('qr.pdf'),
   ),
@@ -111,8 +126,11 @@ vi.mock('../../lib/supabase', () => {
       select: () => {
         h.updates.push(call)
         if (h.updateDeny) return ok({ data: [], error: null })
-        for (const r of h.rows) if (call.ids.includes(r.id as string)) Object.assign(r, patch)
-        return ok({ data: call.ids.map((id) => ({ id })), error: null })
+        const commit = () => {
+          for (const r of h.rows) if (call.ids.includes(r.id as string)) Object.assign(r, patch)
+          return { data: call.ids.map((id) => ({ id })), error: null }
+        }
+        return h.updateHold ? h.updateHold.then(commit) : ok(commit())
       },
     }
     return b
@@ -202,6 +220,7 @@ beforeEach(() => {
   h.tokenInserts = []
   h.updates = []
   h.updateDeny = false
+  h.updateHold = null
   h.download.mockReset()
   h.download.mockImplementation(() => Promise.resolve('qr.pdf'))
 })
@@ -352,6 +371,53 @@ describe('Mese & QR — ordine, selecție, PDF', () => {
     expect(await screen.findByText('Card PDF descărcat pentru Masa 2')).toBeInTheDocument()
     // Masa fără QR nu are card de tipărit.
     expect(screen.queryByRole('button', { name: 'Card PDF pentru Masa 3' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Mese & QR — tastatura (recenzia #403)', () => {
+  it('QG12: Enter cât zona se salvează nu trimite a doua scriere', async () => {
+    const gate: { release?: () => void } = {}
+    h.updateHold = new Promise<void>((r) => {
+      gate.release = r
+    })
+    const user = userEvent.setup()
+    render(<TablesManager restaurant={restaurant} canRotateQr={false} />)
+    await user.click(await screen.findByRole('checkbox', { name: 'Selectează Masa 2' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Selectează Masa 3' }))
+    await user.click(screen.getByRole('button', { name: 'Setează zona…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Zona pentru 2 mese' })
+    const input = within(dialog).getByLabelText('Zonă')
+    await user.type(input, 'Terasa{Enter}')
+    // Control: primul Enter a pornit scrierea, iar „Salvează” e dezactivat.
+    expect(h.updates).toHaveLength(1)
+    // A doua zonă, trimisă cu Enter cât prima e în zbor: ignorată.
+    await user.clear(input)
+    await user.type(input, 'Bar{Enter}')
+    expect(h.updates).toHaveLength(1)
+
+    gate.release?.()
+    expect(await screen.findByText('Zona a fost setată pentru 2 mese')).toBeInTheDocument()
+    expect(h.updates).toEqual([
+      { patch: { zone: 'Terasa' }, eqs: [['restaurant_id', 'r1']], ids: ['t2', 't3'] },
+    ])
+  })
+
+  it('QG13: Escape în meniul cardului readuce focusul pe trigger-ul rândului', async () => {
+    const user = userEvent.setup()
+    render(<TablesManager restaurant={restaurant} canRotateQr />)
+    const trigger = await screen.findByRole('button', { name: 'Card PDF pentru Masa 2' })
+    await user.click(trigger)
+    const menu = screen.getByRole('menu', { name: 'Formatul cardului pentru Masa 2' })
+    const item = within(menu).getByRole('menuitem', { name: /Card pliabil/ })
+    item.focus()
+    // Control: focusul e chiar în meniu înainte de Escape.
+    expect(item).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(
+      screen.queryByRole('menu', { name: 'Formatul cardului pentru Masa 2' }),
+    ).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(h.download).not.toHaveBeenCalled()
   })
 })
 
