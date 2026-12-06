@@ -26,6 +26,10 @@ const de: Translation<typeof ro> = {
   extraTr_desc:
     'Sie haben Übersetzungen für Extras eingegeben, ohne „Übersetzungen speichern“ zu drücken. Sie werden separat gespeichert und gehen verloren, wenn das Formular geschlossen wird.',
   extraTr_confirm: 'Formular ohne sie speichern',
+  extraEdit_title: 'Die Änderungen am Extra sind nicht gespeichert',
+  extraEdit_desc:
+    'Sie haben ein Extra geändert, ohne daneben auf „Speichern“ zu drücken. Es wird separat gespeichert und geht verloren, wenn das Formular geschlossen wird.',
+  extraEdit_confirm: 'Formular ohne sie speichern',
   val_nameRequired: 'Der Produktname ist erforderlich',
   val_priceNegative: 'Der Preis darf nicht negativ sein',
   val_priceInvalid: 'Der Preis ist keine gültige Zahl (z. B. 12,50)',

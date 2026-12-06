@@ -24,6 +24,10 @@ const en: Translation<typeof ro> = {
   extraTr_desc:
     'You typed translations for extras without pressing “Save translations”. They are saved separately and will be lost when the form closes.',
   extraTr_confirm: 'Save the form without them',
+  extraEdit_title: 'The extra’s changes are not saved',
+  extraEdit_desc:
+    'You changed an extra without pressing the “Save” button next to it. It is saved separately and will be lost when the form closes.',
+  extraEdit_confirm: 'Save the form without them',
   val_nameRequired: 'The product name is required',
   val_priceNegative: 'The price cannot be negative',
   val_priceInvalid: 'The price is not a valid number (e.g. 12.50)',

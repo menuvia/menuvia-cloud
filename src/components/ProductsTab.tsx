@@ -33,6 +33,7 @@ import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/I
 import {
   EXTRA_NAME_MAX,
   EXTRA_PRICE_RULES,
+  itemDraftDirty,
   moveInOrder,
   priceEditText,
   validateItemEdit,
@@ -328,7 +329,8 @@ function ProductModal({
   async function confirmDiscard(): Promise<boolean> {
     // Și traducerile extra-urilor tastate dar nesalvate (lotul O6c): ele se
     // salvează separat, pe loc, deci „Salvează” al fișei nu le-ar duce nicăieri.
-    if (JSON.stringify(form) === initialFormJson && !extraTrDirty) return true
+    // Și editarea pe loc a unui extra, nesalvată (lotul C4c, aceeași clasă).
+    if (JSON.stringify(form) === initialFormJson && !extraTrDirty && !extraEditDirty) return true
     return confirmDialog({
       title: t('discard_title'),
       description: t('discard_desc'),
@@ -339,7 +341,7 @@ function ProductModal({
   }
   async function openVatRatesFromForm() {
     if (!onOpenVatRates) return
-    if (JSON.stringify(form) !== initialFormJson || extraTrDirty) {
+    if (JSON.stringify(form) !== initialFormJson || extraTrDirty || extraEditDirty) {
       const ok = await confirmDialog({
         title: t('vatExit_title'),
         description: t('discard_desc'),
@@ -604,12 +606,36 @@ function ProductModal({
   // niciun comutator), iar ordinea din meniu era cea a creării.
   type ExtraRow = (typeof extras)[number]
   const [editingExtra, setEditingExtra] = useState<string | null>(null)
+  // Ciorna editorului deschis stă AICI, nu în InlineItemEditor: secțiunea
+  // „Extras & Pereche” se demontează când e strânsă, iar „Salvează”/✕ ale fișei
+  // trebuie să știe de ea (recenzia C4c — aceeași clasă ca ciornele O6c).
+  const [extraEditDraft, setExtraEditDraft] = useState<{ id: string; draft: ItemDraft } | null>(null)
+  // Doar editorul DESCHIS, pe un extra încă în listă, cu valori diferite de rând.
+  const extraEditDirty = (() => {
+    if (extraEditDraft == null || editingExtra !== extraEditDraft.id) return false
+    const row = extras.find((x) => x.id === extraEditDraft.id)
+    return row != null && itemDraftDirty(extraEditDraft.draft, extraSavedDraft(row))
+  })()
   const [extraEditError, setExtraEditError] = useState<{ id: string; error: ItemEditError } | null>(null)
   const [extrasReordering, setExtrasReordering] = useState(false)
   const [extraPending, setExtraPending] = useState<ReadonlySet<string>>(new Set())
   // Gărzile reale contra dublului click (starea dezactivează butoanele abia la
   // randarea următoare): obiecte MUTABILE, stabile pe viața componentei.
   const [extraGuard] = useState(() => ({ reordering: false, pending: new Set<string>() }))
+
+  function extraSavedDraft(e: ExtraRow): ItemDraft {
+    return { name: e.name, price: priceEditText(e.price, false), emoji: e.emoji ?? '' }
+  }
+  function openExtraEditor(e: ExtraRow) {
+    setExtraEditError(null)
+    setEditingExtra(e.id)
+    setExtraEditDraft({ id: e.id, draft: extraSavedDraft(e) })
+  }
+  function closeExtraEditor() {
+    setEditingExtra(null)
+    setExtraEditError(null)
+    setExtraEditDraft(null)
+  }
 
   function patchExtra(id: string, patch: Partial<ExtraRow>) {
     setExtras((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)))
@@ -640,8 +666,7 @@ function ProductModal({
       setExtraEditError({ id: e.id, error: v.error })
       return
     }
-    setExtraEditError(null)
-    setEditingExtra(null)
+    closeExtraEditor()
     const emoji = draft.emoji.trim().length > 0 ? draft.emoji.trim() : null
     if (v.name === e.name && v.price === e.price && emoji === e.emoji) return
     if (extraGuard.pending.has(e.id)) return
@@ -907,6 +932,16 @@ function ProductModal({
         title: t('extraTr_title'),
         description: t('extraTr_desc'),
         confirmLabel: t('extraTr_confirm'),
+        cancelLabel: t('discard_stay'),
+      })
+      if (!ok) return
+    }
+    // La fel editarea pe loc a unui extra (lotul C4c): are „Salvează” al ei.
+    if (!keepOpen && extraEditDirty) {
+      const ok = await confirmDialog({
+        title: t('extraEdit_title'),
+        description: t('extraEdit_desc'),
+        confirmLabel: t('extraEdit_confirm'),
         cancelLabel: t('discard_stay'),
       })
       if (!ok) return
@@ -1884,11 +1919,10 @@ function ProductModal({
                             {editingExtra === e.id ? (
                               <InlineItemEditor
                                 withEmoji
-                                initial={{
-                                  name: e.name,
-                                  price: priceEditText(e.price, false),
-                                  emoji: e.emoji ?? '',
-                                }}
+                                initial={
+                                  extraEditDraft?.id === e.id ? extraEditDraft.draft : extraSavedDraft(e)
+                                }
+                                onChange={(d) => setExtraEditDraft({ id: e.id, draft: d })}
                                 labels={{
                                   // Etichete DISTINCTE de formularul „extra nou” de
                                   // dedesubt: două câmpuri cu același nume
@@ -1909,10 +1943,7 @@ function ProductModal({
                                     : null
                                 }
                                 onSubmit={(d) => saveExtra(e, d)}
-                                onCancel={() => {
-                                  setEditingExtra(null)
-                                  setExtraEditError(null)
-                                }}
+                                onCancel={closeExtraEditor}
                               />
                             ) : (
                             <div
@@ -1951,10 +1982,7 @@ function ProductModal({
                                 aria-label={t('extra_edit', { name: e.name })}
                                 title={tc.t('edit')}
                                 disabled={extraPending.has(e.id)}
-                                onClick={() => {
-                                  setExtraEditError(null)
-                                  setEditingExtra(e.id)
-                                }}
+                                onClick={() => openExtraEditor(e)}
                               >
                                 <Icon name="edit" size={14} />
                               </Button>

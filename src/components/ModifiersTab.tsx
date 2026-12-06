@@ -141,6 +141,12 @@ export default function ModifiersTab({
   // erorilor ecranului: textul se compune la randare, în limba curentă.
   const [editingOption, setEditingOption] = useState<string | null>(null)
   const [reorderingFor, setReorderingFor] = useState<Set<string>>(new Set())
+  // Opțiunile cu o salvare în aer: butonul lor de editare e dezactivat până
+  // vine răspunsul. Fără el, o redeschidere + a doua salvare cât prima era în
+  // aer, cu prima refuzată, readucea valorile de dinainte de AMBELE — lista
+  // arăta vechiul nume, iar baza (și meniul oaspetelui) pe cel nou (recenzia C4c).
+  const [optionPending, setOptionPending] = useState<ReadonlySet<string>>(new Set())
+  const [optionGuard] = useState(() => new Set<string>())
   const [rowError, setRowError] = useState<
     | { id: string; kind: 'nameRequired' | 'priceInvalid' }
     | { id: string; kind: 'server'; err: unknown; fallback: 'err_optionSave' | 'err_optionReorder'; name?: string }
@@ -433,6 +439,9 @@ export default function ModifiersTab({
     setRowError(null)
     setEditingOption(null)
     if (v.name === o.name && v.price === Number(o.price_delta)) return
+    if (optionGuard.has(o.id)) return
+    optionGuard.add(o.id)
+    setOptionPending(new Set(optionGuard))
     // Optimist: lista arată imediat valorile noi; la refuz revin cele vechi,
     // cu mesajul sub rând (un UPDATE refuzat de RLS = 0 rânduri, fără eroare).
     patchOption(groupId, o.id, { name: v.name, price_delta: v.price })
@@ -443,6 +452,8 @@ export default function ModifiersTab({
         .eq('id', o.id)
         .select('id'),
     )
+    optionGuard.delete(o.id)
+    setOptionPending(new Set(optionGuard))
     if (e) {
       patchOption(groupId, o.id, { name: o.name, price_delta: o.price_delta })
       setRowError({ id: o.id, kind: 'server', err: e, fallback: 'err_optionSave', name: o.name })
@@ -768,6 +779,7 @@ export default function ModifiersTab({
                 <button
                   aria-label={t('opt_edit', { name: o.name })}
                   title={tc.t('edit')}
+                  disabled={optionPending.has(o.id)}
                   onClick={() => {
                     setRowError(null)
                     setEditingOption(o.id)
@@ -775,7 +787,8 @@ export default function ModifiersTab({
                   style={{
                     background: 'none',
                     border: 'none',
-                    cursor: 'pointer',
+                    cursor: optionPending.has(o.id) ? 'default' : 'pointer',
+                    opacity: optionPending.has(o.id) ? 0.4 : 1,
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',

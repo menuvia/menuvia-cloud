@@ -11,6 +11,13 @@
 // ─────────────────────────────────────────────────────────────
 import { parseDecimalCents } from './decimal'
 
+/** Ciorna unui rând editat pe loc: textele câmpurilor, așa cum sunt tastate. */
+export interface ItemDraft {
+  name: string
+  price: string
+  emoji: string
+}
+
 /** Regulile unui câmp de preț: opțiunea poate fi o REDUCERE (minus, CHECK-ul
  *  ±10000 din mig 120), extra-ul nu (CHECK `price >= 0` din mig 023). */
 export interface PriceRules {
@@ -68,6 +75,21 @@ export function validateItemEdit(
 export function priceEditText(price: number, emptyIsZero: boolean): string {
   if (price === 0 && emptyIsZero) return ''
   return String(price)
+}
+
+/**
+ * Ciorna unui editor deschis diferă de rândul salvat? Numele și emoji-ul se
+ * compară tăiate, prețul ca VALOARE („5” = „5,00” = „5.0”), ca un editor doar
+ * deschis și lăsat neatins să nu ceară confirmare la închiderea fișei. Un preț
+ * fără formă de număr, diferit ca text, contează ca modificare.
+ */
+export function itemDraftDirty(draft: ItemDraft, saved: ItemDraft): boolean {
+  if (draft.name.trim() !== saved.name.trim()) return true
+  if (draft.emoji.trim() !== saved.emoji.trim()) return true
+  if (draft.price.trim() === saved.price.trim()) return false
+  const a = parseItemPrice(draft.price, true)
+  const b = parseItemPrice(saved.price, true)
+  return !(a === b || (a === 0 && b == null) || (a == null && b === 0))
 }
 
 export interface OrderUpdate {

@@ -10,12 +10,9 @@ import { useId, useState } from 'react'
 import { D } from '../../lib/constants'
 import { Inp } from './sharedUI'
 import { Button } from '../ui/Button'
+import type { ItemDraft } from '../../lib/optionEdit'
 
-export interface ItemDraft {
-  name: string
-  price: string
-  emoji: string
-}
+export type { ItemDraft }
 
 export function InlineItemEditor({
   initial,
@@ -23,6 +20,7 @@ export function InlineItemEditor({
   error,
   onSubmit,
   onCancel,
+  onChange,
   withEmoji = false,
 }: {
   initial: ItemDraft
@@ -33,9 +31,17 @@ export function InlineItemEditor({
    *  promisiunea e în aer butonul „Salvează” e dezactivat (fără dublu-submit). */
   onSubmit: (draft: ItemDraft) => Promise<void>
   onCancel: () => void
+  /** Fiecare tastă, ca apelantul să țină ciorna (și semnalul „nesalvat”)
+   *  dincolo de viața editorului: o secțiune strânsă îl demontează. */
+  onChange?: (draft: ItemDraft) => void
   withEmoji?: boolean
 }) {
-  const [draft, setDraft] = useState<ItemDraft>(initial)
+  const [draft, setDraftState] = useState<ItemDraft>(initial)
+  function setDraft(update: (d: ItemDraft) => ItemDraft) {
+    const next = update(draft)
+    setDraftState(next)
+    onChange?.(next)
+  }
   const [busy, setBusy] = useState(false)
   const errId = useId()
 

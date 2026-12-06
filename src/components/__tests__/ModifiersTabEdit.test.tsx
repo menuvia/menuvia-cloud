@@ -20,9 +20,21 @@
 //           opțiune (control). [PICĂ: fără butoane de ordine]
 //   C4C-M5  cât o reordonare e în aer, butoanele grupului sunt dezactivate
 //           (fără dublu-submit); un refuz readuce ordinea veche și o spune.
-//           [PICĂ: garda `reorderBusy` scoasă — al doilea click scria din nou]
+//           [PICĂ: `busy={reorderingFor.has(g.id)}` scos — butonul rămânea
+//           activ. NU prinde scoaterea gărzii `reorderBusy`: butonul e deja
+//           dezactivat la al doilea click, deci acela nu mai pleacă — de asta M6]
+//   C4C-M6  DOUĂ click-uri în același tick (înainte de orice randare, deci cu
+//           butonul încă activ) scriu o singură reordonare. [PICĂ: garda
+//           mutabilă `reorderBusy` scoasă — al doilea apel scria din nou]
+//           Control pozitiv: după răspuns, un click nou scrie din nou.
+//   C4C-M7  cât salvarea unei opțiuni e în aer, butonul ei de editare e
+//           dezactivat (recenzia C4c: redeschiderea + a doua salvare, cu prima
+//           refuzată, lăsa lista pe valorile vechi și baza pe cele noi).
+//           [PICĂ: `disabled={optionPending.has(o.id)}` scos] Control pozitiv:
+//           după răspuns butonul e din nou activ, iar celelalte opțiuni nu
+//           sunt blocate în timpul salvării.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 type Upd = { table: string; patch: Record<string, unknown>; id: unknown }
@@ -189,5 +201,59 @@ describe('ModifiersTab — ordinea opțiunilor (lotul C4c)', () => {
     await waitFor(() => expect(optionNames()).toEqual(['Dulce', 'Picant', 'Usturoi']))
     expect(h.updates).toHaveLength(1)
     await waitFor(() => expect(h.selects).toBeGreaterThan(selectsBefore))
+  })
+
+  it('C4C-M6 două click-uri în același tick scriu o singură reordonare', async () => {
+    let release: () => void = () => {}
+    h.gate = new Promise<void>((r) => {
+      release = r
+    })
+    render(<ModifiersTab restaurantId="r1" />)
+    await screen.findByRole('button', { name: 'Editează opțiunea Usturoi' })
+    const up = screen.getByRole('button', { name: 'Mută „Usturoi” mai sus' })
+    // Un singur `act`: React nu randează între cele două click-uri, deci
+    // `disabled` din stare nu poate opri al doilea — doar garda mutabilă.
+    await act(async () => {
+      fireEvent.click(up)
+      fireEvent.click(up)
+    })
+    await waitFor(() => expect(h.updates.length).toBeGreaterThan(0))
+    expect(h.updates).toHaveLength(1)
+    await act(async () => {
+      release()
+    })
+    await waitFor(() => expect(h.updates).toHaveLength(2))
+    expect(optionNames()).toEqual(['Dulce', 'Usturoi', 'Picant'])
+    // Control pozitiv: garda se eliberează după răspuns.
+    h.gate = null
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mută „Picant” mai sus' })).toBeEnabled())
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Mută „Picant” mai sus' }))
+    await waitFor(() => expect(h.updates).toHaveLength(4))
+    expect(optionNames()).toEqual(['Dulce', 'Picant', 'Usturoi'])
+  })
+})
+
+describe('ModifiersTab — o salvare în aer blochează redeschiderea (lotul C4c)', () => {
+  it('C4C-M7 editarea e dezactivată cât salvarea opțiunii e în aer', async () => {
+    let release: () => void = () => {}
+    h.gate = new Promise<void>((r) => {
+      release = r
+    })
+    const user = userEvent.setup()
+    render(<ModifiersTab restaurantId="r1" />)
+    await user.click(await screen.findByRole('button', { name: 'Editează opțiunea Picant' }))
+    const name = screen.getByRole('textbox', { name: 'Numele opțiunii' })
+    await user.clear(name)
+    await user.type(name, 'A')
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    expect(h.updates).toHaveLength(1)
+    // În aer: rândul arată valoarea nouă, dar nu se poate redeschide.
+    expect(screen.getByRole('button', { name: 'Editează opțiunea A' })).toBeDisabled()
+    // Control: celelalte opțiuni rămân editabile.
+    expect(screen.getByRole('button', { name: 'Editează opțiunea Usturoi' })).toBeEnabled()
+    await act(async () => {
+      release()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editează opțiunea A' })).toBeEnabled())
   })
 })

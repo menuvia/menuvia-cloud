@@ -18,8 +18,20 @@
 //           rollback — rândul rămânea „indisponibil” deși serverul refuzase]
 //   C4C-X4  „Mută mai jos” scrie doar pozițiile schimbate și schimbă ordinea;
 //           control: ultimul nu coboară. [PICĂ: fără butoane de ordine]
+//   C4C-X5  ciorna editorului deschis (preț tastat, fără „Salvează” al lui)
+//           supraviețuiește strângerii secțiunii și cere confirmare la ✕
+//           (recenzia C4c — aceeași clasă ca ciornele de traducere O6c).
+//           [PICĂ: ciorna ținută doar în editor / `confirmDiscard` fără
+//           `extraEditDirty`] Control pozitiv: editorul doar deschis, neatins,
+//           nu întreabă — fișa se închide direct.
+//   C4C-X6  „Salvează” al fișei cu un extra editat nesalvat întreabă; „Rămân”
+//           nu salvează produsul, „Salvează fișa fără ea” da. [PICĂ: fără
+//           întrebarea `extraEdit_title` în doSave]
+//   C4C-X7  două click-uri pe „mai jos” în același tick (fără randare între
+//           ele, deci butonul încă activ) scriu o singură reordonare.
+//           [PICĂ: garda mutabilă `extraGuard.reordering` scoasă]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Product, Category } from '../../hooks/useData'
 
@@ -30,16 +42,30 @@ const h = vi.hoisted(() => ({
   rows: {} as Record<string, unknown[]>,
   updates: [] as Upd[],
   updateResult: 'ok' as 'ok' | 'zero',
+  // Un UPDATE care așteaptă (C4C-X7): rezolvat de test.
+  gate: null as Promise<void> | null,
+  // Titlurile întrebărilor puse și răspunsul (C4C-X5/X6).
+  confirmTitles: [] as string[],
+  confirmAnswer: true,
+  productUpdates: [] as Partial<Product>[],
 }))
 
-vi.mock('../ui/confirm', () => ({ confirm: async () => true }))
+vi.mock('../ui/confirm', () => ({
+  confirm: async (o: { title: string }) => {
+    h.confirmTitles.push(o.title)
+    return h.confirmAnswer
+  },
+}))
 vi.mock('../../hooks/useData', () => ({
   useProducts: () => ({
     products: h.data.products,
     loading: false,
     error: null,
     create: async () => ({ data: null, error: null }),
-    update: async () => ({ data: null, error: null }),
+    update: async (_id: string, f: Partial<Product>) => {
+      h.productUpdates.push(f)
+      return { data: null, error: null }
+    },
     remove: vi.fn(),
     toggleActive: vi.fn(),
     toggleSoldOut: vi.fn(),
@@ -80,7 +106,8 @@ vi.mock('../../lib/supabase', () => {
     b.then = (resolve: (v: { data: unknown[]; error: null }) => unknown) => {
       if (op === 'update') {
         h.updates.push({ table, patch, id })
-        return Promise.resolve({ data: h.updateResult === 'ok' ? [{ id }] : [], error: null }).then(resolve)
+        const wait = h.gate ?? Promise.resolve()
+        return wait.then(() => resolve({ data: h.updateResult === 'ok' ? [{ id }] : [], error: null }))
       }
       return Promise.resolve({ data: h.rows[table] ?? [], error: null }).then(resolve)
     }
@@ -149,6 +176,10 @@ beforeEach(() => {
   }
   h.updates = []
   h.updateResult = 'ok'
+  h.gate = null
+  h.confirmTitles = []
+  h.confirmAnswer = true
+  h.productUpdates = []
 })
 
 async function openExtras() {
@@ -236,6 +267,80 @@ describe('ProductsTab — extra-urile se editează pe loc (lotul C4c)', () => {
       { table: 'product_extras', patch: { display_order: 0 }, id: 'e2' },
       { table: 'product_extras', patch: { display_order: 1 }, id: 'e1' },
     ])
+    expect(extraNames(dlg)).toEqual(['Ou', 'Bacon'])
+  })
+})
+
+describe('ProductsTab — ciorna extra-ului editat nu se pierde tăcut (lotul C4c)', () => {
+  it('C4C-X5 ciorna rămâne după strângerea secțiunii și cere confirmare la ✕', async () => {
+    h.confirmAnswer = false
+    const { user, dlg } = await openExtras()
+    const toggle = within(dlg).getByRole('button', { name: /Extras & Pereche/ })
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Bacon' }))
+    const price = within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })
+    await user.clear(price)
+    await user.type(price, '6,50')
+    // Strâns și redeschis: editorul s-a demontat, ciorna e tot acolo.
+    await user.click(toggle)
+    expect(within(dlg).queryByRole('textbox', { name: 'Prețul extra-ului (lei)' })).toBeNull()
+    await user.click(toggle)
+    expect(await within(dlg).findByRole('textbox', { name: 'Prețul extra-ului (lei)' })).toHaveValue('6,50')
+    await user.click(within(dlg).getByRole('button', { name: 'Închide' }))
+    expect(h.confirmTitles).toEqual(['Renunți la modificări?'])
+    expect(screen.getByRole('dialog', { name: 'Editează produs' })).toBeInTheDocument()
+    expect(h.updates).toEqual([])
+  })
+
+  it('C4C-X5 control: editorul doar deschis, neatins, nu întreabă', async () => {
+    const { user, dlg } = await openExtras()
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Bacon' }))
+    expect(within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })).toHaveValue('5')
+    await user.click(within(dlg).getByRole('button', { name: 'Închide' }))
+    expect(h.confirmTitles).toEqual([])
+    expect(screen.queryByRole('dialog', { name: 'Editează produs' })).toBeNull()
+  })
+
+  it('C4C-X6 „Salvează” al fișei întreabă înainte să piardă extra-ul editat', async () => {
+    h.confirmAnswer = false
+    const { user, dlg } = await openExtras()
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Bacon' }))
+    const name = within(dlg).getByRole('textbox', { name: 'Numele extra-ului' })
+    await user.clear(name)
+    await user.type(name, 'Bacon crocant')
+    const sheetSave = () => within(dlg).getAllByRole('button', { name: 'Salvează' }).at(-1)!
+    await user.click(sheetSave())
+    expect(h.confirmTitles).toEqual(['Modificarea extra-ului nu e salvată'])
+    expect(h.productUpdates).toEqual([])
+    expect(screen.getByRole('dialog', { name: 'Editează produs' })).toBeInTheDocument()
+
+    h.confirmAnswer = true
+    await user.click(sheetSave())
+    expect(h.productUpdates).toHaveLength(1)
+    // Extra-ul NU s-a scris: omul a ales să salveze fișa fără el.
+    expect(h.updates).toEqual([])
+  })
+})
+
+describe('ProductsTab — ordinea extra-urilor fără dublu-submit (lotul C4c)', () => {
+  it('C4C-X7 două click-uri în același tick scriu o singură reordonare', async () => {
+    const { dlg } = await openExtras()
+    let release: () => void = () => {}
+    h.gate = new Promise<void>((r) => {
+      release = r
+    })
+    const down = within(dlg).getByRole('button', { name: 'Mută „Bacon” mai jos' })
+    // Un singur `act`: React nu randează între click-uri, deci doar garda
+    // mutabilă îl poate opri pe al doilea.
+    await act(async () => {
+      fireEvent.click(down)
+      fireEvent.click(down)
+    })
+    await waitFor(() => expect(h.updates.length).toBeGreaterThan(0))
+    expect(h.updates).toHaveLength(1)
+    await act(async () => {
+      release()
+    })
+    await waitFor(() => expect(h.updates).toHaveLength(2))
     expect(extraNames(dlg)).toEqual(['Ou', 'Bacon'])
   })
 })

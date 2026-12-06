@@ -15,11 +15,16 @@
 //           inclusiv pe poziții DUBLATE (rânduri vechi), unde schimbul a două
 //           valori egale n-ar fi mutat nimic. [PICĂ: swap pe display_order]
 //           Control: la margine sau pe id necunoscut → null (nimic de scris).
+//   C4C-P5  ciorna unui editor e „nesalvată” DOAR dacă diferă de rând: prețul
+//           ca valoare („5,00” = „5”), numele/emoji-ul tăiate. [PICĂ: comparare
+//           pe text — „5,00” cerea confirmare la ✕ pe un editor doar atins]
+//           Control pozitiv: un preț sau un nume schimbat contează.
 import { describe, expect, it } from 'vitest'
 import {
   EXTRA_NAME_MAX,
   EXTRA_PRICE_RULES,
   OPTION_PRICE_RULES,
+  itemDraftDirty,
   moveInOrder,
   parseItemPrice,
   priceEditText,
@@ -100,5 +105,21 @@ describe('ordinea', () => {
     expect(moveInOrder(clean, 'a', -1)).toBeNull()
     expect(moveInOrder(clean, 'c', 1)).toBeNull()
     expect(moveInOrder(clean, 'zz', 1)).toBeNull()
+  })
+})
+
+describe('ciorna unui editor deschis (recenzia C4c)', () => {
+  it('C4C-P5 nesalvată doar când diferă de rând', () => {
+    const saved = { name: 'Bacon', price: '5', emoji: '' }
+    expect(itemDraftDirty({ ...saved }, saved)).toBe(false)
+    expect(itemDraftDirty({ name: ' Bacon ', price: '5,00', emoji: ' ' }, saved)).toBe(false)
+    // Opțiunea inclusă: câmp gol = 0.
+    expect(itemDraftDirty({ name: 'Sos', price: '0', emoji: '' }, { name: 'Sos', price: '', emoji: '' })).toBe(false)
+    // Control pozitiv.
+    expect(itemDraftDirty({ ...saved, price: '6,50' }, saved)).toBe(true)
+    expect(itemDraftDirty({ ...saved, name: 'Bacon crocant' }, saved)).toBe(true)
+    expect(itemDraftDirty({ ...saved, emoji: '🥓' }, saved)).toBe(true)
+    expect(itemDraftDirty({ ...saved, price: 'abc' }, saved)).toBe(true)
+    expect(itemDraftDirty({ ...saved, price: '' }, saved)).toBe(true)
   })
 })

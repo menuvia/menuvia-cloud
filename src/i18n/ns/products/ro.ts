@@ -38,6 +38,10 @@ const ro = {
   extraTr_desc:
     'Ai tastat traduceri pentru extra-uri fără „Salvează traducerile”. Ele se salvează separat și se pierd când se închide fișa.',
   extraTr_confirm: 'Salvează fișa fără ele',
+  extraEdit_title: 'Modificarea extra-ului nu e salvată',
+  extraEdit_desc:
+    'Ai schimbat un extra fără să apeși „Salvează” de lângă el. Se salvează separat și se pierde când se închide fișa.',
+  extraEdit_confirm: 'Salvează fișa fără ea',
   val_nameRequired: 'Numele produsului e obligatoriu',
   val_priceNegative: 'Prețul nu poate fi negativ',
   val_priceInvalid: 'Prețul nu e un număr valid (ex. 12,50)',
