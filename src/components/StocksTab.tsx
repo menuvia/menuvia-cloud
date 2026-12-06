@@ -581,8 +581,8 @@ function IngredientsSection({
               onClick={() => updatePrefs({ filter: 'low' })}
               style={btn({
                 background: 'transparent',
-                color: '#E0A050',
-                border: '1px solid #E0A050',
+                color: D.amber,
+                border: `1px solid ${D.amber}`,
                 fontSize: '0.74rem',
                 padding: '6px 10px',
                 flexShrink: 0,
@@ -629,7 +629,7 @@ function IngredientsSection({
                   onClick={() => updatePrefs({ filter: f })}
                   style={btn({
                     background: active ? D.gold : D.s3,
-                    color: active ? '#000' : D.t2,
+                    color: active ? D.onGold : D.t2,
                     border: `1px solid ${active ? D.gold : D.border}`,
                     fontSize: '0.78rem',
                     padding: '6px 12px',
