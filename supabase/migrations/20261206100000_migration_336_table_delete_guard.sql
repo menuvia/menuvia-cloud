@@ -56,6 +56,8 @@
 -- Funcție de trigger: ZERO EXECUTE pentru roluri client (RP13).
 -- =============================================================================
 
+begin;
+
 create or replace function public.tables_block_delete_in_use()
 returns trigger
 language plpgsql
@@ -165,3 +167,5 @@ begin
     raise exception '336: funcția de trigger nu are voie să fie executabilă de roluri client (RP13)';
   end if;
 end $$;
+
+commit;
