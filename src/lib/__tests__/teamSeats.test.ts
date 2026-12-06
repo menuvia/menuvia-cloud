@@ -23,8 +23,26 @@
 //         nu oprește nimic. Control POZITIV: la egalitate (10 din 10) o adresă
 //         nouă e oprită. Mutația care pică: excepția de retrimitere scoasă sau
 //         condiționată de `used === limit` (doar „plin la egalitate”).
+//   SEAT7 (recenzie #399) lista de invitații NECUNOSCUTĂ (`null`, interogarea
+//         a eșuat) → `unknown`, deci nimic nu e oprit — nici retrimiterea, nici
+//         o adresă nouă; serverul decide. Control POZITIV: aceeași echipă cu
+//         lista CITITĂ goală (`[]`) e plină și oprește o adresă nouă. Mutația
+//         care pică: `null` tratat ca listă goală (`pendingEmails ?? []`).
+//   SEAT8 (recenzie #399) invitațiile EXPIRATE nu țin un loc: `livePendingEmails`
+//         păstrează doar termenele de după „acum” (la egalitate e expirată, ca
+//         `gt expires_at` pe server); `nextInviteExpiry` dă cel mai apropiat
+//         termen viitor (sau `null`), din care fila își programează
+//         recalcularea. Control POZITIV: cu „acum” înaintea expirării, adresa
+//         ocupă locul. Mutația care pică: filtrul de expirare scos (2 membri +
+//         invitația expirată = 3 din 3 → adresa nouă oprită).
 import { describe, expect, it } from 'vitest'
-import { inviteSeatBlocked, isPendingInviteEmail, teamSeats } from '../teamSeats'
+import {
+  inviteSeatBlocked,
+  isPendingInviteEmail,
+  livePendingEmails,
+  nextInviteExpiry,
+  teamSeats,
+} from '../teamSeats'
 import type { RestaurantFeatures } from '../features'
 
 const plan = (limit: number | null, enabled = true): RestaurantFeatures => ({
@@ -82,5 +100,36 @@ describe('teamSeats', () => {
     expect(inviteSeatBlocked(teamSeats(plan(10), 7, pending), pending, 'nou@x.ro')).toBe(false)
     expect(inviteSeatBlocked({ kind: 'unlimited' }, pending, 'nou@x.ro')).toBe(false)
     expect(inviteSeatBlocked({ kind: 'unknown' }, pending, 'nou@x.ro')).toBe(false)
+  })
+
+  it('SEAT7: lista de invitații necunoscută → fără contor, nimic oprit', () => {
+    const unknown = teamSeats(plan(2), 2, null)
+    expect(unknown).toEqual({ kind: 'unknown' })
+    expect(inviteSeatBlocked(unknown, null, 'nou@x.ro')).toBe(false)
+    expect(inviteSeatBlocked(unknown, null, 'a@x.ro')).toBe(false)
+    // Control pozitiv: aceeași echipă cu lista CITITĂ goală e plină.
+    const known = teamSeats(plan(2), 2, [])
+    expect(known).toEqual({ kind: 'limited', used: 2, limit: 2, full: true })
+    expect(inviteSeatBlocked(known, [], 'nou@x.ro')).toBe(true)
+  })
+
+  it('SEAT8: invitațiile expirate nu țin un loc; următorul termen de expirare', () => {
+    const T = Date.parse('2026-12-06T12:00:00Z')
+    const invites = [
+      { email: 'vechi@x.ro', expires_at: '2026-12-06T11:59:59Z' },
+      { email: 'fix@x.ro', expires_at: '2026-12-06T12:00:00Z' },
+      { email: 'viu@x.ro', expires_at: '2026-12-07T12:00:00Z' },
+      { email: 'curand@x.ro', expires_at: '2026-12-06T13:00:00Z' },
+    ]
+    expect(livePendingEmails(invites, T)).toEqual(['viu@x.ro', 'curand@x.ro'])
+    expect(nextInviteExpiry(invites, T)).toBe(Date.parse('2026-12-06T13:00:00Z'))
+    expect(nextInviteExpiry(invites, Date.parse('2026-12-08T00:00:00Z'))).toBeNull()
+    // Echipa de 2 din 3 cu o invitație expirată: locul e liber.
+    const one = [{ email: 'a@x.ro', expires_at: '2026-12-06T11:00:00Z' }]
+    const after = livePendingEmails(one, T)
+    expect(inviteSeatBlocked(teamSeats(plan(3), 2, after), after, 'nou@x.ro')).toBe(false)
+    // Control pozitiv: înainte de expirare, invitația ocupă locul.
+    const before = livePendingEmails(one, Date.parse('2026-12-06T10:00:00Z'))
+    expect(inviteSeatBlocked(teamSeats(plan(3), 2, before), before, 'nou@x.ro')).toBe(true)
   })
 })

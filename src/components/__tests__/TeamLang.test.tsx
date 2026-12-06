@@ -34,6 +34,18 @@
 //        serverului, în engleză textul propriu al codului, iar lista și planul
 //        se reîncarcă. Mutația care pică: `team_member_limit` scos din
 //        `INVITE_ERROR_KEYS` (engleza ar cădea pe rezerva generică).
+//   TE10 (recenzie #399) interogarea invitațiilor EȘUATĂ: 2 membri pe un plan
+//        de 2 locuri — contorul tace și trimiterea rămâne deschisă (serverul
+//        decide). Control POZITIV: aceeași echipă cu lista citită fără eroare
+//        arată „2 din 2” și oprește adresa nouă. Mutația care pică: eroarea
+//        convertită la listă goală cunoscută (`setInvitesKnown(true)`).
+//   TE11 (recenzie #399) o invitație EXPIRATĂ (încă în listă: fila a fost
+//        încărcată înaintea expirării) nu ține un loc: 2 membri + invitația
+//        expirată pe un plan de 3 = „2 din 3”, adresa nouă trece. Control
+//        POZITIV: aceeași invitație neexpirată = „3 din 3”, adresa nouă e
+//        oprită. Mutația care pică: `pendingEmails` fără `livePendingEmails`.
+//   (TE6 folosește o invitație cu termen în viitor: fixtura comună INVITES
+//   are termenul 20.11.2026, deja trecut, deci n-ar mai ține un loc.)
 import { Suspense, type ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -147,6 +159,13 @@ const INVITES: Res = {
   ],
   error: null,
 }
+
+// Aceeași invitație, cu termen în viitor (ocupă un loc) / în trecut (nu ocupă).
+const inviteExpiring = (expires_at: string): Res => ({
+  data: [{ ...(INVITES.data as Array<Record<string, unknown>>)[0], expires_at }],
+  error: null,
+})
+const LIVE_INVITES = inviteExpiring('2099-11-20T12:00:00Z')
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
 beforeEach(() => {
@@ -367,6 +386,7 @@ describe('Echipa în limba personalului', () => {
     })
     const FULL_RO = /^Toate locurile din echipă sunt ocupate\./
     const user = userEvent.setup()
+    h.invites = LIVE_INVITES
 
     // Control pozitiv: 2 membri + 1 invitație din 10 → contor, fără explicație.
     h.features = seatsPlan(10)
@@ -440,5 +460,45 @@ describe('Echipa în limba personalului', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText('Couldn’t send the invitation')).not.toBeInTheDocument()
+  })
+
+  it('TE10: invitațiile necitite → fără contor, trimiterea deschisă', async () => {
+    h.features = { plan: 'growth', features: { max_team_members: { enabled: true, limit: 2 } } }
+    const user = userEvent.setup()
+    h.invites = { data: null, error: { message: 'invite_tokens down' } }
+    const failed = inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.queryByText(/^Locuri ocupate/)).not.toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeEnabled()
+    failed.unmount()
+
+    // Control pozitiv: lista citită (goală) → 2 din 2, adresa nouă oprită.
+    h.invites = { data: [], error: null }
+    inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 2 din 2 (membri și invitații în așteptare)')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeDisabled()
+  })
+
+  it('TE11: invitația expirată nu ține un loc', async () => {
+    h.features = { plan: 'growth', features: { max_team_members: { enabled: true, limit: 3 } } }
+    const user = userEvent.setup()
+    h.invites = inviteExpiring('2020-01-01T00:00:00Z')
+    const expired = inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 2 din 3 (membri și invitații în așteptare)')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeEnabled()
+    expired.unmount()
+
+    // Control pozitiv: aceeași invitație, neexpirată → 3 din 3, adresa nouă oprită.
+    h.invites = LIVE_INVITES
+    inLang(null, tab())
+    await screen.findByText('Ana')
+    expect(screen.getByText('Locuri ocupate: 3 din 3 (membri și invitații în așteptare)')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('ion@restaurant.ro'), 'nou2@bistro.ro')
+    expect(screen.getByRole('button', { name: /Trimite invitație/ })).toBeDisabled()
   })
 })

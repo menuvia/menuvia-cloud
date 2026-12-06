@@ -13,7 +13,7 @@ import type { Restaurant } from '../hooks/useData'
 import { changeMemberRole, removeMember, revokeInvite } from '../lib/restaurants'
 // Locurile din echipă (lotul C7b): limita planului RESTAURANTULUI (regula 3).
 import { useFeatures } from '../hooks/useFeatures'
-import { teamSeats, inviteSeatBlocked } from '../lib/teamSeats'
+import { teamSeats, inviteSeatBlocked, livePendingEmails, nextInviteExpiry } from '../lib/teamSeats'
 // Limba (lotul L6b): textele vin din `team` („Anulează”/„Reîncearcă” din
 // `common`); erorile sunt ținute ca DATE și traduse la randare — încărcarea
 // prin `describeStaffError` (în română exact `toUserMessage`), refuzul
@@ -143,6 +143,14 @@ export default function TeamManager({
   const { toasts, toast } = useToast()
   const [members, setMembers] = useState<Member[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
+  // Lista de invitații a venit FĂRĂ eroare. Un eșec al interogării lasă lista
+  // goală pe ecran (ca înainte), dar NU e dovada că nu există invitații: pe
+  // `false` contorul de locuri tace și decide serverul (recenzie #399).
+  const [invitesKnown, setInvitesKnown] = useState(false)
+  // „Acum” pentru expirarea invitațiilor: se reîmprospătează la fiecare
+  // încărcare și la următorul termen de expirare (efectul de mai jos), ca o
+  // invitație expirată cât fila stă deschisă să elibereze locul.
+  const [now, setNow] = useState(() => Date.now())
   const [loading, setLoading] = useState(true)
   // Lista a venit măcar o dată: până atunci contorul de locuri nu spune nimic
   // (altfel „1 din 10” cu lista încă goală).
@@ -163,7 +171,7 @@ export default function TeamManager({
   // trimiterea, DOAR dacă adresa tastată nu are deja o invitație în așteptare
   // (retrimiterea o înlocuiește, nu ocupă un loc nou — și peste limită).
   // Necunoscut → deschis.
-  const pendingEmails = invites.map((i) => i.email)
+  const pendingEmails = invitesKnown ? livePendingEmails(invites, now) : null
   const seats = teamSeats(features, loaded ? members.length : null, pendingEmails)
   const seatsFull = seats.kind === 'limited' && seats.full
   const seatsBlocked = inviteSeatBlocked(seats, pendingEmails, email)
@@ -224,7 +232,9 @@ export default function TeamManager({
         }
       })
       setMembers(merged)
-      setInvites((ir.data || []) as unknown as Invite[])
+      setInvites(ir.error ? [] : ((ir.data || []) as unknown as Invite[]))
+      setInvitesKnown(!ir.error)
+      setNow(Date.now())
       setLoaded(true)
     } catch (err) {
       console.error('[TeamManager] load error:', err)
@@ -236,6 +246,15 @@ export default function TeamManager({
   useEffect(() => {
     load()
   }, [load])
+
+  // La următorul termen de expirare, contorul se recalculează singur.
+  useEffect(() => {
+    const next = nextInviteExpiry(invites, now)
+    if (next === null) return
+    // setTimeout acceptă cel mult 2^31−1 ms (~24,8 zile); peste, se re-armează.
+    const id = setTimeout(() => setNow(Date.now()), Math.min(next - now + 1000, 2147483647))
+    return () => clearTimeout(id)
+  }, [invites, now])
 
   const sendInvite = async (e: React.FormEvent) => {
     e.preventDefault()

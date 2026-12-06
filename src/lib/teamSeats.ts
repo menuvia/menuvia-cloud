@@ -32,15 +32,17 @@ const normalizeEmail = (e: string): string => e.trim().toLowerCase()
  * Locurile din echipă. `membersCount` = `null` cât timp lista n-a fost
  * încărcată (contorul nu are voie să spună „0 din 10” înaintea ei).
  * `pendingEmails` = adresele invitațiilor în așteptare; o adresă cu două
- * rânduri (retrimitere) ocupă UN loc.
+ * rânduri (retrimitere) ocupă UN loc. `null` = lista NU e cunoscută
+ * (interogarea a eșuat): o listă necitită nu e dovada că nu există
+ * invitații, deci contorul tace și decide serverul (recenzie #399).
  */
 export function teamSeats(
   features: RestaurantFeatures | null,
   membersCount: number | null,
-  pendingEmails: readonly string[],
+  pendingEmails: readonly string[] | null,
 ): TeamSeats {
   const entry = features?.features?.max_team_members
-  if (!entry || membersCount === null) return { kind: 'unknown' }
+  if (!entry || membersCount === null || pendingEmails === null) return { kind: 'unknown' }
   const limit: unknown = entry.limit
   if (limit === null) return { kind: 'unlimited' }
   if (typeof limit !== 'number' || !Number.isFinite(limit) || limit < 0) return { kind: 'unknown' }
@@ -69,9 +71,36 @@ export function isPendingInviteEmail(pendingEmails: readonly string[], email: st
  */
 export function inviteSeatBlocked(
   seats: TeamSeats,
-  pendingEmails: readonly string[],
+  pendingEmails: readonly string[] | null,
   email: string,
 ): boolean {
-  if (seats.kind !== 'limited' || !seats.full) return false
+  if (seats.kind !== 'limited' || !seats.full || pendingEmails === null) return false
   return !isPendingInviteEmail(pendingEmails, email)
+}
+
+interface PendingInviteRow {
+  email: string
+  expires_at: string
+}
+
+/**
+ * Adresele invitațiilor încă VALABILE la momentul `nowMs`. Lista din fila
+ * Echipă e citită cu `expires_at > acum` la ÎNCĂRCARE; o invitație care
+ * expiră cât fila stă deschisă nu mai ține un loc pe server (send-invite.js
+ * filtrează tot pe `gt expires_at`), deci nici aici — altfel o adresă nouă
+ * ar fi oprită de un loc care nu mai e ocupat (recenzie #399). Un termen
+ * ilizibil rămâne numărat (serverul n-are cum să aibă unul).
+ */
+export function livePendingEmails(invites: readonly PendingInviteRow[], nowMs: number): string[] {
+  return invites.filter((i) => !(Date.parse(i.expires_at) <= nowMs)).map((i) => i.email)
+}
+
+/** Următorul termen de expirare DUPĂ `nowMs` (ms), sau `null` dacă nu e niciunul. */
+export function nextInviteExpiry(invites: readonly PendingInviteRow[], nowMs: number): number | null {
+  let next: number | null = null
+  for (const i of invites) {
+    const t = Date.parse(i.expires_at)
+    if (Number.isFinite(t) && t > nowMs && (next === null || t < next)) next = t
+  }
+  return next
 }

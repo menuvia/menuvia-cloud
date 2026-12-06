@@ -74,6 +74,13 @@
 //         `team_member_limit`, fără insert. Mutația care pică: excluderea doar
 //         a adresei invitate din numărătoare (9 + |{B}| = 10 ≥ 10 → 409), adică
 //         codul dinaintea recenziei.
+//   INV20 (recenzie #399) deduplicarea adreselor în așteptare e FĂRĂ diferență
+//         de majuscule și pentru o adresă NOUĂ: 8 membri + Ana de două ori
+//         (`ana@x.ro`, `ANA@x.ro`) = 9 din 10 → invitația pleacă. INV16 nu o
+//         prindea: pe ramura de retrimitere numărătoarea nu mai contează, iar
+//         pe a doua ramură 11 și 12 resping la fel. Control POZITIV: cu 9 membri
+//         aceeași pereche dă 10 din 10 → 409. Mutația care pică: `.toLowerCase()`
+//         scos din normalizare (10 din 10 → 409 în loc de 200).
 //
 // Rulează în jobul „Bridge tests" (vitest nu vede tests/functions).
 
@@ -585,5 +592,20 @@ describe('send-invite: locurile din echipă (lotul C7b)', () => {
     expectError(await invite('nou@x.ro'), 409, 'team_member_limit')
     assert.equal(inviteOps().filter(isInsert).length, 0, 'invitația nouă s-a creat peste limită')
     assert.equal(resend.length, 0)
+  })
+
+  it('INV20: o adresă NOUĂ; aceeași adresă în așteptare cu majuscule diferite ocupă un loc', async () => {
+    scriptSeats({ limit: 10, members: 8, pending: ['ana@x.ro', 'ANA@x.ro'] })
+    const res = await invite('nou@x.ro')
+    assert.equal(res.statusCode, 200, res.body)
+    assert.equal(inviteOps().filter(isInsert).length, 1)
+    assert.equal(resend.length, 1)
+    assert.equal(seatQueries().length, 2, 'numărătoarea nu a rulat — deduplicarea nu e testată')
+
+    // Control pozitiv: 9 membri + Ana = 10 din 10 → plin.
+    baseState()
+    scriptSeats({ limit: 10, members: 9, pending: ['ana@x.ro', 'ANA@x.ro'] })
+    expectError(await invite('nou@x.ro'), 409, 'team_member_limit')
+    assert.equal(inviteOps().filter(isInsert).length, 0)
   })
 })
