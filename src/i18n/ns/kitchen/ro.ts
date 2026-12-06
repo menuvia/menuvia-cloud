@@ -73,6 +73,25 @@ const ro = {
     few: '+{n} așteaptă ospătarul',
     other: '+{n} așteaptă ospătarul',
   },
+
+  // ── Lotul C3b: ce s-a schimbat după ce comanda a ajuns în bucătărie ──
+  // Insigna de pe card când produsele au fost editate (update_order_items);
+  // rămâne până la „Am văzut”. Majuscule deliberat: se citește de la distanță.
+  modified_badge: 'MODIFICAT',
+  modified_hint: 'Produsele s-au schimbat după ce comanda a ajuns în bucătărie.',
+  // Felul fiecărui rând din diferență (urmat de cantitate și produs).
+  change_added: 'adăugat',
+  change_removed: 'scos',
+  change_qty: 'cantitate',
+  modified_ack: 'Am văzut',
+  modified_ackAria: 'Confirmă că ai văzut modificarea comenzii',
+  // Cardul tăiat care rămâne câteva minute după anulare.
+  cancelled_badge: 'ANULAT',
+  cancelled_hint: 'Nu mai pregăti această comandă.',
+  // {reason} = motivul scris la anulare (date, netradus).
+  cancelled_reason: 'Motiv: {reason}',
+  cancelled_ack: 'Am înțeles',
+  cancelled_ackAria: 'Scoate comanda anulată de pe ecran',
 }
 
 export default ro

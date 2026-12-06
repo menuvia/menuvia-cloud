@@ -45,6 +45,19 @@ const en: Translation<typeof ro> = {
     one: '+{n} waiting for the waiter',
     other: '+{n} waiting for the waiter',
   },
+
+  modified_badge: 'CHANGED',
+  modified_hint: 'The items changed after the order reached the kitchen.',
+  change_added: 'added',
+  change_removed: 'removed',
+  change_qty: 'quantity',
+  modified_ack: 'Seen',
+  modified_ackAria: 'Confirm you have seen the order change',
+  cancelled_badge: 'CANCELLED',
+  cancelled_hint: 'Stop preparing this order.',
+  cancelled_reason: 'Reason: {reason}',
+  cancelled_ack: 'Got it',
+  cancelled_ackAria: 'Remove the cancelled order from the screen',
 }
 
 export default en

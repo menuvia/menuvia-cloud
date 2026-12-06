@@ -12,6 +12,9 @@
 // servit” calmă (vârsta din `ready_at`, doar ultimele minute, lib/kitchenReady),
 // cantitatea ÎNAINTEA numelui (ca pe tichetul tipărit, mig 329) și „Anulează”
 // pentru owner/manager prin același dialog ca la ospătar.
+// Lotul C3b: o comandă editată după ce a ajuns aici poartă „MODIFICAT” cu
+// diferența până la „Am văzut”, iar una anulată rămâne câteva minute tăiată,
+// „ANULAT”, în loc să dispară (hooks/useKitchenChanges, doar client).
 // =============================================================
 
 import {
@@ -29,6 +32,8 @@ import {
 import { useRestaurantCtx } from '../contexts/RestaurantContext'
 import { useOrders } from '../hooks/useOrders'
 import { useCancelPayments } from '../hooks/useCancelPayments'
+import { NO_KITCHEN_CHANGES, useKitchenChanges } from '../hooks/useKitchenChanges'
+import type { KitchenLineChange } from '../lib/kitchenChanges'
 import type { Order, OrderStatus, StaffActionFailure } from '../lib/orders'
 import {
   STAFF_ORDERS_FETCH_LIMIT,
@@ -51,6 +56,7 @@ import { Skeleton } from '../components/ui/Skeleton'
 import PickupDetails from '../components/PickupDetails'
 import { OrderLineDetails } from '../components/OrderLineDetails'
 import { ActionErrorNote } from '../components/ActionErrorNote'
+import { KitchenCancelledCard, KitchenModifiedNote } from '../components/KitchenChangeNotes'
 import { SignOutButton } from '../components/SignOutButton'
 import { UiLanguageSelect } from '../components/UiLanguageSelect'
 import { isScheduledPickupAhead, sortByDue, urgencyAnchor } from '../lib/pickupOrders'
@@ -242,6 +248,10 @@ interface OrderCardProps {
   // iar un RPC îngust pentru el e decizie de fondator). Butonul apare doar pe
   // comenzile încă nepregătite (new/confirmed/preparing).
   onCancel?: (order: Order) => void
+  // Lotul C3b: produsele schimbate după ce comanda a ajuns în bucătărie
+  // (gol = nimic) și „Am văzut”, care mută baza pe liniile curente.
+  changes?: readonly KitchenLineChange[]
+  onAcknowledgeChanges?: (orderId: string) => void
 }
 const OrderCard = memo(function OrderCard({
   order,
@@ -251,6 +261,8 @@ const OrderCard = memo(function OrderCard({
   onDismissError,
   timeZone,
   onCancel,
+  changes = NO_KITCHEN_CHANGES,
+  onAcknowledgeChanges,
 }: OrderCardProps) {
   const { t } = useT(kitchenNs)
   const to = useT(ordersNs)
@@ -301,7 +313,12 @@ const OrderCard = memo(function OrderCard({
     position: 'relative',
   }
   return (
-    <div style={card} data-testid="kitchen-card" data-urgency={level}>
+    <div
+      style={card}
+      data-testid="kitchen-card"
+      data-urgency={level}
+      data-modified={changes.length > 0 ? 'true' : undefined}
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div style={{ minWidth: 0 }}>
           <div
@@ -348,6 +365,9 @@ const OrderCard = memo(function OrderCard({
         )}
       </div>
       <PickupDetails order={order} timeZone={timeZone} />
+      {onAcknowledgeChanges != null && (
+        <KitchenModifiedNote orderId={order.id} changes={changes} onAcknowledge={onAcknowledgeChanges} />
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {order.order_items.map((item) => (
           <div key={item.id} data-testid="kitchen-line">
@@ -562,6 +582,8 @@ export default function KitchenPage() {
     actionErrors,
     dismissActionError,
   } = useOrders(restaurantId, 'kitchen')
+  // Lotul C3b: ce a văzut bucătăria (baza liniilor + cardurile „ANULAT”).
+  const kitchenChanges = useKitchenChanges(restaurantId, orders, snapshotFor)
   // Sunetul pentru comandă nouă: deblocat la PRIMA atingere a ecranului;
   // până atunci un banner o cere (altfel beep-ul era mut fără niciun semn).
   const sound = useAudioUnlock()
@@ -925,6 +947,7 @@ export default function KitchenPage() {
               // storno e auditat server-side, doar owner/manager.
               try {
                 await voidPaymentsAndCancel(cancelOrder.id, reason)
+                kitchenChanges.markCancelled(cancelOrder, reason)
                 setCancelOrder(null)
                 return { ok: true }
               } catch (e) {
@@ -942,6 +965,7 @@ export default function KitchenPage() {
                   { status: 'cancelled', cancel_reason: reason },
                   { throwOnError: true },
                 )
+                kitchenChanges.markCancelled(cancelOrder, reason)
                 setCancelOrder(null)
                 return { ok: true }
               } catch (e) {
@@ -974,6 +998,10 @@ export default function KitchenPage() {
           const split = col.id === 'ready' ? splitReadyColumn(colOrders, Date.now()) : null
           const shown = split != null ? split.recent : sortByDue(colOrders)
           const waiting = split != null ? split.waiting : []
+          // Anulate recent (lotul C3b): rămân, tăiate, în coloana în care erau.
+          const colCancelled = kitchenChanges.cancelled.filter((e) =>
+            col.statuses.includes(e.lastStatus),
+          )
           const renderCard = (order: Order, i: number): ReactNode => (
             <RevealItem key={order.id} delay={Math.min(i, 4) * 40}>
               <OrderCard
@@ -984,6 +1012,8 @@ export default function KitchenPage() {
                 actionError={actionErrors[order.id] ?? null}
                 onDismissError={dismissActionError}
                 onCancel={isAdminRole ? setCancelOrder : undefined}
+                changes={kitchenChanges.changes[order.id] ?? NO_KITCHEN_CHANGES}
+                onAcknowledgeChanges={kitchenChanges.acknowledge}
               />
             </RevealItem>
           )
@@ -1046,6 +1076,13 @@ export default function KitchenPage() {
                   gap: 10,
                 }}
               >
+                {colCancelled.map((e) => (
+                  <KitchenCancelledCard
+                    key={`x-${e.order.id}`}
+                    entry={e}
+                    onDismiss={kitchenChanges.dismissCancelled}
+                  />
+                ))}
                 {shown.map(renderCard)}
                 {waiting.length > 0 && (
                   <Button
@@ -1060,7 +1097,7 @@ export default function KitchenPage() {
                   </Button>
                 )}
                 {showOlderReady && waiting.map(renderCard)}
-                {colOrders.length === 0 && (
+                {colOrders.length === 0 && colCancelled.length === 0 && (
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                     <EmptyState
                       compact
