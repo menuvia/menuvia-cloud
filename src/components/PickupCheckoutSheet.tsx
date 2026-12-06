@@ -469,7 +469,7 @@ export default function PickupCheckoutSheet({
             >
               {submitting
                 ? T(lang, 'sending')
-                : `${T(lang, 'qc_send_order')} · ${fmtPrice(cartTotal, currency)}`}
+                : `${T(lang, 'qc_send_order')} · ${fmtPrice(cartTotal, currency, lang)}`}
             </button>
           )}
         </div>

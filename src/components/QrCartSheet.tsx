@@ -424,7 +424,7 @@ export default function QrCartSheet({
                     flexShrink: 0,
                   }}
                 >
-                  {fmtPrice(o.total, currency)}
+                  {fmtPrice(o.total, currency, lang)}
                 </span>
               </div>
             ))}
@@ -552,7 +552,7 @@ export default function QrCartSheet({
                     </div>
                   )}
                   <div style={{ color: PUB.text2, fontSize: 13, fontStyle: 'italic' }}>
-                    {fmtPrice(onLineTotal(item), currency)}
+                    {fmtPrice(onLineTotal(item), currency, lang)}
                   </div>
                 </div>
 
@@ -792,7 +792,7 @@ export default function QrCartSheet({
                           color: accentInkOnSurface,
                         }}
                       >
-                        {fmtPrice(s.price, currency)}
+                        {fmtPrice(s.price, currency, lang)}
                       </span>
                       <button
                         type="button"
@@ -855,7 +855,7 @@ export default function QrCartSheet({
               color: PUB.text,
             }}
           >
-            {fmtPrice(cartTotal, currency)}
+            {fmtPrice(cartTotal, currency, lang)}
           </span>
         </div>
         <div style={{ fontSize: 11, color: PUB.text3, textAlign: 'right', marginTop: -8 }}>
@@ -929,7 +929,7 @@ export default function QrCartSheet({
         >
           {submitting
             ? T(lang, 'sending')
-            : `${hasSent ? T(lang, 'qc_send_rest') : T(lang, 'qc_send_order')} · ${fmtPrice(cartTotal, currency)}`}
+            : `${hasSent ? T(lang, 'qc_send_rest') : T(lang, 'qc_send_order')} · ${fmtPrice(cartTotal, currency, lang)}`}
         </button>
 
         {/* CTA secundar — Plătește masa (cere nota; doar când există comenzi trimise) */}
@@ -953,7 +953,7 @@ export default function QrCartSheet({
             }}
           >
             {payLabel ?? T(lang, 'pay_table')}
-            {typeof tableTotal === 'number' ? ` · ${fmtPrice(tableTotal, currency)}` : ''}
+            {typeof tableTotal === 'number' ? ` · ${fmtPrice(tableTotal, currency, lang)}` : ''}
           </button>
         )}
 

@@ -92,7 +92,7 @@ const BoardTableCard = memo(function BoardTableCard({
   onAddToTable: (tableId: string | null) => void
   renderOrderCard: (order: Order) => ReactNode
 }) {
-  const { t, tp } = useT(waiterNs)
+  const { t, tp, fmt } = useT(waiterNs)
   const meta = STATE_META[c.state]
   const occupied = c.rounds > 0
   return (
@@ -161,7 +161,7 @@ const BoardTableCard = memo(function BoardTableCard({
                 color: D.t1,
               }}
             >
-              {t('money', { amount: c.total.toFixed(2) })}
+              {fmt.money(c.total)}
             </span>
             <span style={{ fontSize: 12, color: D.t2 }}>
               {tp('board_rounds', c.rounds)}

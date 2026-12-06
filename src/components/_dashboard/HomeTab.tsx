@@ -10,7 +10,6 @@ import { useState, useEffect, lazy, Suspense, type ReactNode } from 'react'
 import { D } from '../../lib/constants'
 import { supabase } from '../../lib/supabase'
 import { OPEN_ORDER_STATUSES, countOccupiedTables, sumAmounts } from '../../lib/homeMetrics'
-import { fmtPrice } from '../../lib/currency'
 import type { PlanSurface, PlanUpsellTarget } from '../../lib/planSurface'
 import {
   fetchHealthScore,
@@ -901,12 +900,12 @@ export default function HomeTab({
       ? [
           {
             label: t('metric_revenueToday'),
-            value: failed.has('revenue') ? '—' : revenueToday == null ? '…' : fmtPrice(revenueToday),
+            value: failed.has('revenue') ? '—' : revenueToday == null ? '…' : tc.fmt.money(revenueToday),
             hint: failed.has('revenue') ? t('metric_loadFailedHint') : t('metric_revenueHint'),
           },
           {
             label: t('metric_tipsToday'),
-            value: failed.has('tips') ? '—' : tipsToday == null ? '…' : fmtPrice(tipsToday),
+            value: failed.has('tips') ? '—' : tipsToday == null ? '…' : tc.fmt.money(tipsToday),
             hint: failed.has('tips') ? t('metric_loadFailedHint') : t('metric_tipsHint'),
           },
         ]

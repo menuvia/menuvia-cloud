@@ -11,10 +11,10 @@
 //   - încasări `null` → câmpul NU apare (nu „0 lei" pe un plan fără bani).
 // Limba (lotul L6b): textele vin din `locations` („Reîncearcă” din `common`);
 // erorile sunt ținute ca DATE și traduse la randare (`describeStaffError` — în
-// română exact `toUserMessage`). Suma rămâne `fmtPrice` în RON, ca azi.
+// română exact `toUserMessage`). Suma: `fmt.money` în RON, cu separatorii
+// limbii personalului (lotul M2).
 import { useEffect, useState, type CSSProperties } from 'react'
 import { D } from '../lib/constants'
-import { fmtPrice } from '../lib/currency'
 import { fetchLocationsSummary, formatLastOrderT, type LocationSummary } from '../lib/locations'
 import { Button } from './ui/Button'
 import { Card } from './ui/Card'
@@ -218,7 +218,7 @@ export default function LocationsTab({
                   <Stat label={tr.t('stat_ordersToday')} value={String(loc.ordersToday)} />
                   <Stat label={tr.t('stat_open')} value={String(loc.openOrders)} />
                   {loc.revenueToday != null && (
-                    <Stat label={tr.t('stat_revenue')} value={fmtPrice(loc.revenueToday, 'RON')} />
+                    <Stat label={tr.t('stat_revenue')} value={tc.fmt.money(loc.revenueToday, 'RON')} />
                   )}
                   <Stat label={tr.t('stat_last')} value={formatLastOrderT(tr, uiLang, loc.lastOrderAt, now, loc.dayTimeZone)} />
                 </div>

@@ -1446,7 +1446,7 @@ export default function WaiterPage() {
                           {call.tip_amount != null && Number(call.tip_amount) > 0 && (
                             <>
                               {' '}
-                              {tw.t('call_tip', { amount: Number(call.tip_amount).toFixed(2) })}
+                              {tw.t('call_tip', { amount: tw.fmt.amount(Number(call.tip_amount)) })}
                             </>
                           )}
                         </span>

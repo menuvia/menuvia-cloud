@@ -36,7 +36,7 @@ describe('CancelOrderDialog', () => {
       />,
     )
     expect(screen.queryByRole('button', { name: /^anulează comanda$/i })).toBeNull()
-    expect(screen.getByRole('alert')).toHaveTextContent(/75\.00 lei/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/75,00 lei/)
     expect(screen.getByRole('alert')).toHaveTextContent(/card online/i)
     expect(screen.getByRole('alert')).toHaveTextContent(/rambursează manual din stripe/i)
     const storno = screen.getByRole('button', { name: /stornează plățile și anulează/i })

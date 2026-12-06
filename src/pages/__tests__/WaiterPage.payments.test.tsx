@@ -153,14 +153,14 @@ describe('WaiterPage — plata parțială pe comanda vie', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Plată parțială' }))
     expect(await within(splitDialog()).findByText('Rămas:')).toBeInTheDocument()
     // Control: totalul de la deschidere.
-    expect(within(splitDialog()).getAllByText('100.00 lei').length).toBeGreaterThan(0)
+    expect(within(splitDialog()).getAllByText('100,00 lei').length).toBeGreaterThan(0)
 
     setOrders([served('A', 80)])
     view.rerender(<WaiterPage />)
     const dialog = splitDialog()
-    expect(within(dialog).queryByText('100.00 lei')).toBeNull()
+    expect(within(dialog).queryByText('100,00 lei')).toBeNull()
     // Totalul și „Rămas” (fără plăți) urmează comanda vie.
-    expect(within(dialog).getAllByText('80.00 lei')).toHaveLength(2)
+    expect(within(dialog).getAllByText('80,00 lei')).toHaveLength(2)
   })
 
   it('SPB8: plățile comenzii anterioare nu apar cât se citesc ale următoarei', async () => {
@@ -185,7 +185,7 @@ describe('WaiterPage — plata parțială pe comanda vie', () => {
     const dialog = splitDialog()
     expect(within(dialog).getByRole('status')).toHaveTextContent('Se citesc plățile înregistrate…')
     expect(within(dialog).queryByText('Plăți înregistrate:')).toBeNull()
-    expect(within(dialog).queryByText('40.00 lei')).toBeNull()
+    expect(within(dialog).queryByText('40,00 lei')).toBeNull()
     expect(within(dialog).getByRole('button', { name: 'Adaugă plata' })).toBeDisabled()
 
     // Control pozitiv: registrul lui B sosește și e al lui B.
@@ -193,6 +193,6 @@ describe('WaiterPage — plata parțială pe comanda vie', () => {
       releaseB([])
     })
     expect(within(splitDialog()).getByText('Rămas:')).toBeInTheDocument()
-    expect(within(splitDialog()).getAllByText('70.00 lei')).toHaveLength(2)
+    expect(within(splitDialog()).getAllByText('70,00 lei')).toHaveLength(2)
   })
 })

@@ -4,7 +4,7 @@ import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
 import { readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
-import { fmtPrice, currencyLabel, currencyDecimals, type MenuCurrency } from '../../lib/currency'
+import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
 import { AllergenIcons } from './AllergenIcons'
@@ -84,12 +84,10 @@ function ProductGridCard({
   const basePrice = Number.isFinite(product.price) && product.price > 0 ? product.price : 0
   const hasDiscount = pct > 0 && !isSoldOut
   const effectivePrice = hasDiscount ? basePrice * (1 - pct / 100) : basePrice
-  // Cifrele prețului din bani întregi (rotunjiți), nu din float brut: pe un
-  // float ca 19.999999999999996, Math.floor ar pierde granița de întreg
-  // (afișa 19.00 în loc de 20.00). Identic cu ProductCard.
-  const cents = Math.round(effectivePrice * 100)
-  const priceInt = Math.floor(cents / 100)
-  const priceFrac = String(cents % 100).padStart(2, '0')
+  // Întregul (cu separatorul de mii) și zecimalele (cu separatorul limbii)
+  // din `splitPrice` — aceeași rotunjire zecimală ca `fmtPrice` (lotul M2):
+  // 19.999999999999996 → „20” + „,00”, nu „19” + „,00”.
+  const { whole: priceInt, fraction: priceFrac } = splitPrice(effectivePrice, currency, lang)
 
   const priceMain = hasDiscount ? theme.colors.success : accent
   const priceUnit = PUB.text
@@ -97,10 +95,10 @@ function ProductGridCard({
 
   const priceLabel = hasDiscount
     ? Tf(lang, 'price_discounted_aria', {
-        price: fmtPrice(effectivePrice, currency),
-        base: fmtPrice(basePrice, currency),
+        price: fmtPrice(effectivePrice, currency, lang),
+        base: fmtPrice(basePrice, currency, lang),
       })
-    : `${hasRequiredMods ? `${T(lang, 'price_from')} ` : ''}${fmtPrice(effectivePrice, currency)}`
+    : `${hasRequiredMods ? `${T(lang, 'price_from')} ` : ''}${fmtPrice(effectivePrice, currency, lang)}`
 
   return (
     <div
@@ -245,7 +243,7 @@ function ProductGridCard({
                   lineHeight: 1,
                 }}
               >
-                {basePrice.toFixed(currencyDecimals(currency))}
+                {fmtAmount(basePrice, currency, lang)}
               </span>
             )}
             <span aria-hidden style={{ ...t.price, fontSize: FS_PRICE, color: priceMain, lineHeight: 1 }}>
@@ -261,7 +259,7 @@ function ProductGridCard({
                 lineHeight: 1,
               }}
             >
-              {currencyDecimals(currency) > 0 ? `.${priceFrac}` : ''}
+              {priceFrac}
             </span>
             <span
               aria-hidden

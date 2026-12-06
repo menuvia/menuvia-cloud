@@ -358,6 +358,6 @@ describe('EditOrderSheet — liniile își păstrează sursa (lotul O3b)', () =>
     await waitFor(() => expect(fetchMenuMock).toHaveBeenCalled())
     const plus = screen.getAllByRole('button', { name: '+' })
     await user.click(plus[1])
-    expect(await screen.findByText('77.00 lei')).toBeInTheDocument()
+    expect(await screen.findByText('77,00 lei')).toBeInTheDocument()
   })
 })

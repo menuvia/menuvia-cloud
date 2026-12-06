@@ -120,8 +120,6 @@ function useEscapeClose(active: boolean, onClose: () => void) {
 export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RESTAURANT_TZ }: Props) {
   const { t, tp } = useT(stocksNs)
   const tc = useT(commonNs)
-  // Formatele (valoarea stocului) urmează limba UTILIZATORULUI (LF2).
-  const { lang: uiLang } = useUiLang()
   const [subTab, setSubTab] = useState<SubTab>('ingredients')
   const [stats, setStats] = useState<{
     ingredientsCount: number
@@ -234,11 +232,9 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
           <StatCard
             label={t('stat_stockValue')}
             // Bani: fără zecimale + „lei”; separatorul de mii urmează limba
-            // utilizatorului (în română exact „ro-RO” de dinainte) — „12.345” e
-            // douăsprezece mii în română, dar doisprezece virgulă trei în engleză.
-            value={t('money', {
-              amount: stats.totalStockValue.toLocaleString(staffLocale(uiLang), { maximumFractionDigits: 0 }),
-            })}
+            // utilizatorului — „12.345” e douăsprezece mii în română, dar
+            // doisprezece virgulă trei în engleză (`fmt.money`, lotul M2).
+            value={tc.fmt.money(stats.totalStockValue, undefined, { whole: true })}
             sub={t('stat_stockValueSub')}
             color={D.t1}
             icon="tag"
@@ -628,7 +624,7 @@ function IngredientsSection({
                 >
                   <span>
                     {t('ing_costPerUnit', {
-                      amount: ing.cost_per_unit.toFixed(2),
+                      amount: tc.fmt.amount(ing.cost_per_unit),
                       unit: unitSymbolT(ing.unit, st),
                     })}
                   </span>
@@ -1503,7 +1499,7 @@ function PurchasesSection({
                     color: D.t1,
                   }}
                 >
-                  {t('money', { amount: po.total.toFixed(2) })}
+                  {tc.fmt.money(po.total)}
                 </div>
                 <div
                   style={{
@@ -1950,7 +1946,7 @@ function NirCreateModal({
                           fontFamily: 'Fraunces,serif',
                         }}
                       >
-                        {t('money', { amount: lineTotal.toFixed(2) })}
+                        {tc.fmt.money(lineTotal)}
                       </span>
                     </div>
                   </div>
@@ -1995,7 +1991,7 @@ function NirCreateModal({
                   }}
                 >
                   <span>{t('nirm_subtotal')}</span>
-                  <span>{t('money', { amount: subtotal.toFixed(2) })}</span>
+                  <span>{tc.fmt.money(subtotal)}</span>
                 </div>
                 <div
                   style={{
@@ -2007,7 +2003,7 @@ function NirCreateModal({
                   }}
                 >
                   <span>{t('nirm_vatTotal')}</span>
-                  <span>{t('money', { amount: vatTotal.toFixed(2) })}</span>
+                  <span>{tc.fmt.money(vatTotal)}</span>
                 </div>
               </>
             )}
@@ -2024,7 +2020,7 @@ function NirCreateModal({
               }}
             >
               <span>{t('nirm_total')}</span>
-              <span>{t('money', { amount: total.toFixed(2) })}</span>
+              <span>{tc.fmt.money(total)}</span>
             </div>
           </div>
 
@@ -2108,7 +2104,7 @@ function NirCreateModal({
 // PROFITABILITY section
 // ═══════════════════════════════════════════════════════════════
 function ProfitabilitySection({ restaurantId }: { restaurantId: string }) {
-  const { t, tp } = useT(stocksNs)
+  const { t, tp, fmt } = useT(stocksNs)
   const [items, setItems] = useState<ProductProfitability[]>([])
   const [loading, setLoading] = useState(true)
   // Eroarea de încărcare NU cade pe lista goală („niciun produs cu rețetă")
@@ -2205,10 +2201,10 @@ function ProfitabilitySection({ restaurantId }: { restaurantId: string }) {
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: '0.72rem', color: D.t3 }}>
-                    {t('prof_cost', { amount: p.cost_price.toFixed(2) })}
+                    {t('prof_cost', { amount: fmt.amount(p.cost_price) })}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: D.t3 }}>
-                    {t('prof_sell', { amount: p.sell_price.toFixed(2) })}
+                    {t('prof_sell', { amount: fmt.amount(p.sell_price) })}
                   </div>
                 </div>
                 <div style={{ minWidth: 80, textAlign: 'right' }}>

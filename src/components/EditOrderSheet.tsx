@@ -379,7 +379,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ color: D.gold, fontWeight: 600, fontSize: 14 }}>
-                        {t('money', { amount: lineTotal(item, productsById).toFixed(2) })}
+                        {tc.fmt.money(lineTotal(item, productsById))}
                       </div>
                     </div>
                   </div>
@@ -507,12 +507,12 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
                 color: D.gold,
               }}
             >
-              {t('money', { amount: cartTotal.toFixed(2) })}
+              {tc.fmt.money(cartTotal)}
             </span>
           </div>
           {order.discount_amount != null && order.discount_amount > 0 && (
             <div style={{ fontSize: 11, color: D.t3, textAlign: 'right' }}>
-              {t('edit_discountRecalc', { amount: Number(order.discount_amount).toFixed(2) })}
+              {t('edit_discountRecalc', { amount: tc.fmt.amount(Number(order.discount_amount)) })}
             </div>
           )}
           {submitError && (
@@ -679,7 +679,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
                 >
                   <span style={{ color: D.t1, fontWeight: 600, fontSize: 13 }}>{p.name}</span>
                   <span style={{ color: p.is_sold_out ? D.red : D.gold, fontSize: 13 }}>
-                    {p.is_sold_out ? t('soldOut') : t('money', { amount: p.price.toFixed(2) })}
+                    {p.is_sold_out ? t('soldOut') : tc.fmt.money(p.price)}
                   </span>
                 </button>
               ))}

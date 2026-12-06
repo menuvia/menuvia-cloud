@@ -3,6 +3,12 @@
 //   SF2  altă limbă: forma limbii, moneda și fusul RESTAURANTULUI.
 //   SF3  eticheta: limbă + țară când Intl o știe (en-US → 12h), altfel europeană.
 //   SF4  intrări invalide → '' (randare), monedă necunoscută → RON.
+//   M2F8 banii personalului (lotul M2): separatorii LIMBII, simbolul MONEDEI în
+//        poziția ei (o sumă în lei rămâne „… lei” și în engleză, nu „RON 12.50”),
+//        `whole` fără zecimale, `amount` fără simbol (șabloanele „{amount} lei”),
+//        sumă nevalidă → „—”. Control pozitiv: româna și engleza diferă pe
+//        aceeași sumă. Mutația care pică: `money` legat de „ro-RO” fix, sau
+//        revenirea la `Intl` cu `style: 'currency'` (dă „RON 1,234.50”).
 import { describe, it, expect } from 'vitest'
 import { makeFormatters, staffLocale } from '../format'
 import { fmtPrice } from '../../lib/currency'
@@ -26,7 +32,7 @@ describe('format', () => {
     expect(f.time(ISO, 'Europe/Bucharest')).toBe('00:30')
     expect(f.time(ISO, 'Europe/Paris')).toBe('23:30')
     expect(f.date(ISO, 'Europe/Paris')).toBe('04/09/2026')
-    expect(makeFormatters('de').money(12.5, 'RON')).toMatch(/^12,50\sRON$/)
+    expect(makeFormatters('de').money(12.5, 'RON')).toBe('12,50 lei')
   })
 
   it('SF3 eticheta de formatare', () => {
@@ -44,6 +50,26 @@ describe('format', () => {
     const f = makeFormatters('en')
     expect(f.time('nu e dată')).toBe('')
     expect(f.date(null)).toBe('')
-    expect(f.money(5, 'XYZ')).toMatch(/RON/)
+    expect(f.money(5, 'XYZ')).toBe('5.00 lei')
+  })
+
+  it('M2F8 banii personalului: separatorii limbii, simbolul monedei', () => {
+    const ro = makeFormatters('ro')
+    const en = makeFormatters('en')
+    expect(ro.money(1234.5)).toBe('1.234,50 lei')
+    expect(en.money(1234.5)).toBe('1,234.50 lei')
+    expect(en.money(1234.5)).not.toBe(ro.money(1234.5))
+    expect(makeFormatters('de').money(1234.5)).toBe('1.234,50 lei')
+    expect(makeFormatters('fr').money(1234.5)).toBe('1\u202F234,50 lei')
+    expect(makeFormatters('en', 'US').money(1234.5, 'USD')).toBe('$1,234.50')
+    expect(ro.money(1234.5, 'RON', { whole: true })).toBe('1.235 lei')
+    expect(en.money(12345, undefined, { whole: true })).toBe('12,345 lei')
+    expect(ro.amount(1234.5)).toBe('1.234,50')
+    expect(en.amount(1234.5)).toBe('1,234.50')
+    expect(ro.amount(1200, 'HUF')).toBe('1.200')
+    expect(ro.money(1.005)).toBe('1,01 lei')
+    expect(ro.money(null)).toBe('—')
+    expect(en.amount(undefined)).toBe('—')
+    expect(ro.money(Number.NaN)).toBe('—')
   })
 })

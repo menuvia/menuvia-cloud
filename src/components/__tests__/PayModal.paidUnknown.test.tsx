@@ -42,7 +42,7 @@
 //         încasat → rest 60, câmpul rămâne 105 și preflight-ul avertizează, dar
 //         fără butonul de bacșiș (un tap ar fi trecut 45 la bacșiș, din care 40
 //         sunt restul de dat clientului). Control pozitiv: retastat față de
-//         restul cunoscut (106), butonul revine („Trece 46.00 lei la bacșiș”).
+//         restul cunoscut (106), butonul revine („Trece 46,00 lei la bacșiș”).
 //         Recenzie pe 007da9f. Mutația care pică: oferta fără condiția pe
 //         restul ciornei (`netCents > restCents` singur).
 import { describe, it, expect, vi } from 'vitest'
@@ -151,7 +151,7 @@ describe('PayModal — suma deja încasată necunoscută', () => {
     // Control pozitiv: retastat față de restul cunoscut (60), oferta revine.
     // (Altă valoare: React nu emite onChange pe aceeași valoare.)
     fireEvent.change(input, { target: { value: '106' } })
-    expect(screen.getByRole('button', { name: /trece 46\.00 lei la bacșiș/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /trece 46,00 lei la bacșiș/i })).toBeInTheDocument()
   })
 
   it('PMU5: bacșișul schimbat re-sincronizează câmpul; același bacșiș nu', () => {
@@ -178,7 +178,7 @@ describe('PayModal — suma deja încasată necunoscută', () => {
     const input = screen.getByRole('spinbutton')
     fireEvent.change(input, { target: { value: '110' } })
     expect(screen.getByText(/depășește restul/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /trece 10\.00 lei la bacșiș/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /trece 10,00 lei la bacșiș/i })).toBeInTheDocument()
     // Control pozitiv: aceeași notă, obiect nou (realtime fără schimbare) —
     // ciorna e legată de total, nu de identitatea obiectului.
     view.rerender(at(100))
