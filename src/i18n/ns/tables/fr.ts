@@ -147,7 +147,21 @@ const fr: Translation<typeof ro> = {
   rotate_title: 'Régénérer le QR — {name}',
   rotate_desc: 'L’ancien QR ne fonctionnera plus. Voulez-vous en générer un nouveau pour cette table ?',
   rotate_confirm: 'Régénérer',
-  delete_desc: 'Tous les codes QR associés seront supprimés. Les commandes existantes ne sont pas affectées.',
+  delete_desc: 'Tous les codes QR associés seront supprimés. Les commandes existantes restent dans l’historique, mais sans table.',
+  delete_openOrders: {
+    one: 'Attention : cette table a {n} commande ouverte. Après la suppression, elle n’aura plus de table et la session QR de la table sera fermée.',
+    many: 'Attention : cette table a {n} de commandes ouvertes. Après la suppression, elles n’auront plus de table et la session QR de la table sera fermée.',
+    other: 'Attention : cette table a {n} commandes ouvertes. Après la suppression, elles n’auront plus de table et la session QR de la table sera fermée.',
+  },
+  delete_openUnknown: 'Impossible de vérifier si cette table a des commandes ouvertes.',
+  delete_checking: 'Vérification des commandes ouvertes…',
+  deactivate_title: 'Désactiver {name} ?',
+  deactivate_openOrders: {
+    one: 'Cette table a {n} commande ouverte. Elle reste visible pour le serveur jusqu’à sa clôture.',
+    many: 'Cette table a {n} de commandes ouvertes. Elles restent visibles pour le serveur jusqu’à leur clôture.',
+    other: 'Cette table a {n} commandes ouvertes. Elles restent visibles pour le serveur jusqu’à leur clôture.',
+  },
+  deactivate_openUnknown: 'Impossible de vérifier si cette table a des commandes ouvertes. Vérifiez la liste des commandes avant de la désactiver.',
 }
 
 export default fr

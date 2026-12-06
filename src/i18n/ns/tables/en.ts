@@ -138,7 +138,19 @@ const en: Translation<typeof ro> = {
   rotate_title: 'Regenerate QR — {name}',
   rotate_desc: 'The old QR code will stop working. Do you want to generate a new one for this table?',
   rotate_confirm: 'Regenerate',
-  delete_desc: 'All associated QR codes will be deleted. Existing orders are not affected.',
+  delete_desc: 'All associated QR codes will be deleted. Existing orders stay in the history, but without a table.',
+  delete_openOrders: {
+    one: 'Warning: this table has {n} open order. After deletion it is left without a table and the table’s QR session closes.',
+    other: 'Warning: this table has {n} open orders. After deletion they are left without a table and the table’s QR session closes.',
+  },
+  delete_openUnknown: 'We could not check whether this table has open orders.',
+  delete_checking: 'Checking open orders…',
+  deactivate_title: 'Deactivate {name}?',
+  deactivate_openOrders: {
+    one: 'This table has {n} open order. It stays visible to the waiter until it is finished.',
+    other: 'This table has {n} open orders. They stay visible to the waiter until they are finished.',
+  },
+  deactivate_openUnknown: 'We could not check whether this table has open orders. Check the order list before deactivating it.',
 }
 
 export default en

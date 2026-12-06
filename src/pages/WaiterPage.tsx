@@ -1556,6 +1556,9 @@ export default function WaiterPage() {
             orders={openOrders}
             waiterCalls={waiterCalls}
             floorLayout={floorLayout}
+            reservations={activeReservations}
+            timeZone={localTz}
+            restaurantId={restaurantId}
             onAddToTable={handleAddToTable}
             renderOrderCard={(order) => (
               <OrderCard

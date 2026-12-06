@@ -180,7 +180,24 @@ const ro = {
   rotate_title: 'Regenerează QR — {name}',
   rotate_desc: 'QR-ul vechi nu va mai funcționa. Vrei să generezi unul nou pentru această masă?',
   rotate_confirm: 'Regenerează',
-  delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente nu sunt afectate.',
+  // Lotul C2c: ștergerea pune `orders.table_id` pe NULL (mig 003) — „nu sunt
+  // afectate” era fals.
+  delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente rămân în istoric, dar fără masă.',
+  // ── Lotul C2c: avertismentul pentru comenzile deschise ale mesei ──
+  delete_openOrders: {
+    one: 'Atenție: masa are {n} comandă deschisă. După ștergere rămâne fără masă, iar sesiunea QR a mesei se închide.',
+    few: 'Atenție: masa are {n} comenzi deschise. După ștergere rămân fără masă, iar sesiunea QR a mesei se închide.',
+    other: 'Atenție: masa are {n} de comenzi deschise. După ștergere rămân fără masă, iar sesiunea QR a mesei se închide.',
+  },
+  delete_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise.',
+  delete_checking: 'Se verifică comenzile deschise…',
+  deactivate_title: 'Dezactivezi {name}?',
+  deactivate_openOrders: {
+    one: 'Masa are {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',
+    few: 'Masa are {n} comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+    other: 'Masa are {n} de comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+  },
+  deactivate_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise. Verifică lista de comenzi înainte să o dezactivezi.',
 }
 
 export default ro
