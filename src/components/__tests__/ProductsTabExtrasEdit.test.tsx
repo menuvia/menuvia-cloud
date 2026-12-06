@@ -307,7 +307,10 @@ describe('ProductsTab — ciorna extra-ului editat nu se pierde tăcut (lotul C4
     const name = within(dlg).getByRole('textbox', { name: 'Numele extra-ului' })
     await user.clear(name)
     await user.type(name, 'Bacon crocant')
-    const sheetSave = () => within(dlg).getAllByRole('button', { name: 'Salvează' }).at(-1)!
+    const sheetSave = () => {
+      const all = within(dlg).getAllByRole('button', { name: 'Salvează' })
+      return all[all.length - 1]
+    }
     await user.click(sheetSave())
     expect(h.confirmTitles).toEqual(['Modificarea extra-ului nu e salvată'])
     expect(h.productUpdates).toEqual([])
