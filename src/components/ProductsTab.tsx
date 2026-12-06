@@ -29,6 +29,15 @@ import { EmptyState } from './ui/EmptyState'
 import { Skeleton } from './ui/Skeleton'
 import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
+import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/ItemEditControls'
+import {
+  EXTRA_NAME_MAX,
+  EXTRA_PRICE_RULES,
+  moveInOrder,
+  priceEditText,
+  validateItemEdit,
+  type ItemEditError,
+} from '../lib/optionEdit'
 import { Spinner } from './ui/Spinner'
 import { zeroRowsAsDenied } from '../lib/userMessages'
 import { soldOutSourceKind, soldOutFormTarget } from '../lib/soldOut'
@@ -586,6 +595,119 @@ function ProductModal({
     )
     if (!error) setExtras((prev) => prev.filter((e) => e.id !== id))
     else pmToast(describeProductError(error, { t }, tc, t('err_extraDelete')), 'error')
+  }
+
+  // ── Lotul C4c: editarea pe loc, disponibilitatea și ordinea extra-urilor ──
+  // Înainte un extra se putea doar adăuga și șterge: un preț greșit cerea
+  // ștergerea (cu traducerile lui) și re-crearea la coadă, un extra terminat
+  // nu se putea ascunde (`is_available`, filtrat de meniul oaspetelui, nu avea
+  // niciun comutator), iar ordinea din meniu era cea a creării.
+  type ExtraRow = (typeof extras)[number]
+  const [editingExtra, setEditingExtra] = useState<string | null>(null)
+  const [extraEditError, setExtraEditError] = useState<{ id: string; error: ItemEditError } | null>(null)
+  const [extrasReordering, setExtrasReordering] = useState(false)
+  const [extraPending, setExtraPending] = useState<ReadonlySet<string>>(new Set())
+  // Gărzile reale contra dublului click (starea dezactivează butoanele abia la
+  // randarea următoare): obiecte MUTABILE, stabile pe viața componentei.
+  const [extraGuard] = useState(() => ({ reordering: false, pending: new Set<string>() }))
+
+  function patchExtra(id: string, patch: Partial<ExtraRow>) {
+    setExtras((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)))
+  }
+  function setExtraBusy(id: string, busy: boolean) {
+    if (busy) extraGuard.pending.add(id)
+    else extraGuard.pending.delete(id)
+    setExtraPending(new Set(extraGuard.pending))
+  }
+
+  async function reloadExtras() {
+    if (!product?.id) return
+    const res = await supabase.from('product_extras').select('*').eq('product_id', product.id).order('display_order')
+    if (!res.error && res.data)
+      setExtras(
+        // `price` vine ca numeric din PostgREST: aceeași normalizare ca la încărcare.
+        res.data.map((e: ExtraRow) => ({
+          ...e,
+          price: Number(e.price),
+          translations: e.translations ?? null,
+        })),
+      )
+  }
+
+  async function saveExtra(e: ExtraRow, draft: ItemDraft) {
+    const v = validateItemEdit(draft, EXTRA_PRICE_RULES, EXTRA_NAME_MAX)
+    if (!v.ok) {
+      setExtraEditError({ id: e.id, error: v.error })
+      return
+    }
+    setExtraEditError(null)
+    setEditingExtra(null)
+    const emoji = draft.emoji.trim().length > 0 ? draft.emoji.trim() : null
+    if (v.name === e.name && v.price === e.price && emoji === e.emoji) return
+    if (extraGuard.pending.has(e.id)) return
+    setExtraBusy(e.id, true)
+    // Optimist: rândul arată imediat valorile noi; la refuz revin cele vechi.
+    patchExtra(e.id, { name: v.name, price: v.price, emoji })
+    const error = zeroRowsAsDenied(
+      await supabase
+        .from('product_extras')
+        .update({ name: v.name, price: v.price, emoji })
+        .eq('id', e.id)
+        .select('id'),
+    )
+    setExtraBusy(e.id, false)
+    if (error) {
+      patchExtra(e.id, { name: e.name, price: e.price, emoji: e.emoji })
+      pmToast(describeProductError(error, { t }, tc, t('err_extraSave')), 'error')
+    }
+  }
+
+  async function toggleExtra(e: ExtraRow) {
+    if (extraGuard.pending.has(e.id)) return
+    setExtraBusy(e.id, true)
+    patchExtra(e.id, { is_available: !e.is_available })
+    const error = zeroRowsAsDenied(
+      await supabase
+        .from('product_extras')
+        .update({ is_available: !e.is_available })
+        .eq('id', e.id)
+        .select('id'),
+    )
+    setExtraBusy(e.id, false)
+    if (error) {
+      patchExtra(e.id, { is_available: e.is_available })
+      pmToast(describeProductError(error, { t }, tc, t('err_extraSave')), 'error')
+    }
+  }
+
+  async function moveExtra(id: string, dir: -1 | 1) {
+    if (extraGuard.reordering) return
+    const moved = moveInOrder(extras, id, dir)
+    if (!moved) return
+    const prev = extras
+    extraGuard.reordering = true
+    setExtrasReordering(true)
+    setExtras(moved.items)
+    let failure: { message: string; code: string } | null = null
+    // Pe rând: la primul refuz ne oprim.
+    for (const u of moved.updates) {
+      failure = zeroRowsAsDenied(
+        await supabase
+          .from('product_extras')
+          .update({ display_order: u.display_order })
+          .eq('id', u.id)
+          .select('id'),
+      )
+      if (failure) break
+    }
+    if (failure) {
+      setExtras(prev)
+      pmToast(describeProductError(failure, { t }, tc, t('err_extraReorder')), 'error')
+      // O parte din poziții poate fi deja scrisă: lista se aliniază cu serverul.
+      await reloadExtras()
+    }
+    extraGuard.reordering = false
+    setExtrasReordering(false)
   }
 
   // ── Grupurile de opțiuni ale produsului (lotul O1b, MENU-02) ─────────
@@ -1746,7 +1868,7 @@ function ProductModal({
                           marginBottom: 10,
                         }}
                       >
-                        {extras.map((e) => (
+                        {extras.map((e, ei) => (
                           <div
                             key={e.id}
                             style={{
@@ -1759,14 +1881,96 @@ function ProductModal({
                               border: `1px solid ${D.border}`,
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            {editingExtra === e.id ? (
+                              <InlineItemEditor
+                                withEmoji
+                                initial={{
+                                  name: e.name,
+                                  price: priceEditText(e.price, false),
+                                  emoji: e.emoji ?? '',
+                                }}
+                                labels={{
+                                  // Etichete DISTINCTE de formularul „extra nou” de
+                                  // dedesubt: două câmpuri cu același nume
+                                  // accesibil s-ar confunda la cititorul de ecran.
+                                  name: t('extra_editName'),
+                                  price: t('extra_editPrice'),
+                                  emoji: t('extra_editEmoji'),
+                                  save: tc.t('save'),
+                                  cancel: tc.t('cancel'),
+                                }}
+                                error={
+                                  extraEditError?.id === e.id
+                                    ? extraEditError.error === 'nameRequired'
+                                      ? t('extra_nameRequired')
+                                      : extraEditError.error === 'nameTooLong'
+                                        ? t('extra_nameTooLong')
+                                        : t('extra_priceInvalid')
+                                    : null
+                                }
+                                onSubmit={(d) => saveExtra(e, d)}
+                                onCancel={() => {
+                                  setEditingExtra(null)
+                                  setExtraEditError(null)
+                                }}
+                              />
+                            ) : (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: 10,
+                                opacity: e.is_available ? 1 : 0.5,
+                              }}
+                            >
                               <span style={{ fontSize: '0.95rem' }}>{e.emoji || '💎'}</span>
                               <span style={{ flex: 1, fontSize: '0.85rem', color: D.t1 }}>
                                 {e.name}
+                                {e.is_available ? null : (
+                                  <span style={{ marginLeft: 6, fontSize: '0.72rem', color: D.t3 }}>
+                                    {t('extra_unavailable')}
+                                  </span>
+                                )}
                               </span>
                               <span style={{ fontSize: '0.85rem', fontWeight: 600, color: D.gold }}>
                                 {t('upsell_extraPrice', { amount: e.price.toFixed(2) })}
                               </span>
+                              {/* Ordinea din meniul oaspetelui (lotul C4c). */}
+                              <ReorderButtons
+                                upLabel={t('order_up', { name: e.name })}
+                                downLabel={t('order_down', { name: e.name })}
+                                canUp={ei > 0}
+                                canDown={ei < extras.length - 1}
+                                busy={extrasReordering}
+                                onMove={(dir) => void moveExtra(e.id, dir)}
+                              />
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={t('extra_edit', { name: e.name })}
+                                title={tc.t('edit')}
+                                disabled={extraPending.has(e.id)}
+                                onClick={() => {
+                                  setExtraEditError(null)
+                                  setEditingExtra(e.id)
+                                }}
+                              >
+                                <Icon name="edit" size={14} />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={
+                                  e.is_available
+                                    ? t('extra_markOff', { name: e.name })
+                                    : t('extra_markOn', { name: e.name })
+                                }
+                                disabled={extraPending.has(e.id)}
+                                onClick={() => void toggleExtra(e)}
+                              >
+                                {e.is_available ? '●' : '○'}
+                              </Button>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1791,6 +1995,7 @@ function ProductModal({
                                 ✕
                               </button>
                             </div>
+                            )}
                             {/* Traducerile numelui (lotul O6c): salvate pe loc, ca extra-ul. */}
                             <ExtraTranslations
                               extra={e}

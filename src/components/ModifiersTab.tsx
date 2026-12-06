@@ -19,6 +19,8 @@ import { staffLocale } from '../i18n/format'
 import { modifiersNs } from '../i18n/ns/modifiers'
 import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
+import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/ItemEditControls'
+import { OPTION_PRICE_RULES, moveInOrder, priceEditText, validateItemEdit } from '../lib/optionEdit'
 
 interface ModifierOption {
   id: string
@@ -133,6 +135,17 @@ export default function ModifiersTab({
   // Anti dublu-click pe „Adaugă” (MENU-11): pe o conexiune lentă al doilea
   // click crea aceeași opțiune de două ori.
   const [addingFor, setAddingFor] = useState<Set<string>>(new Set())
+  // Lotul C4c: opțiunea editată pe loc (una singură odată), grupurile cu o
+  // reordonare în aer (butoanele sus/jos dezactivate — fără dublu-submit) și
+  // eroarea unui RÂND (id de opțiune sau de grup), ținută ca DATĂ, ca restul
+  // erorilor ecranului: textul se compune la randare, în limba curentă.
+  const [editingOption, setEditingOption] = useState<string | null>(null)
+  const [reorderingFor, setReorderingFor] = useState<Set<string>>(new Set())
+  const [rowError, setRowError] = useState<
+    | { id: string; kind: 'nameRequired' | 'priceInvalid' }
+    | { id: string; kind: 'server'; err: unknown; fallback: 'err_optionSave' | 'err_optionReorder'; name?: string }
+    | null
+  >(null)
 
   // `quiet`: reîncărcarea de după o acțiune păstrează lista pe ecran (înainte
   // fiecare bifă golea totul într-un schelet și pagina sărea sus).
@@ -395,6 +408,97 @@ export default function ModifiersTab({
     await load(true)
   }
 
+  // ── Lotul C4c: editarea pe loc și ordinea opțiunilor ──────────────────
+  // Înainte o opțiune se putea doar adăuga, marca și șterge: un preț greșit
+  // cerea ștergerea (cu traducerile ei) și re-crearea la coada listei, iar
+  // ordinea văzută de oaspete (`display_order`) era cea a creării, fără nicio
+  // cale de a o schimba.
+  function patchOption(groupId: string, optionId: string, patch: Partial<ModifierOption>) {
+    setGroups((gs) =>
+      gs.map((g) =>
+        g.id !== groupId
+          ? g
+          : { ...g, modifier_options: g.modifier_options.map((x) => (x.id === optionId ? { ...x, ...patch } : x)) },
+      ),
+    )
+  }
+
+  async function saveOption(groupId: string, o: ModifierOption, draft: ItemDraft) {
+    const v = validateItemEdit(draft, OPTION_PRICE_RULES)
+    if (!v.ok) {
+      // Eroarea de validare rămâne în editor, lângă câmpuri.
+      setRowError({ id: o.id, kind: v.error === 'priceInvalid' ? 'priceInvalid' : 'nameRequired' })
+      return
+    }
+    setRowError(null)
+    setEditingOption(null)
+    if (v.name === o.name && v.price === Number(o.price_delta)) return
+    // Optimist: lista arată imediat valorile noi; la refuz revin cele vechi,
+    // cu mesajul sub rând (un UPDATE refuzat de RLS = 0 rânduri, fără eroare).
+    patchOption(groupId, o.id, { name: v.name, price_delta: v.price })
+    const e = zeroRowsAsDenied(
+      await supabase
+        .from('modifier_options')
+        .update({ name: v.name, price_delta: v.price })
+        .eq('id', o.id)
+        .select('id'),
+    )
+    if (e) {
+      patchOption(groupId, o.id, { name: o.name, price_delta: o.price_delta })
+      setRowError({ id: o.id, kind: 'server', err: e, fallback: 'err_optionSave', name: o.name })
+    }
+  }
+
+  // Garda adevărată contra dublului click: starea `reorderingFor` dezactivează
+  // butoanele abia la randarea următoare. O mulțime MUTABILĂ, stabilă pe toată
+  // viața componentei (inițializatorul leneș rulează o singură dată).
+  const [reorderBusy] = useState(() => new Set<string>())
+  async function moveOption(groupId: string, optionId: string, dir: -1 | 1) {
+    if (reorderBusy.has(groupId)) return
+    const g = groups.find((x) => x.id === groupId)
+    if (!g) return
+    const moved = moveInOrder(g.modifier_options, optionId, dir)
+    if (!moved) return
+    const prev = g.modifier_options
+    const setOpts = (opts: ModifierOption[]) =>
+      setGroups((gs) => gs.map((x) => (x.id === groupId ? { ...x, modifier_options: opts } : x)))
+    reorderBusy.add(groupId)
+    setReorderingFor((s) => new Set(s).add(groupId))
+    setRowError(null)
+    setOpts(moved.items)
+    let failure: { message: string; code: string } | null = null
+    // Pe rând, nu în paralel: la primul refuz ne oprim (nu mai scriem peste).
+    for (const u of moved.updates) {
+      failure = zeroRowsAsDenied(
+        await supabase
+          .from('modifier_options')
+          .update({ display_order: u.display_order })
+          .eq('id', u.id)
+          .select('id'),
+      )
+      if (failure) break
+    }
+    if (failure) {
+      setOpts(prev)
+      setRowError({ id: groupId, kind: 'server', err: failure, fallback: 'err_optionReorder' })
+      // O parte din poziții poate fi deja scrisă: lista se aliniază cu serverul.
+      await load(true)
+    }
+    reorderBusy.delete(groupId)
+    setReorderingFor((s) => {
+      const n = new Set(s)
+      n.delete(groupId)
+      return n
+    })
+  }
+
+  function rowErrorText(id: string): string | null {
+    if (rowError == null || rowError.id !== id) return null
+    if (rowError.kind !== 'server')
+      return rowError.kind === 'nameRequired' ? t('err_nameRequired') : t('edit_priceInvalid')
+    return describeModifierError(rowError.err, mt, tc, t(rowError.fallback, { name: rowError.name ?? '' }))
+  }
+
   function openPicker(g: ModifierGroup) {
     setPickFor(g)
     setPicked(new Set(groupProducts[g.id] ?? []))
@@ -596,11 +700,34 @@ export default function ModifiersTab({
                 </button>
               </div>
             </div>
-            {g.modifier_options.map((o) => (
+            {g.modifier_options.map((o, oi) =>
+              editingOption === o.id ? (
+                <div
+                  key={o.id}
+                  style={{ padding: '8px 12px', background: D.s3, borderRadius: 8, marginBottom: 4 }}
+                >
+                  <InlineItemEditor
+                    initial={{ name: o.name, price: priceEditText(Number(o.price_delta), true), emoji: '' }}
+                    labels={{
+                      name: t('opt_editName'),
+                      price: t('opt_editPrice'),
+                      save: tc.t('save'),
+                      cancel: tc.t('cancel'),
+                    }}
+                    error={rowError?.id === o.id && rowError.kind !== 'server' ? rowErrorText(o.id) : null}
+                    onSubmit={(d) => saveOption(g.id, o, d)}
+                    onCancel={() => {
+                      setEditingOption(null)
+                      setRowError(null)
+                    }}
+                  />
+                </div>
+              ) : (
               <div
                 key={o.id}
                 style={{
                   display: 'flex',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
                   gap: 10,
                   padding: '8px 12px',
@@ -629,6 +756,36 @@ export default function ModifiersTab({
                       ? t('price_minus', { amount: Math.abs(o.price_delta).toLocaleString(numberLocale) })
                       : t('price_included')}
                 </span>
+                {/* Ordinea văzută de oaspete (lotul C4c): sus/jos, fără tragere. */}
+                <ReorderButtons
+                  upLabel={t('opt_up', { name: o.name })}
+                  downLabel={t('opt_down', { name: o.name })}
+                  canUp={oi > 0}
+                  canDown={oi < g.modifier_options.length - 1}
+                  busy={reorderingFor.has(g.id)}
+                  onMove={(dir) => void moveOption(g.id, o.id, dir)}
+                />
+                <button
+                  aria-label={t('opt_edit', { name: o.name })}
+                  title={tc.t('edit')}
+                  onClick={() => {
+                    setRowError(null)
+                    setEditingOption(o.id)
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: D.t2,
+                    minWidth: 44,
+                    minHeight: 44,
+                  }}
+                >
+                  <Icon name="edit" size={14} />
+                </button>
                 <button
                   onClick={() => void toggleOption(o.id, o.is_available)}
                   aria-label={o.is_available ? t('opt_markUnavailable') : t('opt_markAvailable')}
@@ -665,7 +822,17 @@ export default function ModifiersTab({
                   <Icon name="trash" size={14} />
                 </button>
               </div>
-            ))}
+              ),
+            )}
+            {/* Refuzul serverului la editare/reordonare (lotul C4c): în cardul
+                grupului, după ce lista a revenit la valorile de dinainte. */}
+            {rowError != null &&
+            rowError.kind === 'server' &&
+            (rowError.id === g.id || g.modifier_options.some((o) => o.id === rowError.id)) ? (
+              <div role="alert" style={{ color: D.red, fontSize: '0.76rem', margin: '4px 0' }}>
+                {rowErrorText(rowError.id)}
+              </div>
+            ) : null}
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <input
                 value={draftFor(g.id).name}
