@@ -26,6 +26,10 @@ const de: Translation<typeof ro> = {
   extraTr_desc:
     'Sie haben Übersetzungen für Extras eingegeben, ohne „Übersetzungen speichern“ zu drücken. Sie werden separat gespeichert und gehen verloren, wenn das Formular geschlossen wird.',
   extraTr_confirm: 'Formular ohne sie speichern',
+  extraEdit_title: 'Die Änderungen am Extra sind nicht gespeichert',
+  extraEdit_desc:
+    'Sie haben ein Extra geändert, ohne daneben auf „Speichern“ zu drücken. Es wird separat gespeichert und geht verloren, wenn das Formular geschlossen wird.',
+  extraEdit_confirm: 'Formular ohne sie speichern',
   val_nameRequired: 'Der Produktname ist erforderlich',
   val_priceNegative: 'Der Preis darf nicht negativ sein',
   val_priceInvalid: 'Der Preis ist keine gültige Zahl (z. B. 12,50)',
@@ -183,6 +187,16 @@ const de: Translation<typeof ro> = {
   extra_name: 'Name des Extras',
   extra_namePh: 'Extra Käse',
   extra_price: 'Preis des Extras (lei)',
+  extra_edit: 'Extra {name} bearbeiten',
+  extra_editName: 'Name dieses Extras',
+  extra_editPrice: 'Preis dieses Extras (lei)',
+  extra_editEmoji: 'Emoji dieses Extras',
+  extra_markOff: 'Extra {name} als nicht verfügbar markieren',
+  extra_markOn: 'Extra {name} als verfügbar markieren',
+  extra_unavailable: 'Nicht verfügbar',
+  extra_nameRequired: 'Der Name des Extras ist erforderlich',
+  extra_nameTooLong: 'Der Name des Extras darf höchstens 100 Zeichen haben',
+  extra_priceInvalid: 'Der Preis muss eine Zahl ab 0 sein (z. B. 4,50)',
   add: '+ Hinzufügen',
 
   recipe_title: 'Rezept (verbrauchte Zutaten)',
@@ -212,6 +226,8 @@ const de: Translation<typeof ro> = {
 
   err_extraAdd: 'Das Extra konnte nicht hinzugefügt werden.',
   err_extraDelete: 'Das Extra konnte nicht gelöscht werden.',
+  err_extraSave: 'Das Extra konnte nicht gespeichert werden.',
+  err_extraReorder: 'Die Reihenfolge der Extras konnte nicht gespeichert werden.',
   err_groupsSave: 'Die Optionen des Produkts konnten nicht gespeichert werden.',
   err_recipeSave: 'Das Rezept konnte nicht gespeichert werden.',
   err_ingredientDelete: 'Die Zutat konnte nicht gelöscht werden.',

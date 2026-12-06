@@ -26,6 +26,10 @@ const fr: Translation<typeof ro> = {
   extraTr_desc:
     'Vous avez saisi des traductions de suppléments sans cliquer sur « Enregistrer les traductions ». Elles s’enregistrent séparément et seront perdues à la fermeture de la fiche.',
   extraTr_confirm: 'Enregistrer la fiche sans elles',
+  extraEdit_title: 'Les modifications du supplément ne sont pas enregistrées',
+  extraEdit_desc:
+    'Vous avez modifié un supplément sans cliquer sur « Enregistrer » à côté. Il s’enregistre séparément et sera perdu à la fermeture de la fiche.',
+  extraEdit_confirm: 'Enregistrer la fiche sans elles',
   val_nameRequired: 'Le nom du produit est obligatoire',
   val_priceNegative: 'Le prix ne peut pas être négatif',
   val_priceInvalid: 'Le prix n’est pas un nombre valide (ex. 12,50)',
@@ -185,6 +189,16 @@ const fr: Translation<typeof ro> = {
   extra_name: 'Nom du supplément',
   extra_namePh: 'Supplément fromage',
   extra_price: 'Prix du supplément (lei)',
+  extra_edit: 'Modifier le supplément {name}',
+  extra_editName: 'Nom de ce supplément',
+  extra_editPrice: 'Prix de ce supplément (lei)',
+  extra_editEmoji: 'Emoji de ce supplément',
+  extra_markOff: 'Marquer le supplément {name} comme indisponible',
+  extra_markOn: 'Marquer le supplément {name} comme disponible',
+  extra_unavailable: 'Indisponible',
+  extra_nameRequired: 'Le nom du supplément est obligatoire',
+  extra_nameTooLong: 'Le nom du supplément compte au plus 100 caractères',
+  extra_priceInvalid: 'Le prix doit être un nombre à partir de 0 (ex. 4,50)',
   add: '+ Ajouter',
 
   recipe_title: 'Recette (ingrédients consommés)',
@@ -213,6 +227,8 @@ const fr: Translation<typeof ro> = {
 
   err_extraAdd: 'Impossible d’ajouter le supplément.',
   err_extraDelete: 'Impossible de supprimer le supplément.',
+  err_extraSave: 'Impossible d’enregistrer le supplément.',
+  err_extraReorder: 'Impossible d’enregistrer l’ordre des suppléments.',
   err_groupsSave: 'Impossible d’enregistrer les options du produit.',
   err_recipeSave: 'Impossible d’enregistrer la recette.',
   err_ingredientDelete: 'Impossible de supprimer l’ingrédient.',

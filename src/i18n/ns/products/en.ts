@@ -24,6 +24,10 @@ const en: Translation<typeof ro> = {
   extraTr_desc:
     'You typed translations for extras without pressing “Save translations”. They are saved separately and will be lost when the form closes.',
   extraTr_confirm: 'Save the form without them',
+  extraEdit_title: 'The extra’s changes are not saved',
+  extraEdit_desc:
+    'You changed an extra without pressing the “Save” button next to it. It is saved separately and will be lost when the form closes.',
+  extraEdit_confirm: 'Save the form without them',
   val_nameRequired: 'The product name is required',
   val_priceNegative: 'The price cannot be negative',
   val_priceInvalid: 'The price is not a valid number (e.g. 12.50)',
@@ -175,6 +179,16 @@ const en: Translation<typeof ro> = {
   extra_name: 'Extra name',
   extra_namePh: 'Extra cheese',
   extra_price: 'Extra price (lei)',
+  extra_edit: 'Edit the extra {name}',
+  extra_editName: 'Name of the extra',
+  extra_editPrice: 'Price of the extra (lei)',
+  extra_editEmoji: 'Emoji of the extra',
+  extra_markOff: 'Mark the extra {name} as unavailable',
+  extra_markOn: 'Mark the extra {name} as available',
+  extra_unavailable: 'Unavailable',
+  extra_nameRequired: 'The extra’s name is required',
+  extra_nameTooLong: 'The extra’s name can have at most 100 characters',
+  extra_priceInvalid: 'The price must be a number from 0 upwards (e.g. 4.50)',
   add: '+ Add',
 
   recipe_title: 'Recipe (ingredients used)',
@@ -202,6 +216,8 @@ const en: Translation<typeof ro> = {
 
   err_extraAdd: 'We couldn’t add the extra.',
   err_extraDelete: 'We couldn’t delete the extra.',
+  err_extraSave: 'We couldn’t save the extra.',
+  err_extraReorder: 'We couldn’t save the order of the extras.',
   err_groupsSave: 'We couldn’t save the product’s options.',
   err_recipeSave: 'We couldn’t save the recipe.',
   err_ingredientDelete: 'We couldn’t delete the ingredient.',
