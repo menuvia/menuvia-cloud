@@ -28,6 +28,7 @@ import { Skeleton } from './ui/Skeleton'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { DEFAULT_RESTAURANT_TZ, isoToZonedYMD, toZonedYMD, zonedDayRange } from '../lib/dates'
 import { patchPdfDiacritics } from '../lib/pdf'
+import { fetchDailyPaymentsByMethod } from '../lib/dailyPayments'
 import {
   fetchWaiterSales,
   fetchHourlySales,
@@ -326,27 +327,15 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       const breakdownP: Promise<Record<string, unknown>[] | null> = fiscalReports
         ? (async () => {
             try {
-              // Paginat ca restul interogărilor din tab: PostgREST trunchiază
-              // TĂCUT la `max-rows` (1000). View-ul dă un rând pe zi, deci un
-              // interval personalizat mai lung de 1000 de zile s-ar tăia — și,
-              // fiindcă reziduul se pliază în „Alte metode", TOTALUL ar continua
-              // să închidă, deci nimic n-ar arăta stricat: doar cash/card/
-              // tichete/online ar fi subevaluate. `day` e unic per restaurant,
-              // deci e o ordine total-deterministă pentru paginare.
-              return await fetchAllPages<Record<string, unknown>>((lo, hi) =>
-                supabase
-                  .from('v_daily_payments_by_method')
-                  .select(
-                    'cash_revenue, card_revenue, voucher_revenue, online_revenue, other_revenue, total_revenue',
-                  )
-                  .eq('restaurant_id', restaurantId)
-                  .gte('day', range.from)
-                  .lte('day', range.to)
-                  .order('day', { ascending: true })
-                  .range(lo, hi),
-              )
+              // RPC-ul sargabil din mig 268 (lotul C6b), cu fallback pe view
+              // DOAR când funcția lipsește (PGRST202) — lib/dailyPayments.ts.
+              // Ambele căi sunt paginate: PostgREST trunchiază TĂCUT la
+              // `max-rows` (1000), iar fiindcă reziduul se pliază în „Alte
+              // metode", TOTALUL ar continua să închidă, deci nimic n-ar arăta
+              // stricat: doar cash/card/tichete/online ar fi subevaluate.
+              return await fetchDailyPaymentsByMethod(restaurantId, range.from, range.to)
             } catch {
-              // View-ul apare abia cu mig 267, iar frontend-ul se deployează
+              // Sursa unică apare abia cu mig 267, iar frontend-ul se deployează
               // ÎNAINTEA migrației (ca peste tot în repo) — `null` = „nu am sursa
               // unică", nu „zero lei".
               return null

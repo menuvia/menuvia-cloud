@@ -1,0 +1,151 @@
+// InvoicesTab — lista pe pagini și căutarea (lotul C6b). Înainte fila cerea
+// o singură dată primele 50 de facturi: a 51-a nu se mai vedea nicăieri.
+// Mock-urile oglindesc InvoicesTab.polling.test.tsx (doar I/O-ul e fals).
+//   C6BI7  prima pagină cere 51 (50 + una ca să știe că mai sunt), afișează 50
+//          și butonul „Încarcă mai multe facturi”; apăsat, re-cere prefixul de
+//          101 de la 0 (nu pe offset), lista crește FĂRĂ schelet, iar butonul
+//          dispare când nu mai sunt. Mutațiile care pică: limita fixă de 50
+//          (butonul nu apare); paginarea pe offset (`listInvoices(r, 51, 50)`).
+//   C6BI8  căutarea după număr / client / CUI filtrează lista încărcată și spune
+//          că acoperă doar facturile încărcate cât mai sunt; fără potrivire →
+//          mesajul de „nicio factură”. Mutația care pică: căutarea ignorată.
+//   C6BI9  schimbarea restaurantului pornește iar de la prima pagină și fără
+//          termenul căutat la celălalt. Mutația care pică: `pages`/`query`
+//          nelegate de restaurant (r2 cerut cu 101, lista lui r2 ascunsă).
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import type { Invoice, OblioConfig } from '../../lib/invoices'
+
+vi.mock('../../lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
+vi.mock('../../lib/invoices', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/invoices')>()),
+  fetchOblioConfig: vi.fn(),
+  listInvoices: vi.fn(),
+  saveOblioConfig: vi.fn(),
+  deleteOblioConfig: vi.fn(),
+  cancelInvoice: vi.fn(),
+}))
+
+import InvoicesTab from '../InvoicesTab'
+import { ToastProvider } from '../ui/Toast'
+import { fetchOblioConfig, listInvoices } from '../../lib/invoices'
+
+const fetchConfigMock = vi.mocked(fetchOblioConfig)
+const listMock = vi.mocked(listInvoices)
+
+const CONFIG: OblioConfig = {
+  restaurant_id: 'r1',
+  api_email: 'contabil@exemplu.ro',
+  company_cif: 'RO12345678',
+  company_name: 'Exemplu SRL',
+  company_address: null,
+  company_state: null,
+  company_city: null,
+  default_series: 'MENU',
+  vat_included: true,
+  send_email: true,
+  language: 'RO',
+  is_active: true,
+  test_mode: false,
+}
+
+// Facturi EMISE (fără poll): numerotate descrescător, ca ordinea serverului.
+function invoices(n: number, prefix = 'Client'): Invoice[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `${prefix}-${i}`,
+    order_id: `o-${i}`,
+    customer_name: `${prefix} ${i}`,
+    customer_cif: i === 3 ? 'RO87654321' : null,
+    is_b2b: i === 3,
+    total_with_vat: 10 + i,
+    oblio_series: 'MENU',
+    oblio_number: String(1000 - i),
+    oblio_link: null,
+    status: 'issued' as const,
+    last_error: null,
+    issued_at: null,
+    created_at: '2026-10-20T10:00:00Z',
+    has_einvoice: false,
+  }))
+}
+
+const LOAD_MORE = 'Încarcă mai multe facturi'
+const SEARCH = 'Caută factura'
+
+function tab(restaurantId: string) {
+  return (
+    <ToastProvider>
+      <InvoicesTab restaurantId={restaurantId} restaurantName="Bistro" />
+    </ToastProvider>
+  )
+}
+
+beforeEach(() => {
+  fetchConfigMock.mockReset().mockResolvedValue(CONFIG)
+  listMock.mockReset()
+})
+
+describe('InvoicesTab — pagini și căutare', () => {
+  it('C6BI7: încarcă mai multe re-cere prefixul, fără schelet', async () => {
+    const all = invoices(70)
+    listMock.mockImplementation(async (_r, limit) => all.slice(0, limit))
+    render(tab('r1'))
+    await screen.findByText('Client 0')
+    expect(listMock).toHaveBeenLastCalledWith('r1', 51, 0)
+    expect(screen.getByText('Client 49')).toBeInTheDocument()
+    expect(screen.queryByText('Client 50')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    // Lista rămâne pe ecran cât se încarcă pagina următoare.
+    expect(document.querySelector('.skeleton')).toBeNull()
+    expect(screen.getByText('Client 0')).toBeInTheDocument()
+    expect(await screen.findByText('Client 69')).toBeInTheDocument()
+    expect(listMock).toHaveBeenLastCalledWith('r1', 101, 0)
+    expect(screen.queryByRole('button', { name: LOAD_MORE })).toBeNull()
+  })
+
+  it('C6BI8: căutarea după număr, client și CUI', async () => {
+    const all = invoices(70)
+    listMock.mockImplementation(async (_r, limit) => all.slice(0, limit))
+    render(tab('r1'))
+    await screen.findByText('Client 0')
+    const search = screen.getByLabelText(SEARCH)
+
+    fireEvent.change(search, { target: { value: 'MENU-993' } })
+    expect(screen.getByText('Client 7')).toBeInTheDocument()
+    expect(screen.queryByText('Client 0')).toBeNull()
+    expect(screen.getByText('1 factură găsită din cele 50 încărcate')).toBeInTheDocument()
+    // Mai sunt facturi neîncărcate: căutarea o spune.
+    expect(screen.getByText(/Căutarea acoperă doar facturile încărcate/)).toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: 'ro 8765' } })
+    expect(screen.getByText('Client 3')).toBeInTheDocument()
+    expect(screen.queryByText('Client 7')).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'client 12' } })
+    expect(screen.getByText('Client 12')).toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: 'nimeni' } })
+    expect(screen.getByText('Nicio factură nu se potrivește căutării.')).toBeInTheDocument()
+
+    // Control: textul golit readuce toată lista.
+    fireEvent.change(search, { target: { value: '' } })
+    expect(screen.getByText('Client 0')).toBeInTheDocument()
+    expect(screen.getByText('Client 49')).toBeInTheDocument()
+  })
+
+  it('C6BI9: alt restaurant — prima pagină, fără termenul căutat', async () => {
+    listMock.mockImplementation(async (r, limit) => invoices(70, r === 'r1' ? 'Client' : 'Altul').slice(0, limit))
+    const view = render(tab('r1'))
+    await screen.findByText('Client 0')
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    await screen.findByText('Client 69')
+    fireEvent.change(screen.getByLabelText(SEARCH), { target: { value: 'Client 5' } })
+
+    view.rerender(tab('r2'))
+    expect(await screen.findByText('Altul 0')).toBeInTheDocument()
+    expect(listMock).toHaveBeenLastCalledWith('r2', 51, 0)
+    expect(screen.getByLabelText(SEARCH)).toHaveValue('')
+    expect(screen.getByText('Altul 49')).toBeInTheDocument()
+  })
+})

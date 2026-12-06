@@ -37,7 +37,7 @@ vi.mock('../../lib/supabase', () => ({
   supabase: {
     from: (table: string) => {
       const b: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'gte', 'order', 'limit']) b[m] = () => b
+      for (const m of ['select', 'eq', 'gte', 'lte', 'order', 'limit']) b[m] = () => b
       b.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
         Promise.resolve(h.result(table)).then(ok, ko)
       return b
@@ -192,7 +192,10 @@ describe('Statistici în limba personalului', () => {
 
   it('AY1: fără provider, româna de dinainte', async () => {
     const { container } = render(tree(null, tab(nextId())))
-    expect(await screen.findByText('Ultimele 30 zile')).toBeInTheDocument()
+    // Antetul perioadei se vede și în timpul încărcării (lotul C6b): întâi
+    // datele, apoi eticheta.
+    await screen.findByText('Venit pe zi')
+    expect(screen.getByText('Ultimele 30 zile')).toBeInTheDocument()
     for (const d of [7, 14, 30]) expect(screen.getByRole('button', { name: `${d} zile` })).toBeInTheDocument()
     for (const s of ['Comenzi', 'Venit', 'Bon mediu', 'Rata QR', 'Venit pe zi', 'Comenzi pe zi'])
       expect(screen.getAllByText(s).length, s).toBeGreaterThan(0)
@@ -214,7 +217,8 @@ describe('Statistici în limba personalului', () => {
 
   it('AY2: fila în engleză, fără resturi românești', async () => {
     const { container } = render(tree('en', tab(nextId())))
-    expect(await screen.findByText('Last 30 days')).toBeInTheDocument()
+    await screen.findByText('Revenue per day')
+    expect(screen.getByText('Last 30 days')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '7 days' })).toBeInTheDocument()
     expect(screen.getByText('Average ticket')).toBeInTheDocument()
     expect(screen.getByText('Revenue per day')).toBeInTheDocument()
@@ -232,14 +236,16 @@ describe('Statistici în limba personalului', () => {
 
   it('AY3: germana și franceza', async () => {
     const de = render(tree('de', tab(nextId())))
-    expect(await screen.findByText('Letzte 30 Tage')).toBeInTheDocument()
+    await screen.findByText('Durchschnittsbon')
+    expect(screen.getByText('Letzte 30 Tage')).toBeInTheDocument()
     expect(screen.getAllByText('03.11.')).toHaveLength(2)
     expect(screen.getByText('Durchschnittsbon')).toBeInTheDocument()
     expect(screen.getByText('Essensgutscheine')).toBeInTheDocument()
     expect(romanianLeftovers(nodeText(de.container), 'de')).toEqual([])
     de.unmount()
     const fr = render(tree('fr', tab(nextId())))
-    expect(await screen.findByText('30 derniers jours')).toBeInTheDocument()
+    await screen.findByText('Ticket moyen')
+    expect(screen.getByText('30 derniers jours')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '14 jours' })).toBeInTheDocument()
     expect(screen.getByText('Ticket moyen')).toBeInTheDocument()
     expect(screen.getAllByText('03/11')).toHaveLength(2)
