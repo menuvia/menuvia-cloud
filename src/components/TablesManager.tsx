@@ -16,6 +16,8 @@ import { Button } from './ui/Button'
 import { useToast, Toast } from './_dashboard/sharedUI'
 import { EmptyState } from './ui/EmptyState'
 import { Skeleton } from './ui/Skeleton'
+import { confirm as confirmDeactivate } from './ui/confirm'
+import { tableInUseBlockers, type TableDeleteBlocker } from '../lib/tableDelete'
 import type { Restaurant } from '../hooks/useData'
 import { publicBaseUrl, siteHost } from '../lib/domain'
 import { downloadQrPdf, QR_PDF_NO_CARDS_HINT, type QrPdfFormat } from '../lib/qrPdf'
@@ -70,6 +72,18 @@ const inp: React.CSSProperties = {
   boxSizing: 'border-box',
 }
 // Slug-ul mesei (DATĂ, `masa`/`masa-N` în orice limbă): lib/tableSlug.ts.
+
+// Lotul C5c: codul blocantului (DETAIL-ul refuzului `table_in_use`, mig 336)
+// → textul lui din namespace-ul `tables`.
+const IN_USE_KEY: Record<
+  TableDeleteBlocker,
+  'inUse_openOrders' | 'inUse_openSession' | 'inUse_reservations' | 'inUse_onlinePayments'
+> = {
+  open_orders: 'inUse_openOrders',
+  open_session: 'inUse_openSession',
+  reservations: 'inUse_reservations',
+  online_payments: 'inUse_onlinePayments',
+}
 
 // ── QR helpers — all local, no external API ─────────────────
 // Baza: pe .ro EXACT ca înainte (`VITE_APP_URL || origin`); pe un host .com tot
@@ -638,14 +652,58 @@ export default function TablesManager({
     }
   }
 
+  // Lotul C5c: serverul refuză ștergerea unei mese folosite (comenzi deschise,
+  // sesiune QR deschisă, rezervări viitoare, plăți online — mig 336). Spunem
+  // CE o blochează și oferim dezactivarea, care păstrează istoricul.
+  const offerDeactivation = async (id: string, blockers: TableDeleteBlocker[]) => {
+    const table = tables.find((x) => x.id === id)
+    const name = table?.name ?? ''
+    const list = blockers.map((b) => tm.t(IN_USE_KEY[b])).join(', ')
+    if (table && !table.is_active) {
+      toast(
+        list ? tm.t('inUse_inactive', { name, list }) : tm.t('inUse_inactiveGeneric', { name }),
+        'error',
+      )
+      return
+    }
+    const ok = await confirmDeactivate({
+      title: tm.t('inUse_title', { name }),
+      description: list ? tm.t('inUse_desc', { list }) : tm.t('inUse_descGeneric'),
+      confirmLabel: tm.t('inUse_deactivate'),
+      cancelLabel: tc.t('cancel'),
+    })
+    if (!ok) return
+    try {
+      const denied = zeroRowsAsDenied(
+        await supabase.from('tables').update({ is_active: false }).eq('id', id).select('id'),
+      )
+      if (denied) {
+        toast(describeStaffError(denied, tc, { fallback: tm.t('toast_updateFailed') }), 'error')
+      } else {
+        toast(tm.t('toast_deactivated'))
+        await load()
+      }
+    } catch (e) {
+      toast(describeStaffError(e, tc, { fallback: tm.t('toast_updateFailed') }), 'error')
+    }
+  }
+
   const handleDelete = async () => {
     if (!delId) return
     try {
       // `.select('id')`: un DELETE refuzat de RLS întoarce 0 rânduri FĂRĂ
       // eroare — fără numărare, „Masă ștearsă" apărea pe o masă care rămânea.
-      const denied = zeroRowsAsDenied(
-        await supabase.from('tables').delete().eq('id', delId).select('id'),
-      )
+      const res = await supabase.from('tables').delete().eq('id', delId).select('id')
+      // Refuzul „masa e folosită” (hint + DETAIL) se citește din eroarea
+      // BRUTĂ: `zeroRowsAsDenied` păstrează doar mesajul și codul.
+      const blockers = tableInUseBlockers(res.error)
+      if (blockers) {
+        const id = delId
+        setDelId(null)
+        await offerDeactivation(id, blockers)
+        return
+      }
+      const denied = zeroRowsAsDenied(res)
       if (denied) {
         toast(describeStaffError(denied, tc, { fallback: tm.t('toast_deleteFailed') }), 'error')
       } else {
