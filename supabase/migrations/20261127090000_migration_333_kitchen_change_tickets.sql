@@ -161,6 +161,23 @@ alter table public.kitchen_tickets
 -- `bridge_get_pending_tickets` ȘI comparația „tichet mai vechi” din
 -- `bridge_claim_ticket` (§3c); `created_at` rămâne doar informativ.
 -- Rândurile existente primesc numere în ordinea veche (created_at, id).
+--
+-- Concurența reală (recenzia CodeRabbit pe c2e9b60) cere DOUĂ sesiuni, iar
+-- suita KC rulează într-o singură tranzacție cu rollback — o fixtură COMISĂ
+-- (cerută de dblink) ar rămâne în baza partajată a CI-ului la un eșec la
+-- mijloc. Ca la mig 273/282, s-a verificat MANUAL, cu două sesiuni psql
+-- concurente pe replay-ul local (`KEEP=1 bash scripts/verify-migrations-local.sh`,
+-- PG 16; fixtura KC comisă, comanda cu originalul tipărit). Procedura: A face
+-- `begin` PRIMA (now() = 08:58:10.162), doarme 1 s; B face `begin` la +0,4 s,
+-- cheamă update_order_items (+Cola) și ține lacătul comenzii 2 s; A cheamă
+-- update_order_items (+Pizza) la 08:58:11.164 și se BLOCHEAZĂ; B comite la
+-- 08:58:12.587, A primește lacătul (08:58:12.612) și comite. Rezultat cu
+-- `nextval`: B queue_seq 4, A queue_seq 5; coada bridge-ului dă [B, A], iar
+-- claim-ul lui A cât B e `pending` → `earlier_ticket_open`. MUTAȚIA
+-- (`queue_seq` implicit = microsecundele lui now(), adică startul
+-- tranzacției): A 1796547505243844 < B 1796547505646759 → coada dă [A, B] și
+-- claim-ul lui A reușește peste B — ordinea startului de tranzacție, nu a
+-- lacătului. Default-ul `nextval` restabilit după.
 create sequence if not exists public.kitchen_tickets_queue_seq as bigint;
 alter table public.kitchen_tickets add column if not exists queue_seq bigint;
 with ordered as (
@@ -1649,10 +1666,16 @@ begin
   if (select prosecdef from pg_proc where oid = c_hld)
      or position('e.status = ''error''' in v_src) = 0
      or position('BRIDGE_TIMEOUT' in v_src) = 0
+     -- scutirile: tichetul ȚINUT (retipărire / ANULAT) și tichetul ÎN EROARE
+     -- (retipărire — bucătăria are originalul; ANULAT — hârtie în plus). KC20 (f).
+     or position('not coalesce(p_is_reprint, false)' in v_src) = 0
+     or position('not coalesce(p_is_cancellation, false)' in v_src) = 0
+     or position('and not e.is_reprint' in v_src) = 0
+     or position('and not e.is_cancellation' in v_src) = 0
      or not exists (select 1 from pg_proc p, unnest(p.proconfig) c(e)
                      where p.oid = c_hld
                        and lower(regexp_replace(c.e, '[[:space:]]+', '', 'g')) = 'search_path=public,pg_temp') then
-    raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_held_by_error (INVOKER, error, scutirea BRIDGE_TIMEOUT)';
+    raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_held_by_error (INVOKER, error, scutirile BRIDGE_TIMEOUT / retipărire / ANULAT)';
   end if;
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
     if has_function_privilege(v_role, c_hld, 'execute') then
