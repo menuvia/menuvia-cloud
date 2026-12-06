@@ -19,8 +19,9 @@
 --   (3) o rezervare VIITOARE (pending/confirmed/seated) pierdea masa TĂCUT —
 --       clientul vine, masa nu mai e a lui, iar EXCLUDE-ul (121) nu mai apără
 --       intervalul;
---   (4) o plată online ÎN CURS (`created`/`processing`/`failed` — `failed` e
---       încă confirmabil, mig 207) era ștearsă: webhook-ul Stripe care vine
+--   (4) o plată online ÎN CURS (`processing`; `created`/`failed` CU intent
+--       atașat — `failed` e încă confirmabil, mig 207; `created` fără intent
+--       doar în fereastra begin→attach de 15 min, TTL-ul din 229) era ștearsă: webhook-ul Stripe care vine
 --       după aceea găsește `unknown_intent` în `settle_table_payment`, deci
 --       banii sunt luați de pe card și NU ajung în `order_payments` — clasa
 --       „bani fără bon”;
@@ -40,7 +41,10 @@
 -- verificările de token din begin_table_payment / begin_split_payment /
 -- get_table_bill (`v_tok.table_id <> v_sess.table_id`) ar da NULL = trecut pe
 -- o sesiune orfană — o slăbire a unui gate de bani, deci respinsă.
--- `canceled` nu blochează (nu s-au mișcat bani, intentul nu mai poate reuși).
+-- `canceled` nu blochează (nu s-au mișcat bani, intentul nu mai poate reuși);
+-- nici `created`/`failed` FĂRĂ intent mai vechi de 15 min (un „Plătește
+-- online” abandonat: niciun webhook nu mai poate veni pentru el, iar nimic nu-l
+-- mută vreodată în `canceled` — altfel masa n-ar mai putea fi ștearsă NICIODATĂ).
 --
 -- DEFINER (`public, pg_temp`): sub INVOKER, partenerul cu acces acordat nu
 -- vede comenzile/rezervările/plățile prin RLS (mig 286 — doar meniu + mese),
@@ -100,7 +104,16 @@ begin
       from public.table_payments tp
       join public.table_sessions s on s.id = tp.session_id
      where s.table_id = old.id
-       and tp.status in ('created', 'processing', 'failed', 'succeeded')
+       and (
+             tp.status in ('processing', 'succeeded')
+             -- created/failed sunt VII doar cu intent atașat (confirmabil, 207/292)
+             -- sau, fără intent, în fereastra begin→attach (TTL 15 min, 229):
+             -- un „Plătește online” abandonat nu mai poate primi webhook, deci
+             -- nu are voie să blocheze ștergerea pe veci.
+             or (tp.status in ('created', 'failed')
+                 and (tp.stripe_payment_intent_id is not null
+                      or tp.created_at > now() - interval '15 minutes'))
+           )
   ) then
     v_codes  := v_codes  || 'online_payments'::text;
     v_labels := v_labels || 'plăți online (în curs sau încasate)'::text;

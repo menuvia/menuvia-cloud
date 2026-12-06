@@ -8,17 +8,20 @@
 --
 --   TD1  fiecare blocant, pe masa LUI: comandă deschisă (new/served),
 --        sesiune QR deschisă, rezervare viitoare (pending/confirmed/seated),
---        plată online created/processing/failed/succeeded → P0001,
+--        plată online processing/succeeded, created/failed CU intent, created
+--        FĂRĂ intent dar mai nouă de 15 min (begin→attach) → P0001,
 --        hint `table_in_use`, DETAIL = EXACT codul, masa și dependenții intacți.
 --        [PICĂ: oricare `if exists` scos din funcție (= replay fără 336:
 --        ștergerea trece și cascada ia sesiunea/plata)]
 --   TD2  mai mulți blocanți → DETAIL îi listează pe toți, în ordinea fixă.
 --   TD3  ISTORICUL nu blochează (control pozitiv): comenzi closed/cancelled,
 --        rezervare trecută, rezervare viitoare ANULATĂ, sesiune închisă fără
---        plăți / cu plată `canceled` → ștergerea trece, comenzile și
+--        plăți / cu plată `canceled` / cu created+failed FĂRĂ intent mai vechi
+--        de 15 min (plată online abandonată) → ștergerea trece, comenzile și
 --        rezervările rămân cu `table_id` NULL (comportamentul de azi).
 --        [PICĂ: filtrul de status scos de pe comenzi/rezervări; `canceled`
---        adăugat în lista de plăți blocante; `ends_at > now()` scos]
+--        adăugat în lista de plăți blocante; `ends_at > now()` scos;
+--        created/failed blocante necondiționat (= codul de la b9a357b)]
 --   TD4  dezactivarea merge pe o masă blocată (owner), închide sesiunea
 --        deschisă (084), iar ștergerea rămâne refuzată (comanda e tot
 --        deschisă). [PICĂ: un gate pus din greșeală și pe UPDATE]
@@ -36,7 +39,11 @@
 -- scos (TD1), ramura `open_session` scoasă (TD1), `canceled` adăugat la plăți
 -- (TD3), filtrul de status scos de pe comenzi (TD3), `ends_at > now()` scos
 -- de pe rezervări (TD3), funcția SECURITY INVOKER (TD5), scutirea de erasure
--- scoasă (TD6), grant EXECUTE pentru authenticated (TD7).
+-- scoasă (TD6), grant EXECUTE pentru authenticated (TD7); recenzia pe
+-- b9a357b: predicatul vechi `status in (created,processing,failed,succeeded)`
+-- (TD3 — plata abandonată fără intent bloca pe veci), condiția de intent
+-- scoasă (TD1, failed CU intent mai vechi de 15 min), fereastra de 15 min
+-- scoasă (TD1, created fără intent proaspăt).
 -- =============================================================================
 
 begin;
@@ -99,10 +106,13 @@ insert into public.table_sessions (id, restaurant_id, table_id, status, closed_a
   ('336e0000-0000-4000-8000-000000000009', '336b0000-0000-4000-8000-000000000001', '336c0000-0000-4000-8000-000000000009', 'closed', now());
 
 -- Plăți: rândurile se re-pun pe status în TD1 (created/processing/failed/succeeded).
+-- `failed` e mai vechi de 15 min (mai jos): blochează DOAR prin intentul atașat.
 insert into public.table_payments (id, restaurant_id, session_id, order_ids, amount, stripe_payment_intent_id, status) values
   ('33690000-0000-4000-8000-000000000007', '336b0000-0000-4000-8000-000000000001', '336e0000-0000-4000-8000-000000000007', '{}', 10, 'pi_td336_7', 'processing'),
   ('33690000-0000-4000-8000-000000000008', '336b0000-0000-4000-8000-000000000001', '336e0000-0000-4000-8000-000000000008', '{}', 10, 'pi_td336_8', 'failed'),
   ('33690000-0000-4000-8000-000000000009', '336b0000-0000-4000-8000-000000000001', '336e0000-0000-4000-8000-000000000009', '{}', 10, 'pi_td336_9', 'succeeded');
+update public.table_payments set created_at = now() - interval '1 hour'
+ where id = '33690000-0000-4000-8000-000000000008';
 
 -- c10: comandă deschisă + sesiune deschisă + rezervare viitoare + plată created.
 insert into public.table_sessions (id, restaurant_id, table_id, status) values
@@ -126,6 +136,10 @@ insert into public.table_sessions (id, restaurant_id, table_id, status, closed_a
   ('336e0000-0000-4000-8000-000000000112', '336b0000-0000-4000-8000-000000000001', '336c0000-0000-4000-8000-000000000011', 'expired', now());
 insert into public.table_payments (id, restaurant_id, session_id, order_ids, amount, stripe_payment_intent_id, status) values
   ('33690000-0000-4000-8000-000000000111', '336b0000-0000-4000-8000-000000000001', '336e0000-0000-4000-8000-000000000112', '{}', 10, 'pi_td336_111', 'canceled');
+-- „Plătește online” abandonat: created/failed FĂRĂ intent, mai vechi de 15 min.
+insert into public.table_payments (id, restaurant_id, session_id, order_ids, amount, stripe_payment_intent_id, status, created_at) values
+  ('33690000-0000-4000-8000-000000000112', '336b0000-0000-4000-8000-000000000001', '336e0000-0000-4000-8000-000000000111', '{}', 10, null, 'created', now() - interval '1 hour'),
+  ('33690000-0000-4000-8000-000000000113', '336b0000-0000-4000-8000-000000000001', '336e0000-0000-4000-8000-000000000112', '{}', 10, null, 'failed',  now() - interval '1 hour');
 
 -- c12: comandă deschisă + sesiune deschisă (dezactivare).
 insert into public.table_sessions (id, restaurant_id, table_id, status) values
@@ -195,10 +209,20 @@ begin
   end loop;
 
   -- plată `created` (cazul lipsă din buclă): pe c7, fără să schimbăm restul.
-  update public.table_payments set status = 'created' where id = '33690000-0000-4000-8000-000000000007';
+  -- Mai vechi de 15 min, dar CU intent: intentul e confirmabil, deci blochează.
+  update public.table_payments set status = 'created', created_at = now() - interval '1 hour'
+   where id = '33690000-0000-4000-8000-000000000007';
   v := pg_temp.td_delete(v_owner, '336c0000-0000-4000-8000-000000000007');
   if v is distinct from 'P0001|table_in_use|online_payments' then
     raise exception 'TD1 FAIL (plată created): %', v;
+  end if;
+
+  -- plată `created` FĂRĂ intent, dar proaspătă (fereastra begin→attach, 15 min).
+  update public.table_payments set stripe_payment_intent_id = null, created_at = now()
+   where id = '33690000-0000-4000-8000-000000000007';
+  v := pg_temp.td_delete(v_owner, '336c0000-0000-4000-8000-000000000007');
+  if v is distinct from 'P0001|table_in_use|online_payments' then
+    raise exception 'TD1 FAIL (plată created fără intent, proaspătă): %', v;
   end if;
 
   -- Dependenții intacți (cascada NU a rulat).
