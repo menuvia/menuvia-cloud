@@ -11,6 +11,14 @@
 //   C2cS3  control pozitiv / gate: aceleași date cu modulul OPRIT → masa e
 //          „Liberă” și niciun rând de rezervare. Mutația care pică: gate-ul
 //          scos (rezervările afișate necondiționat).
+//   C2cS5  lista meselor NECUNOSCUTĂ (se încarcă / a picat / alt local):
+//          comanda de pe o masă din afara listei are card, dar FĂRĂ nota „nu
+//          mai e activă” (ar fi falsă) și CU „Adaugă la masă”. Mutația care
+//          pică: nota afișată indiferent de `tablesKnown`. Controlul pozitiv e
+//          C2cS1 (lista cunoscută → nota apare, butonul nu).
+//   C2cS6  o rezervare așezată de acum 2 ore, pe o masă fără comenzi deschise,
+//          NU mai face masa „Rezervată”; aceeași rezervare pe o masă cu
+//          comenzi rămâne afișată. Mutația care pică: `seated` fără limită.
 //   C2cS4  harta pe etaje: implicit primul etaj CU mese, comutator de etaje,
 //          iar masa nedesenată apare sub hartă („Nu sunt pe hartă:”) și se
 //          poate selecta. Mutația care pică: harta randată doar pe
@@ -63,6 +71,7 @@ function board(opts: {
   orders?: Order[]
   reservations?: BoardReservation[]
   floorLayout?: FloorLayout | null
+  tablesKnown?: boolean
 }): ReactNode {
   return (
     <Suspense fallback={null}>
@@ -74,6 +83,7 @@ function board(opts: {
         reservations={opts.reservations}
         timeZone="UTC"
         restaurantId="r1"
+        tablesKnown={opts.tablesKnown}
         onAddToTable={vi.fn()}
         renderOrderCard={(o) => <div>card-{o.id}</div>}
       />
@@ -107,6 +117,23 @@ describe('„Stadiu mese” — mesele care dispăreau', () => {
   })
 })
 
+describe('„Stadiu mese” — lista meselor necunoscută', () => {
+  it('C2cS5: fără listă cunoscută, nicio afirmație „nu mai e activă”', () => {
+    const off = makeOrder({
+      id: 'o-off',
+      table_id: 't9',
+      status: 'preparing',
+      total: 30,
+      created_at: new Date(Date.now() - 5 * MIN).toISOString(),
+      table: tbl('t9', 'Terasa 9'),
+    })
+    render(board({ tables: [], orders: [off], tablesKnown: false }))
+    expect(screen.getByText('Terasa 9')).toBeInTheDocument()
+    expect(screen.queryByText(/Masa nu mai e activă/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Adaugă la masă' })).toBeInTheDocument()
+  })
+})
+
 describe('„Stadiu mese” — rezervările', () => {
   const soon = (): BoardReservation => ({
     id: 'res1',
@@ -126,6 +153,36 @@ describe('„Stadiu mese” — rezervările', () => {
     expect(screen.getByText('Rezervate')).toBeInTheDocument()
     // Masa 1 rămâne liberă.
     expect(screen.getByText('Liberă')).toBeInTheDocument()
+  })
+
+  it('C2cS6: așezata de acum 2 ore nu ține o masă eliberată; pe o masă ocupată rămâne', () => {
+    h.reservationsOn = true
+    const seated = (id: string, table: string): BoardReservation => ({
+      id,
+      table_id: table,
+      status: 'seated',
+      starts_at: new Date(Date.now() - 120 * MIN).toISOString(),
+      ends_at: new Date(Date.now() + 30 * MIN).toISOString(),
+      updated_at: new Date(Date.now() - 118 * MIN).toISOString(),
+      customer_name: 'Ion Pop',
+      party_size: 4,
+    })
+    const busy = makeOrder({
+      id: 'o1',
+      table_id: 't1',
+      status: 'served',
+      total: 40,
+      created_at: new Date(Date.now() - 100 * MIN).toISOString(),
+    })
+    const { container } = render(
+      board({ reservations: [seated('s1', 't1'), seated('s2', 't2')], orders: [busy] }),
+    )
+    // Masa 2 (fără comenzi) e liberă, nu „Rezervată”.
+    expect(screen.queryByText('Rezervată')).not.toBeInTheDocument()
+    expect(screen.queryByText('Rezervate')).not.toBeInTheDocument()
+    expect(screen.getByText('Liberă')).toBeInTheDocument()
+    // Masa 1 (cu comandă) păstrează rândul rezervării.
+    expect(container.textContent?.match(/Așezați din rezervare · Ion Pop/g)).toHaveLength(1)
   })
 
   it('C2cS3: control — modulul oprit → nicio rezervare, ambele mese libere', () => {

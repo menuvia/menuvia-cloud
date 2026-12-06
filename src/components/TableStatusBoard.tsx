@@ -56,6 +56,11 @@ interface TableStatusBoardProps {
   // Restaurantul — pentru gate-ul pe modulul `reservations` (citit aici, ca
   // pagina să nu mai poarte încă un hook).
   restaurantId?: string | null
+  // Lista meselor e CUNOSCUTĂ (încărcată fără eroare). `false` = încă se
+  // încarcă / a picat / tocmai s-a schimbat restaurantul: o comandă pe o masă
+  // din afara listei NU primește atunci nota „nu mai e activă” (ar fi falsă).
+  // Lipsă = cunoscută (comportamentul de dinainte).
+  tablesKnown?: boolean
 }
 
 // Meta per stare: culoare, etichetă, icon. Ordinea de mai jos = și prioritatea
@@ -98,6 +103,8 @@ interface ComputedTable {
   // Masa nu e în lista panoului (dezactivată / lista necitită): cardul rămâne
   // pentru comenzile ei, dar fără „Adaugă la masă”.
   offList: boolean
+  // Nota „nu mai e activă” se afișează doar când lista meselor e cunoscută.
+  offListKnown: boolean
 }
 
 // Rândul rezervării de pe card: așezată, întârziată sau la ora ei.
@@ -210,7 +217,7 @@ const BoardTableCard = memo(function BoardTableCard({
           <span>{reservationLine(c.reservation, now, timeZone, t, tp)}</span>
         </div>
       )}
-      {c.offList && (
+      {c.offList && c.offListKnown && (
         <div style={{ fontSize: 12, color: D.amber, lineHeight: 1.4 }}>{t('board_offList')}</div>
       )}
 
@@ -251,7 +258,10 @@ const BoardTableCard = memo(function BoardTableCard({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {!c.offList && (
+            {/* Pe o masă din afara listei CUNOSCUTE nu se adaugă runde; cu lista
+                necunoscută butonul rămâne (WaiterEntry cade pe fluxul normal
+                dacă masa nu mai e activă). */}
+            {(!c.offList || !c.offListKnown) && (
               <button onClick={() => onAddToTable(c.id)} style={primaryBtn}>
                 <Icon name="plus" size={15} />
                 {t('board_addToTable')}
@@ -296,6 +306,7 @@ export default function TableStatusBoard({
   reservations,
   timeZone,
   restaurantId,
+  tablesKnown = true,
 }: TableStatusBoardProps) {
   const { t } = useT(waiterNs)
   // Rezervările apar pe mese DOAR cu modulul `reservations` pornit (default
@@ -327,7 +338,11 @@ export default function TableStatusBoard({
   // Grupăm comenzile deschise pe masă. Comenzile pe o masă care nu e în listă
   // (dezactivată / lista necitită) NU se mai pierd: primesc card propriu.
   const groups = groupBoardOrders(new Set(tables.map((tb) => tb.id)), orders)
-  const resvByTable = boardReservationsByTable(boardReservations ?? [], now)
+  // Mesele cu comenzi deschise (din listă sau nu): o rezervare așezată rămâne
+  // afișată pe ele oricât; fără comenzi, doar imediat după așezare.
+  const busyTableIds = new Set<string>(groups.byTable.keys())
+  for (const off of groups.offList) busyTableIds.add(off.id)
+  const resvByTable = boardReservationsByTable(boardReservations ?? [], now, busyTableIds)
 
   // Apeluri pending pe fiecare masă (bill = cere nota, prioritate peste chemarea simplă).
   const callByTable = new Map<string, 'bill' | 'waiter'>()
@@ -382,6 +397,7 @@ export default function TableStatusBoard({
       oldestIso,
       reservation,
       offList,
+      offListKnown: tablesKnown,
     }
   }
 
@@ -412,6 +428,7 @@ export default function TableStatusBoard({
       oldestIso,
       reservation: null,
       offList: false,
+      offListKnown: tablesKnown,
     })
   }
 
@@ -433,7 +450,7 @@ export default function TableStatusBoard({
   ).length
 
   return { computed, occupiedCount, freeCount, reservedCount, attentionCount }
-  }, [tables, orders, waiterCalls, boardReservations, now, t])
+  }, [tables, orders, waiterCalls, boardReservations, now, tablesKnown, t])
   const { computed, occupiedCount, freeCount, reservedCount, attentionCount } = derived
 
   // ATENȚIE: toate hook-urile ÎNAINTE de orice early-return (Rules of Hooks).

@@ -12,6 +12,14 @@
 //          dinainte (UPDATE direct, fără întrebare).
 //   C2cT5  control pozitiv: fără comenzi deschise dezactivarea nu întreabă și
 //          scrie `is_active: false`.
+//   C2cT6  ștergerea unei mese cu plăți online încasate / în curs spune câte
+//          rânduri pierde registrul (cascada 084 → 203) și trimite spre
+//          dezactivare; numărarea e scopată pe restaurant, pe masă (prin
+//          sesiune) și pe processing/succeeded. Mutația care pică: dialogul
+//          fără numărarea plăților (doar comenzile deschise).
+//   C2cT7  numărarea plăților picată NU e „zero”: dialogul spune că nu s-a
+//          putut verifica. Mutația care pică: `null` tratat ca 0. Controlul
+//          pozitiv e C2cT2 (zero plăți → niciun avertisment).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,6 +28,9 @@ import type { Restaurant } from '../../hooks/useData'
 const h = vi.hoisted(() => ({
   openCount: 0 as number | null,
   countError: null as { message: string } | null,
+  payCount: 0 as number | null,
+  payError: null as { message: string } | null,
+  payFilters: [] as Array<[string, string, string]>,
   orderFilters: [] as Array<[string, string, string]>,
   updates: [] as Array<Record<string, unknown>>,
   deletes: 0,
@@ -106,6 +117,25 @@ vi.mock('../../lib/supabase', () => {
           }
           return c
         }
+        if (table === 'table_payments') {
+          // select('id, table_sessions!inner(table_id)', {count, head})
+          //   .eq(restaurant).eq(sesiune.masă).in('status', […])
+          const c = {
+            select: (cols: string) => {
+              h.payFilters.push(['select', cols, ''])
+              return c
+            },
+            eq: (col: string, v: string) => {
+              h.payFilters.push(['eq', col, v])
+              return c
+            },
+            in: (col: string, v: string[]) => {
+              h.payFilters.push(['in', col, v.join(',')])
+              return Promise.resolve({ count: h.payCount, error: h.payError })
+            },
+          }
+          return c
+        }
         throw new Error('tabelă neașteptată: ' + table)
       },
       rpc: () => Promise.resolve({ data: null, error: null }),
@@ -127,6 +157,9 @@ beforeEach(() => {
   h.openCount = 0
   h.countError = null
   h.orderFilters = []
+  h.payCount = 0
+  h.payError = null
+  h.payFilters = []
   h.updates = []
   h.deletes = 0
   h.confirm.mockReset()
@@ -171,6 +204,30 @@ describe('Mese & QR — ștergerea unei mese cu comenzi deschise', () => {
     await openDelete()
     expect(
       await screen.findByText('Nu am putut verifica dacă masa are comenzi deschise.'),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('Mese & QR — ștergerea unei mese cu plăți online', () => {
+  it('C2cT6: dialogul numără plățile online pe care ștergerea le-ar pierde', async () => {
+    h.payCount = 2
+    await openDelete()
+    expect(
+      await screen.findByText(/Masa are 2 plăți online înregistrate\. Ștergerea le elimină/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Dezactivează masa în loc s-o ștergi/)).toBeInTheDocument()
+    expect(h.payFilters).toContainEqual(['select', 'id, table_sessions!inner(table_id)', ''])
+    expect(h.payFilters).toContainEqual(['eq', 'restaurant_id', 'r1'])
+    expect(h.payFilters).toContainEqual(['eq', 'table_sessions.table_id', 't1'])
+    expect(h.payFilters).toContainEqual(['in', 'status', 'processing,succeeded'])
+  })
+
+  it('C2cT7: numărarea plăților picată nu e „zero”', async () => {
+    h.payCount = null
+    h.payError = { message: 'network' }
+    await openDelete()
+    expect(
+      await screen.findByText(/Nu am putut verifica dacă masa are plăți online/),
     ).toBeInTheDocument()
   })
 })

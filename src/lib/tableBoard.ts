@@ -13,6 +13,9 @@
 //   3. Panoul nu știa nimic de rezervări: o masă liberă rezervată peste o oră
 //      apărea „Liberă”. `boardReservationsByTable` alege, per masă, rezervarea
 //      relevantă ACUM (așezată, sau nesosită care începe în fereastră).
+//      Rezervările vin pe intervalul `boardReservationRange` (ziua localului
+//      lărgită), nu pe ziua calendaristică: la 23:00 o rezervare la 00:30 e în
+//      fereastră, iar o masă așezată la 23:30 nu dispare la miezul nopții.
 // Fără React și fără rețea: testele fixează ceasul.
 // ─────────────────────────────────────────────────────────────
 import type { Order } from './orders'
@@ -22,6 +25,19 @@ import type { ReservationStatus } from '../hooks/useReservations'
 /** Fereastra în care o rezervare nesosită „ține” masa: următoarele 2 ore. */
 export const BOARD_RESERVATION_WINDOW_MIN = 120
 
+/**
+ * Cât timp „ține” masa o rezervare așezată pe care NU s-a comandat încă nimic,
+ * de la momentul așezării (`updated_at`, scris de `seat`). Nimic din bază nu
+ * trece o rezervare din `seated` în `completed` (nici trigger, nici janitor, iar
+ * ospătarul n-are buton), deci fără plafon o masă plătită și eliberată la 21:00
+ * rămânea „Rezervată” până la miezul nopții. Cu comenzi deschise pe masă,
+ * rezervarea așezată rămâne afișată oricât (ospătarul vede cine stă acolo).
+ */
+export const BOARD_SEATED_GRACE_MIN = 30
+
+/** Cât de mult în urmă se citesc rezervările pentru panou (o masă așezată ieri seară). */
+export const BOARD_RESERVATION_LOOKBACK_MIN = 12 * 60
+
 export interface BoardReservation {
   id: string
   table_id: string | null
@@ -30,18 +46,50 @@ export interface BoardReservation {
   ends_at: string
   customer_name: string
   party_size: number
+  /** Ultima modificare — pentru `seated`, momentul așezării. Opțional. */
+  updated_at?: string
 }
 
 /**
- * Rezervarea afișată pe fiecare masă. Așezată (`seated`) bate orice; altfel
- * cea mai devreme nesosită (`pending`/`confirmed`) care începe până la
- * `now + fereastră` și încă nu s-a terminat — inclusiv cea întârziată: clientul
- * poate încă veni, deci masa nu e liberă pentru altcineva. Rezervările fără
- * masă alocată nu se pot pune pe niciun card.
+ * Intervalul de citire a rezervărilor pentru panou, derivat din ziua localului
+ * (stabil cât ține ziua, deci fără refetch la fiecare tick): de la
+ * `început − 12 h` (mesele așezate peste miezul nopții) până la
+ * `sfârșit + fereastră` (rezervările de după miezul nopții care intră deja în
+ * fereastra de 2 ore).
+ */
+export function boardReservationRange(day: { from: string; to: string }): {
+  from: string
+  to: string
+} {
+  const from = Date.parse(day.from)
+  const to = Date.parse(day.to)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return day
+  return {
+    from: new Date(from - BOARD_RESERVATION_LOOKBACK_MIN * 60_000).toISOString(),
+    to: new Date(to + BOARD_RESERVATION_WINDOW_MIN * 60_000).toISOString(),
+  }
+}
+
+/** `starts_at` în intervalul [from, to] — lista „Rezervări azi” rămâne pe zi. */
+export function startsWithin(r: { starts_at: string }, day: { from: string; to: string }): boolean {
+  const s = Date.parse(r.starts_at)
+  return Number.isFinite(s) && s >= Date.parse(day.from) && s <= Date.parse(day.to)
+}
+
+/**
+ * Rezervarea afișată pe fiecare masă. Nesosite (`pending`/`confirmed`): cea
+ * mai devreme care începe până la `now + fereastră` și încă nu s-a terminat —
+ * inclusiv cea întârziată: clientul poate încă veni, deci masa nu e liberă
+ * pentru altcineva. Așezate (`seated`): DOAR cât masa are comenzi deschise
+ * (`busyTableIds`) sau în primele `BOARD_SEATED_GRACE_MIN` minute de la
+ * așezare, fără să depășească `ends_at` — altfel o masă plătită și eliberată
+ * rămânea „Rezervată” toată ziua și ascundea rezervarea următoare. O așezată
+ * relevantă bate o nesosită. Rezervările fără masă nu se pot pune pe card.
  */
 export function boardReservationsByTable<R extends BoardReservation>(
   reservations: readonly R[],
   nowMs: number,
+  busyTableIds: ReadonlySet<string> = new Set(),
   windowMin: number = BOARD_RESERVATION_WINDOW_MIN,
 ): Map<string, R> {
   const horizon = nowMs + windowMin * 60_000
@@ -50,10 +98,18 @@ export function boardReservationsByTable<R extends BoardReservation>(
   for (const r of reservations) {
     if (r.table_id == null) continue
     const start = Date.parse(r.starts_at)
-    if (r.status !== 'seated') {
+    const end = Date.parse(r.ends_at)
+    if (r.status === 'seated') {
+      if (!busyTableIds.has(r.table_id)) {
+        // Fără comenzi: doar imediat după așezare, și nu peste ora de final.
+        if (Number.isFinite(end) && end <= nowMs) continue
+        const seatedAt = Date.parse(r.updated_at ?? '')
+        const since = Number.isFinite(seatedAt) ? seatedAt : start
+        if (!Number.isFinite(since) || nowMs - since > BOARD_SEATED_GRACE_MIN * 60_000) continue
+      }
+    } else {
       if (r.status !== 'pending' && r.status !== 'confirmed') continue
       if (!Number.isFinite(start) || start > horizon) continue
-      const end = Date.parse(r.ends_at)
       if (Number.isFinite(end) && end <= nowMs) continue
     }
     const cur = out.get(r.table_id)

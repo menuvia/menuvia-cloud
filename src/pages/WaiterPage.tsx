@@ -15,6 +15,7 @@ import { hasFeature } from '../lib/features'
 import { useBridgeConnected } from '../hooks/useBridgeConnected'
 import { useZonedTodayRange } from '../hooks/useZonedTodayRange'
 import { formatTimeInZone, restaurantTimeZone } from '../lib/dates'
+import { boardReservationRange, startsWithin } from '../lib/tableBoard'
 import { BridgeOfflineBanner } from '../components/BridgeOfflineBanner'
 import { planSurface } from '../lib/planSurface'
 import { useReservations } from '../hooks/useReservations'
@@ -394,12 +395,20 @@ export default function WaiterPage() {
   // Rezervări azi — ziua LOCALULUI, recalculată la trecerea miezului nopții
   // (tableta lăsată deschisă peste noapte rămânea pe ziua de ieri).
   const todayRange = useZonedTodayRange(localTz)
+  // Lotul C2c: se citește ziua LĂRGITĂ (−12 h / +2 h), pentru panoul „Stadiu
+  // mese” — la 23:00 rezervarea de la 00:30 e deja în fereastra de 2 ore, iar o
+  // masă așezată la 23:30 nu dispare la miezul nopții. Lista „Rezervări azi”
+  // rămâne pe zi (`startsWithin`). Intervalul e stabil cât ține ziua.
+  const boardResvRange = useMemo(
+    () => boardReservationRange(todayRange),
+    [todayRange],
+  )
   const {
     reservations,
     updateStatus: updateReservationStatus,
     seat: seatReservation,
-  } = useReservations(restaurantId, todayRange)
-  const activeReservations = useMemo(
+  } = useReservations(restaurantId, boardResvRange)
+  const boardReservations = useMemo(
     () =>
       reservations.filter(
         (r) =>
@@ -410,12 +419,21 @@ export default function WaiterPage() {
       ),
     [reservations],
   )
+  const activeReservations = useMemo(
+    () => boardReservations.filter((r) => startsWithin(r, todayRange)),
+    [boardReservations, todayRange],
+  )
 
   // Mese disponibile pentru alocare manuală la așezare
   const [tables, setTables] = useState<{ id: string; name: string; seats: number | null }[]>([])
   // Eroarea brută: textul se compune la randare, în limba curentă.
   const [tablesLoadError, setTablesLoadError] = useState<{ err: unknown } | null>(null)
+  // Lotul C2c: lista meselor e a restaurantului CURENT și s-a încărcat. Fără
+  // asta panoul „Stadiu mese” spunea „masa nu mai e activă” despre fiecare
+  // comandă cât se încărca lista, după un eșec sau după schimbarea localului.
+  const [tablesLoaded, setTablesLoaded] = useState(false)
   useEffect(() => {
+    setTablesLoaded(false)
     if (!restaurantId) {
       setTables([])
       return
@@ -423,6 +441,8 @@ export default function WaiterPage() {
     // Guard împotriva race-ului la switch rapid de restaurant.
     let cancelled = false
     setTablesLoadError(null)
+    // Lista restaurantului vechi nu are voie să stea lângă comenzile noului.
+    setTables([])
     void supabase
       .from('tables')
       .select('id, name, seats')
@@ -436,6 +456,7 @@ export default function WaiterPage() {
           setTables([])
         } else {
           setTables((data ?? []) as typeof tables)
+          setTablesLoaded(true)
         }
       })
     return () => {
@@ -1556,9 +1577,10 @@ export default function WaiterPage() {
             orders={openOrders}
             waiterCalls={waiterCalls}
             floorLayout={floorLayout}
-            reservations={activeReservations}
+            reservations={boardReservations}
             timeZone={localTz}
             restaurantId={restaurantId}
+            tablesKnown={tablesLoaded && tablesLoadError == null}
             onAddToTable={handleAddToTable}
             renderOrderCard={(order) => (
               <OrderCard
