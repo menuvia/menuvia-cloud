@@ -102,3 +102,17 @@ export function toE164(cc: string, raw: string): string | null {
   // 8–15 cifre (E.164 max 15; paritate cu fn_loyalty_phone_hash).
   return /^[1-9]\d{7,14}$/.test(intl) ? '+' + intl : null
 }
+
+/**
+ * `+40712345678` → `+40 712 345 678`: prefixul de țară despărțit de număr,
+ * restul în grupe de câte 3 (C8c — oaspetele își CONFIRMĂ numărul înainte să-l
+ * lege de cardul de puncte, deci prefixul trebuie să sară în ochi). Un prefix
+ * necunoscut (opțiunea liberă „+…”) rămâne lipit de număr.
+ */
+export function formatE164ForDisplay(e164: string): string {
+  const digits = e164.replace(/\D/g, '')
+  const code = CALLING_CODES.find((c) => digits.startsWith(c.cc))
+  if (!code) return '+' + digits
+  const groups = digits.slice(code.cc.length).match(/.{1,3}/g) ?? []
+  return ['+' + code.cc, ...groups].join(' ')
+}

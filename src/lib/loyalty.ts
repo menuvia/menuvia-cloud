@@ -5,11 +5,17 @@
 // server-side. Telefonul nu părăsește clientul decât spre RPC (unde e
 // stocat DOAR ca md5); local îl ținem ca să-l retrimitem la comenzile
 // următoare fără să-l mai ceară.
+//
+// Din mig 337 (lotul C8c): telefonul se salvează în E.164 (PhoneInput +
+// toE164 — un „07…” străin nu mai cade pe portofelul unui român), iar cardul
+// găsit pe telefon se citește de pe ALT dispozitiv doar cu codul cardului
+// (`short_code`), păstrat local după ce serverul l-a confirmat.
 // ─────────────────────────────────────────────────────────────
 import { supabase } from './supabase'
 
 const ANON_KEY = 'menuvia_loyalty_anon_id'
 const PHONE_KEY = 'menuvia_loyalty_phone'
+const CODE_KEY = 'menuvia_loyalty_code'
 
 // ID anonim persistent per browser (cardul digital). Generat o singură dată;
 // respectă regexul server-side ^[A-Za-z0-9_-]{8,64}$.
@@ -44,6 +50,29 @@ export function storeLoyaltyPhone(phone: string): void {
   }
 }
 
+/** Codul cardului (6 caractere, majuscule) sau '' — forma comparată de server. */
+export function normalizeLoyaltyCode(raw: string): string {
+  return raw.replace(/\s/g, '').toUpperCase()
+}
+
+export function getStoredLoyaltyCode(): string {
+  try {
+    return localStorage.getItem(CODE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function storeLoyaltyCode(code: string): void {
+  try {
+    const c = normalizeLoyaltyCode(code)
+    if (c) localStorage.setItem(CODE_KEY, c)
+    else localStorage.removeItem(CODE_KEY)
+  } catch {
+    /* private mode — merge și fără */
+  }
+}
+
 export interface LoyaltyState {
   enabled: boolean
   points_per_leu?: number
@@ -58,19 +87,40 @@ export interface LoyaltyState {
   rate_limited?: boolean
 }
 
+// Bază fără mig 337: parametrul nou nu există → PGRST202. Reîncercăm O DATĂ pe
+// contractul vechi, ca un client deployat înaintea migrației să nu piardă
+// cardul (tiparul `createReservationPublic`).
+async function rpcWithCode<T>(
+  fn: string,
+  args: Record<string, unknown>,
+  code: string,
+): Promise<{ data: T | null; error: { code?: string; message: string } | null }> {
+  const first = await supabase.rpc(fn, code ? { ...args, p_short_code: code } : args)
+  if (first.error?.code === 'PGRST202' && code) {
+    const second = await supabase.rpc(fn, args)
+    return { data: second.data as T | null, error: second.error }
+  }
+  return { data: first.data as T | null, error: first.error }
+}
+
 // Starea cardului pentru meniul QR. `null` = eroare de rețea/RPC nedeployat
 // (UI-ul ascunde secțiunea, fără zgomot) — distinct de {enabled:false}.
-export async function fetchLoyaltyState(qrTokenId: string): Promise<LoyaltyState | null> {
-  const { data, error } = await supabase.rpc('get_loyalty_state', {
-    p_qr_token_id: qrTokenId,
-    p_anon_id: getLoyaltyAnonId(),
-    p_phone: getStoredLoyaltyPhone() || null,
-  })
+// `code` suprascrie codul păstrat (verificarea unui cod tocmai tastat).
+export async function fetchLoyaltyState(qrTokenId: string, code?: string): Promise<LoyaltyState | null> {
+  const { data, error } = await rpcWithCode<LoyaltyState>(
+    'get_loyalty_state',
+    {
+      p_qr_token_id: qrTokenId,
+      p_anon_id: getLoyaltyAnonId(),
+      p_phone: getStoredLoyaltyPhone() || null,
+    },
+    normalizeLoyaltyCode(code ?? getStoredLoyaltyCode()),
+  )
   if (error) {
     console.warn('[loyalty] fetchLoyaltyState:', error.code, error.message)
     return null
   }
-  return data as LoyaltyState
+  return data
 }
 
 // Leagă o comandă proaspăt creată de wallet (creează/upgrade-ază wallet-ul).
@@ -80,17 +130,21 @@ export async function attachOrderToLoyalty(
   qrTokenId: string,
   phone?: string,
 ): Promise<{ ok: boolean; points?: number; short_code?: string }> {
-  const { data, error } = await supabase.rpc('loyalty_attach_order', {
-    p_order_id: orderId,
-    p_qr_token_id: qrTokenId,
-    p_anon_id: getLoyaltyAnonId(),
-    p_phone: phone?.trim() || getStoredLoyaltyPhone() || null,
-  })
-  if (error) {
-    console.warn('[loyalty] attachOrder:', error.code, error.message)
+  const { data, error } = await rpcWithCode<{ ok: boolean; points?: number; short_code?: string }>(
+    'loyalty_attach_order',
+    {
+      p_order_id: orderId,
+      p_qr_token_id: qrTokenId,
+      p_anon_id: getLoyaltyAnonId(),
+      p_phone: phone?.trim() || getStoredLoyaltyPhone() || null,
+    },
+    getStoredLoyaltyCode(),
+  )
+  if (error || !data) {
+    if (error) console.warn('[loyalty] attachOrder:', error.code, error.message)
     return { ok: false }
   }
-  return data as { ok: boolean; points?: number; short_code?: string }
+  return data
 }
 
 // Staff-only: răscumpără recompensa pe codul scurt al cardului clientului.

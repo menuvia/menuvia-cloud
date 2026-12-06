@@ -10,8 +10,9 @@
 --        fiscal pe Plan 3!) acordă floor(total × points_per_leu) puncte,
 --        exact UN event 'earn' per comandă (idempotent la retrigger).
 --   LY4  Upgrade identitate: telefonul upgrade-ază wallet-ul anonim (punctele
---        se păstrează), iar un „alt browser" doar cu telefonul regăsește
---        ACELAȘI wallet. Telefonul NU e stocat brut (doar md5).
+--        se păstrează), iar un „alt browser" cu telefonul ȘI codul cardului
+--        regăsește ACELAȘI wallet (telefonul singur nu — mig 337). Telefonul
+--        NU e stocat brut (doar md5).
 --   LY5  Redeem: staff-ul răscumpără pe short_code (punctele scad cu pragul,
 --        event 'redeem' logat); sub prag → not_enough_points.
 --
@@ -150,11 +151,20 @@ begin
   if v_raw <> 0 then
     raise exception 'LY4 FAIL: telefon stocat brut!';
   end if;
-  -- „Alt browser": doar telefonul → același wallet (fără dublură).
+  -- „Alt browser": telefonul SINGUR nu mai deschide cardul (mig 337 — fără
+  -- SMS nu știm al cui e numărul); telefon + codul cardului → același wallet.
   v := public.loyalty_attach_order('53f3f3f3-3333-4333-8333-ffffffffffff',
         '41d1d1d1-1111-4111-8111-dddddddddddd', null, '+40 712-345-678');
+  if v->>'reason' is distinct from 'identity_required' then
+    raise exception 'LY4 FAIL: telefonul singur a deschis cardul altui dispozitiv (%)', v;
+  end if;
+  v := public.loyalty_attach_order('53f3f3f3-3333-4333-8333-ffffffffffff',
+        '41d1d1d1-1111-4111-8111-dddddddddddd', null, '+40 712-345-678',
+        (select short_code from public.loyalty_wallets
+          where restaurant_id = '21b1b1b1-1111-4111-8111-bbbbbbbbbbbb'
+            and anon_id = 'anon_ly_client_1'));
   if (v->>'ok')::boolean is not true or (v->>'points')::int is distinct from 30 then
-    raise exception 'LY4 FAIL: lookup pe telefon nu regăsește wallet-ul (%)', v;
+    raise exception 'LY4 FAIL: telefon + cod nu regăsește wallet-ul (%)', v;
   end if;
   if (select count(*) from public.loyalty_wallets
       where restaurant_id = '21b1b1b1-1111-4111-8111-bbbbbbbbbbbb') <> 1 then
