@@ -1,6 +1,6 @@
 -- tests/sql/auto/333_kitchen_change_tickets.sql
 -- =============================================================================
--- KC0–KC17 — clichetul PERMANENT al mig 333 (lotul C3c): tichetul de
+-- KC0–KC20 — clichetul PERMANENT al mig 333 (lotul C3c): tichetul de
 -- MODIFICARE (la `update_order_items`) și tichetul ANULAT (la intrarea comenzii
 -- în `cancelled`) la imprimanta bucătăriei. Tichete NEfiscale. Rulează din
 -- tests/sql/auto/ (scripts/run-sql-auto.sh) pe AMBELE medii; autonom, ROLLBACK.
@@ -108,6 +108,28 @@
 --        acum 30 s (tipărire în curs) → refuz `earlier_ticket_open`.
 --        [PICĂ: gate pe `e.status in ('pending','sent')` fără plafonul de
 --        prospețime pe `claimed_at`]
+--   KC18–KC20 (a doua rundă a recenziei CodeRabbit pe #401):
+--   KC18 ordinea cozii = `queue_seq` (secvență la INSERT), nu `created_at`:
+--        două MODIFICĂRI cu `created_at` EGAL, apoi INVERSAT (ceas dat înapoi)
+--        → coada bridge-ului le dă tot în ordinea editărilor, iar claim-ul celei
+--        de-a doua e refuzat cât prima e pending; control: după tipărirea
+--        primei, a doua se revendică. [PICĂ: coada 247 pe `created_at`
+--        (ordinea inversată); gate-ul de claim pe `(created_at, id)` (a doua
+--        revendicată înaintea primei)]
+--   KC19 ANULAT GENERIC când ultimul tichet ajuns la bridge n-are instantaneu
+--        (rând dinainte de 333): Burger tipărit cu `kitchen_lines` NULL +
+--        editare Burger→Cola netipărită + anulare → ANULAT fără Cola și fără
+--        NICIO linie de produs, doar „TOATA COMANDA ANULATA - OPRITI TOT”;
+--        control: același scenariu cu instantaneu → liniile Burger (KC16 a).
+--        [PICĂ: builder-ul care cade pe comanda de acum („-1x Cola EO”)]
+--   KC20 un tichet anterior în `error` (imprimanta de neatins — bucătăria nu l-a
+--        primit) ține MODIFICAREA: claim refuzat `earlier_ticket_error`, iar
+--        coada n-o mai livrează (nu înfometează celelalte comenzi — controlul
+--        pe altă comandă trece); se deblochează după retry + tipărire, după
+--        `kitchen_ticket_cancel` de admin, după o RETIPĂRIRE ajunsă la bridge;
+--        scutiri: `BRIDGE_TIMEOUT`, retipărirea ținută, ANULAT pe comanda
+--        anulată. [PICĂ: `error` scos din gate — MODIFICAREA revendicată peste
+--        un original netipărit]
 -- =============================================================================
 
 begin;
@@ -235,15 +257,15 @@ $f$;
 -- Antetele noi, ÎNGHEȚATE (aceeași tabelă ca în mig 333 — o schimbare de
 -- etichetă se face în AMBELE, deliberat). Sursa/masa/nota NU sunt aici: KC8 le
 -- compară cu tichetul nou din 329, în fiecare limbă.
-create temp table kc_labels (lang text primary key, change text, cancel text) on commit drop;
+create temp table kc_labels (lang text primary key, change text, cancel text, stop text) on commit drop;
 insert into kc_labels values
-  ('ro', '*** MODIFICARE ***',    '*** ANULAT ***'),
-  ('en', '*** MODIFIED ***',      '*** CANCELLED ***'),
-  ('de', '*** AENDERUNG ***',     '*** STORNIERT ***'),
-  ('fr', '*** MODIFICATION ***',  '*** ANNULEE ***'),
-  ('it', '*** MODIFICA ***',      '*** ANNULLATA ***'),
-  ('hu', '*** MODOSITAS ***',     '*** TOROLVE ***'),
-  ('es', '*** MODIFICACION ***',  '*** ANULADA ***');
+  ('ro', '*** MODIFICARE ***',    '*** ANULAT ***',     'TOATA COMANDA ANULATA - OPRITI TOT'),
+  ('en', '*** MODIFIED ***',      '*** CANCELLED ***',  'WHOLE ORDER CANCELLED - STOP ALL ITEMS'),
+  ('de', '*** AENDERUNG ***',     '*** STORNIERT ***',  'GESAMTE BESTELLUNG STORNIERT - ALLES STOPPEN'),
+  ('fr', '*** MODIFICATION ***',  '*** ANNULEE ***',    'COMMANDE ENTIERE ANNULEE - TOUT ARRETER'),
+  ('it', '*** MODIFICA ***',      '*** ANNULLATA ***',  'ORDINE INTERO ANNULLATO - FERMARE TUTTO'),
+  ('hu', '*** MODOSITAS ***',     '*** TOROLVE ***',    'A TELJES RENDELES TOROLVE - MINDENT LEALLITANI'),
+  ('es', '*** MODIFICACION ***',  '*** ANULADA ***',    'PEDIDO COMPLETO ANULADO - DETENER TODO');
 
 -- ── KC0: catalogul ──────────────────────────────────────────────────────────
 do $$
@@ -738,8 +760,9 @@ set constraints all immediate;
 set constraints all deferred;
 do $$
 declare
-  o record; v_new text; v_chg text; v_can text; v_n int := 0;
+  o record; v_new text; v_chg text; v_can text; v_gen text; v_n int := 0;
   c_old constant jsonb := '[{"product_id":null,"product_name_snapshot":"Burger","quantity":1}]';
+  c_seen constant jsonb := '[{"product_id":null,"product_name_snapshot":"Burger","quantity":2}]';
 begin
   for o in select l.*, k,
                   format('33310000-0000-4000-8000-00000000000%s', k)::uuid as oid
@@ -748,7 +771,19 @@ begin
     update public.restaurants set language = o.lang where id = '333b0000-0000-4000-8000-000000000003';
     v_new := public.build_kitchen_ticket_payload(o.oid);
     v_chg := public.build_kitchen_ticket_change_payload(o.oid, c_old, 'change');
-    v_can := public.build_kitchen_ticket_change_payload(o.oid, null, 'cancel');
+    v_can := public.build_kitchen_ticket_change_payload(o.oid, c_seen, 'cancel');
+    v_gen := public.build_kitchen_ticket_change_payload(o.oid, null, 'cancel');
+    -- ANULAT fără instantaneu (KC19): același antet/sursă/oră, o SINGURĂ linie
+    -- de corp — ordinul de oprire în limba localului —, nicio linie de produs.
+    if v_gen is null
+       or split_part(v_gen, e'\n', 1) is distinct from o.cancel
+       or split_part(v_gen, e'\n', 2) is distinct from split_part(v_new, e'\n', 2)
+       or split_part(v_gen, e'\n', 5) is distinct from o.stop
+       or v_gen like '%Burger%'
+       or array_length(string_to_array(v_gen, e'\n'), 1) <> 6
+       or replace(v_gen, ' · ', ' ') !~ '^[ -~\n]*$' then
+      raise exception 'KC8 FAIL: ANULAT generic în limba % (k=%):%', o.lang, o.k, e'\n' || coalesce(v_gen, '<NULL>');
+    end if;
     if split_part(v_chg, e'\n', 1) is distinct from o.change
        or split_part(v_can, e'\n', 1) is distinct from o.cancel then
       raise exception 'KC8 FAIL: antetele în limba % sunt [%] / [%]', o.lang,
@@ -860,15 +895,20 @@ begin
     end if;
   end loop;
   -- cancel: instantaneul dat = liniile de pe ANULAT (aici chiar liniile de
-  -- acum, în forma trg_kitchen_tickets_lines, deci același tichet ca fără
-  -- instantaneu); fără instantaneu → acum.
-  if public.build_kitchen_ticket_change_payload(c_o, (
+  -- acum, în forma trg_kitchen_tickets_lines); fără instantaneu → GENERIC, NU
+  -- comanda de acum (KC19 — poate conține o editare neajunsă la bucătărie).
+  v := public.build_kitchen_ticket_change_payload(c_o, (
          select jsonb_agg(jsonb_build_object('product_id', product_id, 'product_name_snapshot', product_name_snapshot,
                   'quantity', quantity, 'selected_modifiers', selected_modifiers, 'extras_added', extras_added,
                   'notes', notes))
-           from public.order_items where order_id = c_o), 'cancel')
-       is distinct from public.build_kitchen_ticket_change_payload(c_o, null, 'cancel') then
-    raise exception 'KC9 FAIL: cancel cu instantaneul = comanda de acum diferă de cancel fără instantaneu';
+           from public.order_items where order_id = c_o), 'cancel');
+  if v is null or v not like '%-2x Burger EO%' or v not like '%-1x Apa plata%' then
+    raise exception 'KC9 FAIL: cancel cu instantaneul = comanda de acum nu listează liniile:%', e'\n' || coalesce(v, '<NULL>');
+  end if;
+  v := public.build_kitchen_ticket_change_payload(c_o, null, 'cancel');
+  if v is null or v like '%Burger%' or v like '%Apa%'
+     or split_part(v, e'\n', 5) is distinct from 'TOATA COMANDA ANULATA - OPRITI TOT' then
+    raise exception 'KC9 FAIL: cancel fără instantaneu nu e ANULAT-ul generic:%', e'\n' || coalesce(v, '<NULL>');
   end if;
   -- ... și instantaneul chiar decide: doar Apa → doar „-1x Apa plata”.
   v := public.build_kitchen_ticket_change_payload(c_o, jsonb_build_array(v_same -> 1), 'cancel');
@@ -1179,6 +1219,213 @@ begin
     raise exception 'KC17 FAIL: MODIFICAREA ținută în spatele unui `sent` agățat: %', v_r;
   end if;
   raise notice 'KC17 PASS: un `sent` agățat nu mai blochează tichetele noi ale comenzii';
+end $$;
+
+-- ── KC18: ordinea cozii = queue_seq, nu created_at (ceas egal / dat înapoi) ──
+do $$
+declare v_oid uuid := pg_temp.kc_order(); v_t1 uuid; v_t2 uuid; v_q jsonb; v_r jsonb;
+begin
+  -- Catalogul: secvență, NOT NULL, unică, fără nextval pentru clienți.
+  if not exists (select 1 from pg_attribute where attrelid = 'public.kitchen_tickets'::regclass
+                  and attname = 'queue_seq' and attnotnull and atttypid = 'int8'::regtype)
+     or exists (select 1 from public.kitchen_tickets where queue_seq is null)
+     or has_sequence_privilege('authenticated', 'public.kitchen_tickets_queue_seq', 'usage')
+     or has_sequence_privilege('anon', 'public.kitchen_tickets_queue_seq', 'usage') then
+    raise exception 'KC18 FAIL: kitchen_tickets.queue_seq (not null / fără client)';
+  end if;
+  -- Coada (plafon 20) fără restul suitei: doar tichetele acestei comenzi.
+  update public.kitchen_tickets set status = 'cancelled' where status = 'pending' and order_id <> v_oid;
+  perform pg_temp.kc_print(v_oid);
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_t1 from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000003', 'quantity', 1,
+                                            'option_ids', jsonb_build_array('333f0000-0000-4000-8000-000000000002'))), null);
+  select id into v_t2 from public.kitchen_tickets where order_id = v_oid and status = 'pending' and id <> v_t1;
+  if v_t1 is null or v_t2 is null
+     or (select queue_seq from public.kitchen_tickets where id = v_t1)
+        >= (select queue_seq from public.kitchen_tickets where id = v_t2) then
+    raise exception 'KC18 SETUP: cele două MODIFICĂRI lipsesc / queue_seq nu urmează editările';
+  end if;
+  -- (a) created_at EGAL (două apeluri clock_timestamp() pot coincide). Id-urile
+  --     sunt aleatoare, deci departajarea pe id ar fi o monedă: forțăm cazul
+  --     în care id-ul celei de-a doua e mai mic, ca s-o vadă orice ordine pe
+  --     (created_at, id).
+  update public.kitchen_tickets set created_at = now() - interval '5 minutes' where id in (v_t1, v_t2);
+  if v_t2 > v_t1 then
+    update public.kitchen_tickets set id = '33320000-0000-4000-8000-000000000001' where id = v_t2;
+    v_t2 := '33320000-0000-4000-8000-000000000001';
+    update public.kitchen_tickets set id = '33320000-0000-4000-8000-000000000002' where id = v_t1;
+    v_t1 := '33320000-0000-4000-8000-000000000002';
+  end if;
+  select jsonb_agg(x ->> 'id' order by ord) into v_q
+    from jsonb_array_elements(public.bridge_get_pending_tickets('kc333_secret_1', 20)) with ordinality t(x, ord)
+   where (x ->> 'order_id')::uuid = v_oid;
+  if v_q is distinct from jsonb_build_array(v_t1::text, v_t2::text) then
+    raise exception 'KC18 FAIL (a): created_at egal — coada % (aștept [%, %])', v_q, v_t1, v_t2;
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_t2);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'earlier_ticket_open' then
+    raise exception 'KC18 FAIL (a): a doua MODIFICARE revendicată înaintea primei (created_at egal): %', v_r;
+  end if;
+  -- (b) created_at INVERSAT (ceasul dat înapoi între cele două editări).
+  update public.kitchen_tickets set created_at = now() - interval '10 minutes' where id = v_t2;
+  select jsonb_agg(x ->> 'id' order by ord) into v_q
+    from jsonb_array_elements(public.bridge_get_pending_tickets('kc333_secret_1', 20)) with ordinality t(x, ord)
+   where (x ->> 'order_id')::uuid = v_oid;
+  if v_q is distinct from jsonb_build_array(v_t1::text, v_t2::text) then
+    raise exception 'KC18 FAIL (b): created_at inversat — coada % (aștept [%, %])', v_q, v_t1, v_t2;
+  end if;
+  -- ... și lotul plafonat (p_limit = 1) ia tot prima editare: selecția, nu doar
+  -- ordinea răspunsului, merge pe queue_seq.
+  if public.bridge_get_pending_tickets('kc333_secret_1', 1) -> 0 ->> 'id' is distinct from v_t1::text then
+    raise exception 'KC18 FAIL (b): lotul de 1 = % (aștept %)',
+      public.bridge_get_pending_tickets('kc333_secret_1', 1) -> 0 ->> 'id', v_t1;
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_t2);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'earlier_ticket_open' then
+    raise exception 'KC18 FAIL (b): a doua MODIFICARE revendicată înaintea primei (created_at inversat): %', v_r;
+  end if;
+  -- (c) control: prima tipărită → a doua se revendică.
+  if (public.bridge_claim_ticket('kc333_secret_1', v_t1) ->> 'claimed')::boolean is not true then
+    raise exception 'KC18 SETUP: claim-ul primei MODIFICĂRI a fost respins';
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_t1, true);
+  if (public.bridge_claim_ticket('kc333_secret_1', v_t2) ->> 'claimed')::boolean is not true then
+    raise exception 'KC18 FAIL (c): după tipărirea primei, a doua MODIFICARE tot nu se revendică';
+  end if;
+  raise notice 'KC18 PASS: coada și claim-ul urmează queue_seq (created_at egal / inversat)';
+end $$;
+
+-- ── KC19: ANULAT generic când ultimul tichet ajuns n-are instantaneu ────────
+do $$
+declare v_oid uuid; v_anl text;
+  c_cola constant jsonb := '[{"product_id":"333d0000-0000-4000-8000-000000000002","quantity":1}]';
+begin
+  v_oid := pg_temp.kc_order();
+  perform pg_temp.kc_print(v_oid);
+  -- Originalul tipărit ÎNAINTE de 333: fără kitchen_lines.
+  update public.kitchen_tickets set kitchen_lines = null where order_id = v_oid;
+  perform public.update_order_items(v_oid, c_cola, null);
+  if not exists (select 1 from public.kitchen_tickets where order_id = v_oid and status = 'pending'
+                  and payload like '%+1x Cola EO%') then
+    raise exception 'KC19 SETUP: MODIFICAREA Burger → Cola lipsește';
+  end if;
+  perform public.advance_order(v_oid, 'cancel', null, null, null, 'Clientul a plecat');
+  select payload into v_anl from public.kitchen_tickets where order_id = v_oid and is_cancellation;
+  if v_anl is null
+     or v_anl like '%Cola%'
+     or v_anl like '%Burger%'
+     or v_anl ~ e'\n[-+][0-9]+x '
+     or v_anl not like e'*** ANULAT ***\n%\n------------------------------\nTOATA COMANDA ANULATA - OPRITI TOT\n------------------------------' then
+    raise exception 'KC19 FAIL: ANULAT fără instantaneu nu e generic:%', e'\n' || coalesce(v_anl, '<NULL>');
+  end if;
+  raise notice 'KC19 PASS: fără instantaneu → ANULAT generic (control cu instantaneu: KC16 a)';
+end $$;
+
+-- ── KC20: un tichet anterior în `error` ține MODIFICAREA ────────────────────
+do $$
+declare v_oid uuid; v_other uuid; v_orig uuid; v_chg uuid; v_rp uuid; v_r jsonb; v_q jsonb;
+begin
+  -- Coada (plafon 20) fără restul suitei.
+  update public.kitchen_tickets set status = 'cancelled' where status = 'pending';
+  -- (a) originalul în error (imprimanta de neatins) + o MODIFICARE.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  if v_chg is null then
+    raise exception 'KC20 SETUP: MODIFICAREA lipsește';
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_chg);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'earlier_ticket_error' then
+    raise exception 'KC20 FAIL (a): MODIFICAREA revendicată peste un original în error: %', v_r;
+  end if;
+  -- ... și coada n-o livrează, dar livrează alte comenzi (fără înfometare).
+  v_other := pg_temp.kc_order();
+  select jsonb_agg((x ->> 'order_id')) into v_q
+    from jsonb_array_elements(public.bridge_get_pending_tickets('kc333_secret_1', 20)) x
+   where (x ->> 'order_id')::uuid in (v_oid, v_other);
+  if v_q is distinct from jsonb_build_array(v_other::text) then
+    raise exception 'KC20 FAIL (a): coada pentru [ținută, alta] = % (aștept doar cealaltă comandă)', v_q;
+  end if;
+  -- Retry → originalul pending: MODIFICAREA tot ține (acum pe `open`).
+  if public.kitchen_ticket_retry(v_orig) is distinct from jsonb_build_object('ok', true) then
+    raise exception 'KC20 SETUP: retry-ul originalului a fost refuzat';
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_chg);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'earlier_ticket_open' then
+    raise exception 'KC20 FAIL (a): MODIFICAREA revendicată cât originalul retrimis e pending: %', v_r;
+  end if;
+  -- ... tipărit → MODIFICAREA se revendică (control pozitiv).
+  if (public.bridge_claim_ticket('kc333_secret_1', v_orig) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 SETUP: claim-ul originalului retrimis a fost respins';
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, true);
+  if (public.bridge_claim_ticket('kc333_secret_1', v_chg) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (a): după retry + tipărire, MODIFICAREA tot nu pleacă';
+  end if;
+
+  -- (b) originalul în error, anulat de admin → MODIFICAREA pleacă.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  if public.kitchen_ticket_cancel(v_orig) is distinct from jsonb_build_object('ok', true) then
+    raise exception 'KC20 SETUP: kitchen_ticket_cancel a fost refuzat';
+  end if;
+  if (public.bridge_claim_ticket('kc333_secret_1', v_chg) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (b): după anularea originalului de admin, MODIFICAREA tot ține';
+  end if;
+
+  -- (c) scutiri: BRIDGE_TIMEOUT (posibil tipărit) nu ține; o RETIPĂRIRE nu e
+  --     ținută și, ajunsă la bridge, deblochează munca de după ea.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  update public.kitchen_tickets set status = 'error', error_code = 'BRIDGE_TIMEOUT', completed_at = now()
+   where id = v_orig;
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  if (public.bridge_claim_ticket('kc333_secret_1', v_chg) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (c): un original BRIDGE_TIMEOUT (posibil tipărit) ține MODIFICAREA';
+  end if;
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  v_rp := (public.kitchen_ticket_reprint(v_oid) ->> 'ticket_id')::uuid;
+  if (public.bridge_claim_ticket('kc333_secret_1', v_rp) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (c): RETIPĂRIREA (remediul) ținută de originalul în error';
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_rp, true);
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  if (public.bridge_claim_ticket('kc333_secret_1', v_chg) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (c): MODIFICAREA de după o RETIPĂRIRE tipărită tot e ținută de eroarea veche';
+  end if;
+
+  -- (d) comanda anulată: ANULAT nu e ținut de originalul în error.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  perform public.advance_order(v_oid, 'cancel', null, null, null, 'Clientul a plecat');
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and is_cancellation;
+  if v_chg is null
+     or (public.bridge_claim_ticket('kc333_secret_1', v_chg) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (d): ANULAT ținut de originalul în error al comenzii anulate';
+  end if;
+  raise notice 'KC20 PASS: un tichet anterior în error ține munca nouă; retry / cancel / retipărire / BRIDGE_TIMEOUT / ANULAT';
 end $$;
 
 rollback;

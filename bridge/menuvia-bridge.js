@@ -101,6 +101,10 @@ async function processKitchenOnce(cfg) {
     if (!claimed || claimed.claimed !== true) {
       if (claimed && claimed.reason === 'earlier_ticket_open') {
         log('info', `Tichet ${ticket.id} așteaptă un tichet mai vechi al comenzii — reîncerc la poll-ul următor`);
+      } else if (claimed && claimed.reason === 'earlier_ticket_error') {
+        // mig 333: un tichet mai vechi al comenzii e în EROARE (bucătăria nu
+        // l-a primit) — așteaptă „Reîncearcă” / „Anulează” din BridgeTab.
+        log('warn', `Tichet ${ticket.id} așteaptă un tichet mai vechi al comenzii, în EROARE — retrimite-l din panou`);
       } else {
         log('info', `Tichet ${ticket.id} deja revendicat — skip`);
       }
