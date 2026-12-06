@@ -23,6 +23,7 @@ import {
   type RegionalPatch,
   type RegionalSource,
 } from './countries'
+import { isFiscalCurrencyRefusal, regionalPatchWithoutCurrency } from './fiscalCurrency'
 
 export const PENDING_COUNTRY_PREFIX = 'menuvia_pending_country:'
 
@@ -90,6 +91,8 @@ export type PendingCountryResult =
   | 'not_owner' // doar owner-ul poate schimba țara (trg_restaurants_country_owner_only, mig 296)
   | 'already_set' // restaurantul are deja țara păstrată → intenția se șterge
   | 'saved' // UPDATE reușit → intenția se șterge
+  | 'saved_without_currency' // moneda refuzată de server (mig 334), restul salvat → intenția se șterge
+  | 'superseded' // intenția ștearsă / înlocuită între timp (o salvare din Setări) → nimic rescris
   | 'failed' // UPDATE picat → intenția RĂMÂNE pentru următoarea încărcare
 
 /**
@@ -173,6 +176,15 @@ export function readPendingRegional(
   }
 }
 
+/** Valoarea BRUTĂ păstrată (pentru comparația „e încă aceeași intenție?”). */
+function readRawPendingRegional(restaurantId: string, storage: KeyValueStorage | null): string | null {
+  try {
+    return storage?.getItem(regionalKeyFor(restaurantId)) ?? null
+  } catch {
+    return null
+  }
+}
+
 export function clearPendingRegional(
   restaurantId: string,
   storage: KeyValueStorage | null = browserStorage(),
@@ -189,7 +201,23 @@ export function clearPendingRegional(
  * Reîncearcă patch-ul regional păstrat, DOAR cu câmpurile care încă diferă de
  * restaurant (o parte poate fi deja salvată, sau schimbată între timp din
  * Setări — nu o suprascriem). Țara o poate schimba doar owner-ul (mig 296).
- * Intenția se șterge DOAR pe 'already_set' / 'saved' / valoare invalidă.
+ * Intenția se șterge DOAR pe 'already_set' / 'saved' /
+ * 'saved_without_currency' / valoare invalidă.
+ *
+ * Refuzul MONEDEI (hint `fiscal_currency_ron_only`, mig 334: locația ar rămâne
+ * în România pe un plan cu bon fiscal, iar sursa avea altă monedă salvată
+ * dinaintea upgrade-ului) e TERMINAL pentru monedă, nu pentru rest: o intenție
+ * păstrată de un client vechi (cu moneda în ea) s-ar fi retrimis, și refuzat,
+ * la FIECARE încărcare, cu fusul și limba pierdute odată cu ea. Intenția se
+ * rescrie fără monedă ÎNAINTE de a doua cerere (dacă pică și aceea, următoarea
+ * încărcare nu mai trimite moneda), apoi restul pleacă imediat.
+ *
+ * DOAR dacă intenția e încă CEA cu care a pornit apelul (recenzia CodeRabbit
+ * pe #402): o salvare din Setări reușită în timp ce prima cerere era în aer
+ * șterge intenția (`updateFromSettings`, DashboardPage) — fără verificare,
+ * fallback-ul ar fi REPUS-o și ar fi trimis peste alegerea omului valorile
+ * vechi ale sursei (ex. limba 'en' peste 'de' tocmai salvat; scrierea n-are
+ * versiune). Pe o intenție schimbată sau ștearsă: 'superseded', nimic scris.
  */
 export async function retryPendingRegional(opts: {
   restaurantId: string
@@ -199,13 +227,7 @@ export async function retryPendingRegional(opts: {
   storage?: KeyValueStorage | null
 }): Promise<PendingCountryResult> {
   const storage = opts.storage === undefined ? browserStorage() : opts.storage
-  const raw = (() => {
-    try {
-      return storage?.getItem(regionalKeyFor(opts.restaurantId)) ?? null
-    } catch {
-      return null
-    }
-  })()
+  const raw = readRawPendingRegional(opts.restaurantId, storage)
   if (!raw) return 'none'
   const patch = readPendingRegional(opts.restaurantId, storage)
   if (!patch) {
@@ -223,12 +245,29 @@ export async function retryPendingRegional(opts: {
     return 'already_set'
   }
   if (remaining.country && !opts.isOwner) return 'not_owner'
+  let error: unknown
   try {
-    const { error } = await opts.update(remaining)
-    if (error) return 'failed'
+    error = (await opts.update(remaining)).error
+  } catch {
+    return 'failed'
+  }
+  if (!error) {
+    clearPendingRegional(opts.restaurantId, storage)
+    return 'saved'
+  }
+  if (!remaining.currency || !isFiscalCurrencyRefusal(error)) return 'failed'
+  if (readRawPendingRegional(opts.restaurantId, storage) !== raw) return 'superseded'
+  const rest = regionalPatchWithoutCurrency(remaining)
+  if (!rest) {
+    clearPendingRegional(opts.restaurantId, storage)
+    return 'saved_without_currency'
+  }
+  storePendingRegional(opts.restaurantId, rest, storage)
+  try {
+    if ((await opts.update(rest)).error) return 'failed'
   } catch {
     return 'failed'
   }
   clearPendingRegional(opts.restaurantId, storage)
-  return 'saved'
+  return 'saved_without_currency'
 }
