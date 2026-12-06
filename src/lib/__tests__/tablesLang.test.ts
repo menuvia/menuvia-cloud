@@ -23,6 +23,14 @@
 //   TQ12 seriile onboarding-ului (precondiția B7 a activării): `table-N` și
 //        `tisch-N` sunt numere ocupate, generarea rapidă continuă seria
 //        localului, iar fără mese numerotate seria vine din limba de bază.
+//   TQ13 `sel_partial` (toast-ul „doar o parte din mese au fost actualizate”)
+//        e NEUTRU față de număr în toate cele patru limbi: numărul stă după o
+//        etichetă cu două puncte („Mese actualizate: {done} din {total}”), deci
+//        nu mai acordă verbul/substantivul cu el („Only 1 of 2 tables were
+//        updated”). Mutația care pică: oricare dintre formulările vechi
+//        („Doar {done} din {total} mese au fost…”, „Only {done} of {total}
+//        tables were…”, „Seules {done} tables…”, „Nur {done} von {total}
+//        Tischen wurden…”). Control POZITIV: textul randat conține numerele.
 //   TQ11 precondiția L4b/L4c, ca clichet STRUCTURAL: componenta exportată și
 //        FIECARE subcomponentă cu text din TablesManager cer namespace-urile SUS,
 //        înaintea primului `return`; fișierul nu folosește alt namespace decât
@@ -101,6 +109,22 @@ describe('pluralele românești = textele de dinainte', () => {
   })
 })
 
+describe('mesajul de actualizare parțială', () => {
+  it('TQ13: `sel_partial` e neutru față de număr în ro/en/fr/de', () => {
+    for (const [lang, d] of [['ro', tablesRo], ...TARGETS] as const) {
+      const tpl = d.sel_partial
+      expect(tpl, lang).toMatch(/:\s*\{done\}/)
+      const text = makeTranslator(d, lang).t('sel_partial', { done: 1, total: 2 })
+      expect(text, lang).toContain('1')
+      expect(text, lang).toContain('2')
+      expect(text, lang).not.toMatch(/\{\w+\}/)
+    }
+    expect(makeTranslator(tablesRo, 'ro').t('sel_partial', { done: 1, total: 2 })).toBe(
+      'Mese actualizate: 1 din 2. Lista a fost reîmprospătată.',
+    )
+  })
+})
+
 describe('slug-ul mesei', () => {
   // Funcția de dinainte din TablesManager, copiată ca oracol.
   function oldSlugify(s: string) {
@@ -164,6 +188,8 @@ describe('precondiția L4b/L4c (Mese)', () => {
   const PARTS = [
     { start: 'function QRImage(', must: ['tablesNs'] },
     { start: 'function TableModal(', must: ['tablesNs', 'commonNs'] },
+    // Modalul zonei pentru mesele selectate (lotul C5b).
+    { start: 'function ZoneBulkModal(', must: ['tablesNs', 'commonNs'] },
     { start: 'function GeneralMenuQrCard(', must: ['tablesNs'] },
     { start: 'export default function TablesManager(', must: ['tablesNs', 'commonNs'] },
   ] as const
