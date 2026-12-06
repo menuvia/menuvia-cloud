@@ -1279,6 +1279,44 @@ $$;
 revoke all on function public.kitchen_ticket_held_by_error(uuid, bigint, boolean, boolean)
   from public, anon, authenticated, service_role;
 
+-- ── §3c0b. kitchen_ticket_held_by_reprint: o retipărire MAI NOUĂ în zbor ──
+-- A cincea rundă a recenziei CodeRabbit pe #401: original în `error`,
+-- MODIFICARE ținută, retipărire `sent`; un admin retrimite originalul, alt
+-- bridge îl tipărește → MODIFICAREA devenea revendicabilă (gate-ul de claim
+-- privește doar tichetele MAI VECHI), iar confirmarea reușită a retipăririi
+-- închide doar ce e încă `pending` — diferența ieșea a doua oară, peste
+-- retipărirea care o conține deja (bucătarul gătea în plus). Regula: cât o
+-- RETIPĂRIRE mai nouă a comenzii e `pending` sau `sent` PROASPĂT (aceeași
+-- regulă de 2 minute ca la originalele `sent`; una agățată se poartă ca
+-- înainte), tichetele de LUCRU mai vechi ale comenzii (nu retipăriri, nu
+-- ANULAT) NU se revendică și NU intră în lotul bridge-ului — așteaptă
+-- rezultatul retipăririi: la succes le închide `SUPERSEDED_BY_REPRINT`
+-- (§3c1), la eșec redevin revendicabile (recuperarea diferenței, KC20 (g)).
+-- Fără blocaj reciproc: un tichet ținut aici nu ține retipărirea (scutit în
+-- gate-ul de claim, ca cel ținut de eroare), iar retipărirea nu e ținută
+-- niciodată. INVOKER, fără cale de client (ca §3c0).
+create or replace function public.kitchen_ticket_held_by_reprint(
+  p_order_id        uuid,
+  p_queue_seq       bigint,
+  p_is_reprint      boolean,
+  p_is_cancellation boolean
+) returns boolean
+language sql stable
+set search_path = public, pg_temp
+as $$
+  select not coalesce(p_is_reprint, false)
+     and not coalesce(p_is_cancellation, false)
+     and exists (
+       select 1 from public.kitchen_tickets r
+        where r.order_id = p_order_id
+          and r.is_reprint
+          and r.queue_seq > p_queue_seq
+          and (r.status = 'pending'
+               or (r.status = 'sent' and r.claimed_at > now() - interval '2 minutes')));
+$$;
+revoke all on function public.kitchen_ticket_held_by_reprint(uuid, bigint, boolean, boolean)
+  from public, anon, authenticated, service_role;
+
 -- ── §3c. bridge_claim_ticket (227→333): ordinea pe comandă ──────────
 -- Recenzia CodeRabbit pe #401: cu DOUĂ bridge-uri de bucătărie la același
 -- local, A revendică originalul și așteaptă imprimanta, iar B (care nu mai vede
@@ -1288,7 +1326,8 @@ revoke all on function public.kitchen_ticket_held_by_error(uuid, bigint, boolean
 -- `queue_seq` — totală și monotonă, deci fără blocaj reciproc) e încă `pending`,
 -- `sent` PROASPĂT (revendicat în ultimele 2 minute) sau în `error` (§3c0).
 -- Refuzul e {claimed:false, reason:'earlier_ticket_open'} sau
--- 'earlier_ticket_error' (bridge-ul sare și reîncearcă la poll-ul
+-- 'earlier_ticket_error' sau, cât o RETIPĂRIRE mai nouă a comenzii e în zbor
+-- (§3c0b), 'reprint_in_flight' (bridge-ul sare și reîncearcă la poll-ul
 -- următor, DUPĂ pauză — processKitchenOnce numără tichetele revendicate, nu pe
 -- cele `pending`). De ce plafonul de 2 minute (recenzia pe e2da1dad): un
 -- `bridge_confirm_ticket` pierdut pe un blip de rețea (bridge-ul doar loghează)
@@ -1326,7 +1365,9 @@ begin
   -- MODIFICAREA ținută, iar MODIFICAREA ținută de o eroare pe care doar o
   -- retipărire ajunsă ÎNTRE ele o deblochează). Un tichet de lucru de după
   -- MODIFICAREA ținută e ținut de aceeași eroare, deci scutirea lasă să treacă
-  -- doar ce oricum nu e ținut: retipărirea și ANULAT.
+  -- doar ce oricum nu e ținut: retipărirea și ANULAT. La fel un `pending` mai
+  -- vechi ținut de o retipărire în zbor (§3c0b): retipărirea, mai nouă, l-ar
+  -- aștepta pe el, iar el o așteaptă pe ea — scutirea rupe ciclul.
   update public.kitchen_tickets kt
      set status = 'sent', bridge_device_id = v_device_id, claimed_at = now()
    where kt.id = p_ticket_id and kt.restaurant_id = v_restaurant_id and kt.status = 'pending'
@@ -1335,10 +1376,12 @@ begin
         where e.order_id = kt.order_id
           and e.id <> kt.id
           and ((e.status = 'pending'
-                and not public.kitchen_ticket_held_by_error(e.order_id, e.queue_seq, e.is_reprint, e.is_cancellation))
+                and not public.kitchen_ticket_held_by_error(e.order_id, e.queue_seq, e.is_reprint, e.is_cancellation)
+                and not public.kitchen_ticket_held_by_reprint(e.order_id, e.queue_seq, e.is_reprint, e.is_cancellation))
                or (e.status = 'sent' and e.claimed_at > now() - interval '2 minutes'))
           and e.queue_seq < kt.queue_seq)
-     and not public.kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation);
+     and not public.kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation)
+     and not public.kitchen_ticket_held_by_reprint(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation);
   get diagnostics v_updated = row_count;
 
   -- NU se închide aici nicio diferență acoperită de o retipărire: claim-ul
@@ -1355,7 +1398,11 @@ begin
     return jsonb_build_object('claimed', false, 'reason',
       case when public.kitchen_ticket_held_by_error(v_ticket.order_id, v_ticket.queue_seq,
                                                     v_ticket.is_reprint, v_ticket.is_cancellation)
-           then 'earlier_ticket_error' else 'earlier_ticket_open' end);
+           then 'earlier_ticket_error'
+           when public.kitchen_ticket_held_by_reprint(v_ticket.order_id, v_ticket.queue_seq,
+                                                      v_ticket.is_reprint, v_ticket.is_cancellation)
+           then 'reprint_in_flight'
+           else 'earlier_ticket_open' end);
   end if;
   return jsonb_build_object('claimed', false);
 end$$;
@@ -1376,7 +1423,7 @@ grant execute on function public.bridge_claim_ticket(text, uuid) to anon, authen
 -- tipărirea; o retipărire revendicată care apoi pică (`error`) lăsa diferența
 -- închisă, iar un retry al originalului o pierdea. Cât retipărirea e `sent`,
 -- MODIFICAREA rămâne `pending` ȘI ținută (originalul în eroare o ține; o
--- retipărire de DUPĂ ea nu o deblochează), deci nu se tipărește între timp.
+-- retipărire de DUPĂ ea nu o deblochează; o ține și retipărirea însăși, §3c0b), deci nu se tipărește între timp.
 create or replace function public.bridge_confirm_ticket(
   p_device_secret text,
   p_ticket_id     uuid,
@@ -1503,6 +1550,7 @@ begin
         select * from public.kitchen_tickets t
         where t.restaurant_id = v_restaurant_id and t.status = 'pending'
           and not public.kitchen_ticket_held_by_error(t.order_id, t.queue_seq, t.is_reprint, t.is_cancellation)
+          and not public.kitchen_ticket_held_by_reprint(t.order_id, t.queue_seq, t.is_reprint, t.is_cancellation)
         order by t.queue_seq
         limit v_limit
       ) kt
@@ -1568,6 +1616,7 @@ declare
   c_cnf  constant regprocedure := 'public.bridge_confirm_ticket(text, uuid, boolean, text, text)'::regprocedure;
   c_rty  constant regprocedure := 'public.kitchen_ticket_retry(uuid)'::regprocedure;
   c_hld  constant regprocedure := 'public.kitchen_ticket_held_by_error(uuid, bigint, boolean, boolean)'::regprocedure;
+  c_hrp  constant regprocedure := 'public.kitchen_ticket_held_by_reprint(uuid, bigint, boolean, boolean)'::regprocedure;
   c_get  constant regprocedure := 'public.bridge_get_pending_tickets(text, integer)'::regprocedure;
   v_n    int;
   v_src  text;
@@ -1692,6 +1741,11 @@ begin
      or position('kitchen_ticket_held_by_error(e.order_id, e.queue_seq' in v_src) = 0
      or position('SUPERSEDED_BY_REPRINT' in v_src) > 0
      or position('e.claimed_at > now() - interval ''2 minutes''' in v_src) = 0
+     -- §3c0b: o retipărire mai nouă în zbor ține tichetul (și îl scutește ca
+     -- tichet care ar ține retipărirea); motivul e distinct. KC20 (h).
+     or position('kitchen_ticket_held_by_reprint(kt.order_id, kt.queue_seq' in v_src) = 0
+     or position('kitchen_ticket_held_by_reprint(e.order_id, e.queue_seq' in v_src) = 0
+     or position('reprint_in_flight' in v_src) = 0
      or not has_function_privilege('anon', c_clm, 'execute')
      or not has_function_privilege('authenticated', c_clm, 'execute') then
     raise exception 'ASSERT FAIL (mig 333): bridge_claim_ticket fără gate-ul de ordine / ACL-ul 227';
@@ -1745,6 +1799,7 @@ begin
      or position('order by t.queue_seq' in v_src) = 0
      or position('order by created_at' in v_src) > 0
      or position('kitchen_ticket_held_by_error(t.order_id, t.queue_seq' in v_src) = 0
+     or position('kitchen_ticket_held_by_reprint(t.order_id, t.queue_seq' in v_src) = 0
      or position('25 seconds' in v_src) = 0
      or position('prints_kitchen_receipts = true' in v_src) = 0
      or position('least(coalesce(p_limit, 5), 20)' in v_src) = 0
@@ -1771,6 +1826,27 @@ begin
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
     if has_function_privilege(v_role, c_hld, 'execute') then
       raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_held_by_error apelabil de %', v_role;
+    end if;
+  end loop;
+  -- (b5) §3c0b: retipărirea MAI NOUĂ (`r.queue_seq > p_queue_seq`), `pending`
+  --      sau `sent` proaspăt (2 minute, ca originalele), ține doar tichetele de
+  --      LUCRU (retipărirea și ANULAT scutite); INVOKER, fără client.
+  select prosrc into v_src from pg_proc where oid = c_hrp;
+  if (select prosecdef from pg_proc where oid = c_hrp)
+     or position('r.is_reprint' in v_src) = 0
+     or position('r.queue_seq > p_queue_seq' in v_src) = 0
+     or position('r.status = ''pending''' in v_src) = 0
+     or position('r.claimed_at > now() - interval ''2 minutes''' in v_src) = 0
+     or position('not coalesce(p_is_reprint, false)' in v_src) = 0
+     or position('not coalesce(p_is_cancellation, false)' in v_src) = 0
+     or not exists (select 1 from pg_proc p, unnest(p.proconfig) c(e)
+                     where p.oid = c_hrp
+                       and lower(regexp_replace(c.e, '[[:space:]]+', '', 'g')) = 'search_path=public,pg_temp') then
+    raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_held_by_reprint (INVOKER, retipărire mai nouă pending / sent proaspăt, scutirile)';
+  end if;
+  foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
+    if has_function_privilege(v_role, c_hrp, 'execute') then
+      raise exception 'ASSERT FAIL (mig 333): kitchen_ticket_held_by_reprint apelabil de %', v_role;
     end if;
   end loop;
 

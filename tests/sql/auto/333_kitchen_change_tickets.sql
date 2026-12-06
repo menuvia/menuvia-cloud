@@ -146,6 +146,13 @@
 --        control pozitiv pe ACELAȘI rând cu marcajul scos → `earlier_ticket_error`.
 --        [PICĂ: `and not e.is_reprint and not e.is_cancellation` scos din
 --         kitchen_ticket_held_by_error — MODIFICAREA refuzată]
+--        (h) cât o RETIPĂRIRE mai nouă e `pending` / `sent` proaspăt, tichetele
+--        de lucru mai vechi (originalul retrimis, MODIFICAREA) nu se revendică
+--        (`reprint_in_flight`) și nu intră în lot; succesul ei le închide
+--        SUPERSEDED_BY_REPRINT, eșecul le eliberează; retipărirea agățată (>2 min)
+--        nu ține; retipărirea `pending` peste un original `pending` pleacă
+--        prima. [PICĂ: fără kitchen_ticket_held_by_reprint la claim — diferența
+--        tipărită de două ori; fără scutirea din gate — blocaj reciproc]
 -- =============================================================================
 
 begin;
@@ -1607,7 +1614,143 @@ begin
   if (select status from public.kitchen_tickets where id = v_chg) is distinct from 'success' then
     raise exception 'KC20 FAIL (g): MODIFICAREA nu s-a tipărit';
   end if;
-  raise notice 'KC20 PASS: un tichet anterior în error ține munca nouă; retry / cancel / retipărire / BRIDGE_TIMEOUT / ANULAT / retipărire-sau-ANULAT în error; retipărirea picată nu pierde diferența';
+  -- (h) intercalarea din a cincea rundă a recenziei: original în error,
+  --     MODIFICARE ținută, retipărire `sent`; adminul retrimite ORIGINALUL și
+  --     alt bridge încearcă să-l tipărească. Cât retipărirea e în zbor, nici
+  --     originalul retrimis, nici MODIFICAREA nu se revendică
+  --     (`reprint_in_flight`) și nu intră în lot; retipărirea REUȘITĂ le închide
+  --     pe amândouă SUPERSEDED_BY_REPRINT (MODIFICAREA nerevendicată niciodată,
+  --     un singur `success`); retipărirea PICATĂ le eliberează (originalul,
+  --     apoi MODIFICAREA). Control pozitiv: o retipărire `sent` AGĂȚATĂ (>2 min)
+  --     nu ține; o retipărire `pending` peste un original `pending` se
+  --     revendică prima (fără blocaj reciproc). [PICĂ: fără
+  --     kitchen_ticket_held_by_reprint la claim — originalul retrimis se
+  --     tipărește și MODIFICAREA devine revendicabilă peste retipărirea în zbor
+  --     (diferența tipărită de două ori); fără scutirea `e` din gate —
+  --     retipărirea peste un original `pending` refuzată pentru totdeauna;
+  --     fără plafonul de 2 minute — retipărirea agățată ține munca]
+  update public.kitchen_tickets set status = 'cancelled' where status = 'pending';
+  -- (h1) retipărirea reușește.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  if v_chg is null then
+    raise exception 'KC20 SETUP (h1): MODIFICAREA lipsește';
+  end if;
+  v_rp := (public.kitchen_ticket_reprint(v_oid) ->> 'ticket_id')::uuid;
+  if (public.bridge_claim_ticket('kc333_secret_1', v_rp) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 SETUP (h1): claim-ul retipăririi a fost respins';
+  end if;
+  if public.kitchen_ticket_retry(v_orig) is distinct from jsonb_build_object('ok', true) then
+    raise exception 'KC20 SETUP (h1): retry-ul originalului a fost refuzat';
+  end if;
+  -- Alt bridge: claim pe originalul retrimis (și, dacă trece, tipărirea lui).
+  v_q := public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  if (v_q ->> 'claimed')::boolean then
+    perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, true);
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_chg);
+  if (v_r ->> 'claimed')::boolean is distinct from false
+     or (select status from public.kitchen_tickets where id = v_chg) is distinct from 'pending' then
+    raise exception 'KC20 FAIL (h1): MODIFICAREA revendicată cât retipărirea e în zbor (diferența de două ori): %', v_r;
+  end if;
+  if v_r ->> 'reason' is distinct from 'reprint_in_flight' then
+    raise exception 'KC20 FAIL (h1): motivul refuzului MODIFICĂRII = % (aștept reprint_in_flight)', v_r;
+  end if;
+  if (v_q ->> 'claimed')::boolean is distinct from false or v_q ->> 'reason' is distinct from 'reprint_in_flight' then
+    raise exception 'KC20 FAIL (h1): originalul retrimis revendicat peste retipărirea în zbor: %', v_q;
+  end if;
+  if exists (select 1 from jsonb_array_elements(public.bridge_get_pending_tickets('kc333_secret_1', 20)) x
+              where (x ->> 'order_id')::uuid = v_oid) then
+    raise exception 'KC20 FAIL (h1): lotul bridge-ului livrează tichete ținute de retipărirea în zbor';
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_rp, true);
+  if (select count(*) from public.kitchen_tickets
+       where id in (v_orig, v_chg) and status = 'cancelled' and error_code = 'SUPERSEDED_BY_REPRINT'
+         and claimed_at is null) <> 2 then
+    raise exception 'KC20 FAIL (h1): după retipărirea reușită originalul retrimis + MODIFICAREA = % / % (aștept SUPERSEDED_BY_REPRINT, nerevendicate)',
+      (select status || '/' || coalesce(error_code, '') from public.kitchen_tickets where id = v_orig),
+      (select status || '/' || coalesce(error_code, '') from public.kitchen_tickets where id = v_chg);
+  end if;
+  if (select count(*) from public.kitchen_tickets where order_id = v_oid and status = 'success') <> 1 then
+    raise exception 'KC20 FAIL (h1): tichete tipărite pe comandă = % (aștept doar retipărirea)',
+      (select count(*) from public.kitchen_tickets where order_id = v_oid and status = 'success');
+  end if;
+  -- (h2) retipărirea pică → recuperarea: originalul retrimis, apoi MODIFICAREA.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  perform public.update_order_items(v_oid, pg_temp.kc_keep(v_oid)
+    || jsonb_build_array(jsonb_build_object('product_id', '333d0000-0000-4000-8000-000000000002', 'quantity', 1)), null);
+  select id into v_chg from public.kitchen_tickets where order_id = v_oid and status = 'pending';
+  v_rp := (public.kitchen_ticket_reprint(v_oid) ->> 'ticket_id')::uuid;
+  if v_chg is null
+     or (public.bridge_claim_ticket('kc333_secret_1', v_rp) ->> 'claimed')::boolean is not true
+     or public.kitchen_ticket_retry(v_orig) is distinct from jsonb_build_object('ok', true) then
+    raise exception 'KC20 SETUP (h2): MODIFICARE / claim-ul retipăririi / retry-ul originalului';
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'reprint_in_flight' then
+    raise exception 'KC20 FAIL (h2): originalul retrimis revendicat peste retipărirea în zbor: %', v_r;
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_rp, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  if (select status from public.kitchen_tickets where id = v_chg) is distinct from 'pending' then
+    raise exception 'KC20 FAIL (h2): retipărirea PICATĂ a închis MODIFICAREA';
+  end if;
+  if (public.bridge_claim_ticket('kc333_secret_1', v_orig) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (h2): după retipărirea picată, originalul retrimis nu se revendică';
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, true);
+  if (public.bridge_claim_ticket('kc333_secret_1', v_chg) ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (h2): după retipărirea picată + originalul tipărit, MODIFICAREA nu se revendică';
+  end if;
+  -- (h3) control: o retipărire `sent` AGĂȚATĂ (>2 min) nu mai ține munca.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  perform public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_orig, false, 'PRINTER_UNREACHABLE', 'ECONNREFUSED');
+  v_rp := (public.kitchen_ticket_reprint(v_oid) ->> 'ticket_id')::uuid;
+  if (public.bridge_claim_ticket('kc333_secret_1', v_rp) ->> 'claimed')::boolean is not true
+     or public.kitchen_ticket_retry(v_orig) is distinct from jsonb_build_object('ok', true) then
+    raise exception 'KC20 SETUP (h3): claim-ul retipăririi / retry-ul originalului';
+  end if;
+  update public.kitchen_tickets set claimed_at = now() - interval '3 minutes' where id = v_rp;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  if (v_r ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (h3): o retipărire `sent` agățată (>2 min) ține originalul retrimis: %', v_r;
+  end if;
+  -- (h4) retipărire `pending` peste un original `pending` (bridge offline):
+  --      lotul = doar retipărirea, ea se revendică prima, originalul o așteaptă
+  --      și, la succesul ei, e închis — nimic tipărit de două ori.
+  v_oid := pg_temp.kc_order();
+  select id into v_orig from public.kitchen_tickets where order_id = v_oid;
+  v_rp := (public.kitchen_ticket_reprint(v_oid) ->> 'ticket_id')::uuid;
+  select jsonb_agg(x ->> 'id') into v_q
+    from jsonb_array_elements(public.bridge_get_pending_tickets('kc333_secret_1', 20)) x
+   where (x ->> 'order_id')::uuid = v_oid;
+  if v_q is distinct from jsonb_build_array(v_rp::text) then
+    raise exception 'KC20 FAIL (h4): lotul comenzii = % (aștept doar retipărirea %)', v_q, v_rp;
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_orig);
+  if (v_r ->> 'claimed')::boolean is distinct from false or v_r ->> 'reason' is distinct from 'reprint_in_flight' then
+    raise exception 'KC20 FAIL (h4): originalul revendicat peste retipărirea în așteptare: %', v_r;
+  end if;
+  v_r := public.bridge_claim_ticket('kc333_secret_1', v_rp);
+  if (v_r ->> 'claimed')::boolean is not true then
+    raise exception 'KC20 FAIL (h4): retipărirea peste un original pending e refuzată (blocaj reciproc): %', v_r;
+  end if;
+  perform public.bridge_confirm_ticket('kc333_secret_1', v_rp, true);
+  if not exists (select 1 from public.kitchen_tickets where id = v_orig
+                  and status = 'cancelled' and error_code = 'SUPERSEDED_BY_REPRINT') then
+    raise exception 'KC20 FAIL (h4): originalul netipărit acoperit de retipărire = %',
+      (select status || '/' || coalesce(error_code, '') from public.kitchen_tickets where id = v_orig);
+  end if;
+  raise notice 'KC20 PASS: un tichet anterior în error ține munca nouă; retry / cancel / retipărire / BRIDGE_TIMEOUT / ANULAT / retipărire-sau-ANULAT în error; retipărirea picată nu pierde diferența; retipărirea în zbor ține munca mai veche (fără dublură, cu recuperare)';
 end $$;
 
 rollback;

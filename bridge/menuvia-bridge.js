@@ -105,6 +105,10 @@ async function processKitchenOnce(cfg) {
         // mig 333: un tichet mai vechi al comenzii e în EROARE (bucătăria nu
         // l-a primit) — așteaptă „Reîncearcă” / „Anulează” din BridgeTab.
         log('warn', `Tichet ${ticket.id} așteaptă un tichet mai vechi al comenzii, în EROARE — retrimite-l din panou`);
+      } else if (claimed && claimed.reason === 'reprint_in_flight') {
+        // mig 333: o retipărire MAI NOUĂ a comenzii e în tipărire; la succes
+        // închide tichetul acesta (îl conține), la eșec el pleacă normal.
+        log('info', `Tichet ${ticket.id} așteaptă rezultatul retipăririi comenzii — reîncerc la poll-ul următor`);
       } else {
         log('info', `Tichet ${ticket.id} deja revendicat — skip`);
       }
