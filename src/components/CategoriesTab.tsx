@@ -16,6 +16,14 @@ import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
 import { describeStaffError } from '../i18n/staffErrors'
 import { menuLangName } from '../lib/translationMessages'
+import { CategoryScheduleEditor, CategoryScheduleSummary } from './CategoryScheduleEditor'
+import {
+  hasCategorySchedule,
+  sameScheduleFields,
+  scheduleDraftError,
+  scheduleDraftFrom,
+  scheduleDraftToFields,
+} from '../lib/categorySchedule'
 
 // Un refuz ținut ca DATĂ (eroarea brută + cheia rezervei): textul se compune
 // la RANDARE, în limba curentă (lotul L5b) — o schimbare de limbă cu eroarea
@@ -55,19 +63,28 @@ function CategoryModal({
   })
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<SaveFailure | null>(null)
+  // Programul categoriei (lotul C4b, mig 335).
+  const [sched, setSched] = useState(() => scheduleDraftFrom(category))
+  const schedInvalid = scheduleDraftError(sched) != null
   const nameMissing = !(form.name ?? '').trim()
 
   const submit = async () => {
     // Numele categoriei e obligatoriu — fără guard se crea o categorie
     // cu nume gol tăcut (invizibilă/inutilă pe meniu).
-    if (nameMissing || saving) return
+    if (nameMissing || schedInvalid || saving) return
     setSaving(true)
     setSaveError(null)
     // Fără limbi active NU trimitem `translations` deloc: nimic de schimbat.
-    const payload: Partial<Category> =
+    const base: Partial<Category> =
       langs.length > 0
         ? { ...form, translations: mergeTranslations(form.translations, names, langs, baseLang) }
         : form
+    // Programul pleacă DOAR dacă s-a schimbat: o salvare de nume nu atinge
+    // coloanele 335 (o bază fără migrație ar respinge coloana necunoscută).
+    const schedFields = scheduleDraftToFields(sched)
+    const payload: Partial<Category> = sameScheduleFields(schedFields, category ?? {})
+      ? base
+      : { ...base, ...schedFields }
     const err = await onSave(payload)
     // La succes părintele închide modalul; la eșec rămânem deschiși, cu
     // textul editat intact și eroarea serverului vizibilă.
@@ -134,6 +151,7 @@ function CategoryModal({
             {t('field_metaHint')}
           </div>
         </div>
+        <CategoryScheduleEditor value={sched} onChange={setSched} />
         {langs.length === 0 ? null : (
           <div
             style={{
@@ -211,11 +229,11 @@ function CategoryModal({
           </button>
           <button
             onClick={() => void submit()}
-            disabled={nameMissing || saving}
+            disabled={nameMissing || schedInvalid || saving}
             style={btn({
               background: D.gold,
               color: '#000',
-              opacity: nameMissing || saving ? 0.5 : 1,
+              opacity: nameMissing || schedInvalid || saving ? 0.5 : 1,
             })}
           >
             {saving ? t('saving') : tc.t('save')}
@@ -471,6 +489,11 @@ export default function CategoriesTab({
                   <div style={{ fontSize: '0.75rem', color: D.t2, marginTop: 2 }}>
                     {tp('productsCount', count)}
                   </div>
+                  {hasCategorySchedule(cat) && (
+                    <div style={{ fontSize: '0.75rem', color: D.t3, marginTop: 2 }}>
+                      <CategoryScheduleSummary schedule={cat} />
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
