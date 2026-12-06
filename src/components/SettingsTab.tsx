@@ -499,7 +499,7 @@ export default function SettingsTab({
   // regula de aur — impusă în DATE la citire și la scriere). Judecată pe țara
   // din FORMULAR, ca serverul pe rândul NOU: o mutare RO→DE în aceeași salvare
   // eliberează moneda. `null` = planul necunoscut, nimic blocat.
-  const currencyLocked = fiscalCurrencyLocked(surface, restaurant.country, form.country)
+  const currencyLocked = fiscalCurrencyLocked(surface, form.country)
   const pickupTexts = pickupSettingsCopyT(st)
   const pickupDesc = pickupTexts.pickupCardDescription(true, menuFlipbook)
 
@@ -580,7 +580,7 @@ export default function SettingsTab({
                       const next = e.target.value
                       // Înapoi în România pe un plan cu bon fiscal: moneda
                       // devine RON (serverul ar refuza altfel salvarea, mig 334).
-                      const lockedNext = fiscalCurrencyLocked(surface, restaurant.country, next) === true
+                      const lockedNext = fiscalCurrencyLocked(surface, next) === true
                       setForm((f) => {
                         const regional = followCountryDefaults(f.country, next, {
                           currency: f.currency,

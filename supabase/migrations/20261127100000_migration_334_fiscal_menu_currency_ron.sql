@@ -68,16 +68,18 @@
 --     replace fără DROP — ACL-ul anon+authenticated se păstrează).
 --   resolve_qr_token        022→023→024→127→206→281→298→326→**334** (copie
 --     VERBATIM a lui 326 + helperul; fără grant/revoke, ca 326 — ACL viu păstrat).
---   `set search_path = public, pg_temp` scris EXPLICIT pe ambele: `create or
+--   get_table_bill          229→**334** (copie VERBATIM a lui 229 + helperul pe
+--     moneda AFIȘATĂ a notei împărțite; service_role-only re-afirmat).
+--   `set search_path = public, pg_temp` scris EXPLICIT pe toate: `create or
 --   replace` rescrie `proconfig` (capcana (a) din 281).
 --
 -- ── Reziduuri consemnate, NEadresate ────────────────────────────────────────
---   • Drift (Plan 3 cu EUR salvat după un upgrade): oaspetele vede lei, dar
+--   • Drift (Plan 3 cu EUR salvat după un upgrade): oaspetele vede lei (meniul
+--     ȘI nota împărțită — `get_table_bill` 229→**334**, doar afișarea), dar
 --     plata online rămâne refuzată fail-closed (`begin_table_payment`/
---     `begin_split_payment` citesc moneda STOCATĂ, 209/292) și nota împărțită
---     (`get_table_bill`, service_role) o afișează pe cea stocată, până când
---     owner-ul salvează RON (SettingsTab îi spune exact asta). Banii nu pleacă
---     greșit; recrearea RPC-urilor de bani nu e a acestui lot.
+--     `begin_split_payment` citesc moneda STOCATĂ, 209/292) până când owner-ul
+--     salvează RON (SettingsTab îi spune exact asta). Banii nu pleacă greșit;
+--     recrearea RPC-urilor care ÎNCASEAZĂ nu e a acestui lot.
 --   • Panoul personalului afișează prețurile în lei oricum (ecranele de bani
 --     sunt românești); doar previzualizarea din Setări urma formularul — acum
 --     urmează moneda EFECTIVĂ.
@@ -85,7 +87,8 @@
 -- Teste permanente: tests/sql/auto/334_fiscal_menu_currency_ron.sql (FCR1–FCR8,
 -- rulat NECONDIȚIONAT de scripts/run-sql-auto.sh în sql-verify ȘI în jobul E2E)
 -- + src/lib/__tests__/fiscalCurrency.test.ts (FCL1–FCL5)
--- + src/components/__tests__/SettingsTabCurrency.test.tsx (FCS1–FCS5).
+-- + src/components/__tests__/SettingsTabCurrency.test.tsx (FCS1–FCS5)
+-- + tests/sql/table_payment_assertions.sql TP25 (nota împărțită pe drift).
 -- =============================================================================
 
 begin;
@@ -347,6 +350,137 @@ end;
 $function$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
+-- E2. get_table_bill — nota împărțită (split pe itemi) afișează moneda EFECTIVĂ
+--     (recenzia CodeRabbit pe #402). Pe un drift (Plan 3 RO cu EUR salvat
+--     dinaintea upgrade-ului) meniul arată acum lei prin `public_menu_currency`,
+--     iar butonul de split rămâne vizibil (`fetchOnlinePaymentEnabled` citește
+--     doar modulul) — nota întorcea însă moneda STOCATĂ, deci aceeași comandă
+--     de 50 apărea „50 lei” în meniu și „50 €” în SplitBillSheet. Copie
+--     VERBATIM a lui 229 (singura definiție din lanț) + helperul pe monedă —
+--     DOAR afișare: `begin_split_payment`/`begin_table_payment` (292/209)
+--     citesc în continuare moneda STOCATĂ și refuză fail-closed
+--     (`currency_not_supported`) până când owner-ul salvează RON. Rândul
+--     stocat nu se atinge. Suprafața (229) e păstrată explicit: doar
+--     service_role. Test: TP25 (tests/sql/table_payment_assertions.sql).
+-- ─────────────────────────────────────────────────────────────────────────────
+create or replace function public.get_table_bill(
+  p_session_id uuid,
+  p_token      text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_sess     record;
+  v_tok      record;
+  v_currency text;
+  v_account  text;
+  v_orders   jsonb;
+  v_stale    jsonb;
+begin
+  select id, restaurant_id, table_id, status
+    into v_sess
+    from public.table_sessions
+   where id = p_session_id;
+  if not found or v_sess.status <> 'open' then
+    raise exception 'Sesiunea de masă nu este deschisă.'
+      using errcode = 'P0001', hint = 'invalid_session';
+  end if;
+
+  select table_id, restaurant_id
+    into v_tok
+    from public.qr_tokens
+   where token = p_token
+     and is_active;
+  if not found
+     or v_tok.table_id <> v_sess.table_id
+     or v_tok.restaurant_id <> v_sess.restaurant_id then
+    raise exception 'Cod QR invalid pentru această masă.'
+      using errcode = 'P0001', hint = 'invalid_token';
+  end if;
+
+  perform public.enforce_feature_for_restaurant(v_sess.restaurant_id, 'online_payments');
+  perform public.enforce_feature_for_restaurant(v_sess.restaurant_id, 'split_bill');
+  if not public.is_module_enabled(v_sess.restaurant_id, 'online_payments') then
+    raise exception 'Plata online nu este activată de restaurant.'
+      using errcode = 'P0001', hint = 'module_disabled';
+  end if;
+
+  -- mig 334: moneda AFIȘATĂ e cea pe care o vede oaspetele în meniu
+  -- (public_menu_currency); plata citește în continuare moneda stocată.
+  select upper(coalesce(public.public_menu_currency(id, currency), 'RON')), stripe_account_id
+    into v_currency, v_account
+    from public.restaurants where id = v_sess.restaurant_id;
+
+  -- Intent-uri SPLIT stale (>15 min, neconfirmate): claims-urile unui telefon
+  -- mort mid-flow. Funcția Netlify (action 'bill') le anulează la Stripe cu
+  -- disciplina provably-dead ÎNAINTE să arate nota — altfel itemii rămân
+  -- „revendicați" pe toată sesiunea. NU se eliberează aici, în SQL (intent-ul
+  -- ar rămâne confirmabil → dublă încasare).
+  select coalesce(jsonb_agg(stripe_payment_intent_id), '[]'::jsonb)
+    into v_stale
+    from public.table_payments
+   where session_id = p_session_id
+     and kind = 'split'
+     and status in ('created', 'processing')
+     and stripe_payment_intent_id is not null
+     and created_at < now() - interval '15 minutes';
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id',              o.id,
+           'short_id',        upper(right(o.id::text, 6)),
+           'total',           o.total,
+           'subtotal',        s.subtotal,
+           'discount_amount', coalesce(o.discount_amount, 0),
+           -- locked = plăți parțiale de staff (cash/card_pos/other): comanda
+           -- se încheie pe fluxul de staff, nu prin split (F1, mig 211).
+           'locked', exists (
+             select 1 from public.order_payments op
+              where op.order_id = o.id and op.method <> 'card_online'
+           ),
+           'items', s.items
+         ) order by o.created_at), '[]'::jsonb)
+    into v_orders
+    from public.orders o
+    join lateral (
+      select coalesce(sum(oi.item_total), 0) as subtotal,
+             coalesce(jsonb_agg(jsonb_build_object(
+               'id',            oi.id,
+               'name',          oi.product_name_snapshot,
+               'quantity',      oi.quantity,
+               'item_total',    oi.item_total,
+               'claimed_qty',   c.claimed,
+               'remaining_qty', oi.quantity - c.claimed
+             ) order by oi.id), '[]'::jsonb) as items
+        from public.order_items oi
+        join lateral (
+          select coalesce(sum(tpi.quantity), 0)::int as claimed
+            from public.table_payment_items tpi
+            join public.table_payments tp on tp.id = tpi.payment_id
+           where tpi.order_item_id = oi.id
+             and tp.status in ('created', 'processing', 'failed', 'succeeded')
+        ) c on true
+       where oi.order_id = o.id
+    ) s on true
+   where o.session_id = p_session_id
+     and o.status not in ('paid', 'cancelled', 'closed');
+
+  return jsonb_build_object(
+    'currency', v_currency,
+    'orders', v_orders,
+    'stale_split_intents', v_stale,
+    'stripe_account_id', v_account
+  );
+end;
+$$;
+
+-- Suprafața din 229, re-afirmată per rol (clasa CJ9): doar service_role.
+revoke all on function public.get_table_bill(uuid, text) from public, anon, authenticated;
+grant execute on function public.get_table_bill(uuid, text) to service_role;
+
+-- ─────────────────────────────────────────────────────────────────────────────
 -- F. Coloana: comentariul de la 205 spunea „fiscalizarea RO rămâne pe fluxurile
 --    ei” — acum regula e explicită.
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -521,6 +655,22 @@ begin
       raise exception 'mig 334: resolve_qr_token conține „%" (proiecție anon interzisă)', v_fn;
     end if;
   end loop;
+
+  -- (f2) get_table_bill: moneda afișată prin helper, gate-urile din 229
+  --      păstrate, suprafața doar service_role.
+  v_src := regexp_replace(regexp_replace(
+             (select prosrc from pg_proc where oid = 'public.get_table_bill(uuid,text)'::regprocedure),
+             c_block, '', 'g'), c_line, '', 'g');
+  if position('public.public_menu_currency(id, currency)' in v_src) = 0
+     or position('''online_payments''' in v_src) = 0
+     or position('''split_bill''' in v_src) = 0
+     or position('module_disabled' in v_src) = 0
+     or position('invalid_token' in v_src) = 0 then
+    raise exception 'mig 334: get_table_bill nu afișează moneda prin helper sau a pierdut un gate din 229'; end if;
+  if has_function_privilege('anon', 'public.get_table_bill(uuid,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.get_table_bill(uuid,text)', 'execute')
+     or not has_function_privilege('service_role', 'public.get_table_bill(uuid,text)', 'execute') then
+    raise exception 'mig 334: get_table_bill nu mai e service_role-only'; end if;
 
   -- (g) ACL-ul viu al proiecțiilor și al compunerilor (245) — anon + authenticated.
   foreach v_fn in array array[c_slug, c_qr, 'public.get_menu_by_slug(text)', 'public.resolve_qr_menu(text)'] loop

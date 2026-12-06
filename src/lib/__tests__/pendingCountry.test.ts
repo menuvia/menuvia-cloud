@@ -326,6 +326,13 @@ describe('pendingCountry — setările regionale ale locației noi (lotul G1)', 
 //   LCR4 control POZITIV: un eșec cu ALT hint (sau fără hint) rămâne 'failed',
 //        fără a doua cerere, cu intenția neatinsă — altfel orice blip ar
 //        arunca tăcut moneda.
+//   LCR5 (recenzia CodeRabbit pe #402) o salvare din Setări ȘTERGE sau
+//        ÎNLOCUIEȘTE intenția cât prima cerere e în aer → refuzul monedei NU
+//        mai declanșează fallback-ul: 'superseded', o SINGURĂ cerere, intenția
+//        rămâne cum a lăsat-o Setările (ștearsă / cea nouă). Mutația care pică:
+//        verificarea `readRawPendingRegional(...) !== raw` scoasă (a doua
+//        cerere scrie limba veche 'en' peste 'de' salvat și repune intenția).
+//        Control POZITIV: LCR1 (intenție neschimbată → fallback-ul normal).
 describe('pendingCountry — moneda refuzată de server (mig 334)', () => {
   const REFUSED = { message: 'refuz', code: '23514', hint: 'fiscal_currency_ron_only' }
 
@@ -393,6 +400,45 @@ describe('pendingCountry — moneda refuzată de server (mig 334)', () => {
     })
     expect(thrown).toBe('failed')
     expect(readPendingRegional('r2', s)).toEqual({ language: 'en' })
+  })
+
+  it('LCR5 intenția ștearsă / înlocuită între timp → fără fallback', async () => {
+    // (a) Setările salvează limba 'de' și ȘTERG intenția în timpul cererii.
+    const s = memStorage()
+    storePendingRegional('r1', { currency: 'EUR', language: 'en' }, s)
+    const sent: RegionalPatch[] = []
+    const res = await retryPendingRegional({
+      restaurantId: 'r1',
+      current: { country: 'RO', currency: 'RON', language: 'ro' },
+      isOwner: true,
+      update: async (p) => {
+        sent.push(p)
+        clearPendingRegional('r1', s)
+        return { error: p.currency ? REFUSED : null }
+      },
+      storage: s,
+    })
+    expect(res).toBe('superseded')
+    expect(sent).toEqual([{ currency: 'EUR', language: 'en' }])
+    expect(readPendingRegional('r1', s)).toBeNull()
+
+    // (b) intenția e ÎNLOCUITĂ (altă locație copiată peste) → rămâne cea nouă.
+    storePendingRegional('r2', { currency: 'EUR', language: 'en' }, s)
+    const sent2: RegionalPatch[] = []
+    const res2 = await retryPendingRegional({
+      restaurantId: 'r2',
+      current: { country: 'RO', currency: 'RON', language: 'ro' },
+      isOwner: true,
+      update: async (p) => {
+        sent2.push(p)
+        storePendingRegional('r2', { timezone: 'Europe/Paris' }, s)
+        return { error: p.currency ? REFUSED : null }
+      },
+      storage: s,
+    })
+    expect(res2).toBe('superseded')
+    expect(sent2).toHaveLength(1)
+    expect(readPendingRegional('r2', s)).toEqual({ timezone: 'Europe/Paris' })
   })
 
   it('LCR4 control: alt eșec rămâne eșec, intenția neatinsă', async () => {

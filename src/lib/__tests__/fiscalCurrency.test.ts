@@ -23,6 +23,14 @@
 //        bani era coborât de țara VECHE, deci contează planul); Plan 3 din DE
 //        rămas în DE → liber. Mutația care pică: lock judecat pe țara SALVATĂ
 //        (prima jumătate) sau doar pe `surface.fiscal` (a doua).
+//   FCL8 revalidarea feature-urilor după o salvare DE→RO (recenzia CodeRabbit
+//        pe #402): `restaurant.country` e deja RO, dar suprafața e încă cea
+//        citită pentru DE (`fiscal` false, `payments` true) — și rămâne așa
+//        dacă reîncărcarea pică. Moneda rămâne blocată pe RON, fiindcă
+//        serverul judecă PLANUL owner-ului pe țara nouă. Control POZITIV:
+//        Planul 2 cu aceeași suprafață veche rămâne liber; Planul 3 cu date
+//        proaspete e blocat. Mutația care pică: ramura veche `țara salvată RO
+//        → surface.fiscal` (suprafața veche ar elibera EUR, refuzat de server).
 //   FCL5 normalizarea țării: lipsa / șirul gol = RO (coloana e NOT NULL cu
 //        default 'RO'), litere mici și spații acceptate. Mutația care pică: o
 //        comparație strictă `=== 'RO'` (un `null` ar elibera moneda).
@@ -52,14 +60,14 @@ import { surfaceFor } from './planSurfaceFixtures'
 
 describe('fiscalCurrency — moneda meniului pe bon fiscal (mig 334)', () => {
   it('FCL1: planul necunoscut nu blochează nimic', () => {
-    expect(fiscalCurrencyLocked(null, 'RO', 'RO')).toBeNull()
+    expect(fiscalCurrencyLocked(null, 'RO')).toBeNull()
     expect(effectiveMenuCurrency('EUR', null)).toBe('EUR')
     expect(fiscalCurrencyDrift('EUR', null)).toBe(false)
   })
 
   it('FCL2: Planul 3 în România — RON, cu notă doar pe o monedă salvată ≠ RON', () => {
     for (const plan of ['pro', 'enterprise'] as const) {
-      const locked = fiscalCurrencyLocked(surfaceFor(plan), 'RO', 'RO')
+      const locked = fiscalCurrencyLocked(surfaceFor(plan), 'RO')
       expect(locked).toBe(true)
       expect(effectiveMenuCurrency('EUR', locked)).toBe('RON')
       expect(effectiveMenuCurrency('RON', locked)).toBe('RON')
@@ -70,7 +78,7 @@ describe('fiscalCurrency — moneda meniului pe bon fiscal (mig 334)', () => {
 
   it('FCL3: control pozitiv — Planurile 1–2 aleg liber moneda', () => {
     for (const plan of ['free', 'starter', 'growth'] as const) {
-      const locked = fiscalCurrencyLocked(surfaceFor(plan), 'RO', 'RO')
+      const locked = fiscalCurrencyLocked(surfaceFor(plan), 'RO')
       expect(locked).toBe(false)
       expect(effectiveMenuCurrency('EUR', locked)).toBe('EUR')
       expect(effectiveMenuCurrency('HUF', locked)).toBe('HUF')
@@ -80,23 +88,38 @@ describe('fiscalCurrency — moneda meniului pe bon fiscal (mig 334)', () => {
 
   it('FCL4: țara din formular decide, ca serverul pe rândul nou', () => {
     // Plan 3 RO mutat în DE în aceeași salvare: moneda se eliberează.
-    expect(fiscalCurrencyLocked(surfaceFor('pro'), 'RO', 'DE')).toBe(false)
+    expect(fiscalCurrencyLocked(surfaceFor('pro'), 'DE')).toBe(false)
     // Plan 3 din DE (bonul nu există acolo, deci `fiscal` e false)…
     const de = surfaceFor('pro', { outsideRo: true })
     expect(de.fiscal).toBe(false)
-    expect(fiscalCurrencyLocked(de, 'DE', 'DE')).toBe(false)
+    expect(fiscalCurrencyLocked(de, 'DE')).toBe(false)
     // …adus înapoi în România: serverul judecă rândul NOU → blocat.
-    expect(fiscalCurrencyLocked(de, 'DE', 'RO')).toBe(true)
+    expect(fiscalCurrencyLocked(de, 'RO')).toBe(true)
     // Planul 2 din DE adus în România rămâne liber (fără bon pe plan).
-    expect(fiscalCurrencyLocked(surfaceFor('growth', { outsideRo: true }), 'DE', 'RO')).toBe(false)
+    expect(fiscalCurrencyLocked(surfaceFor('growth', { outsideRo: true }), 'RO')).toBe(false)
+  })
+
+  it('FCL8: suprafața veche de după DE→RO nu eliberează moneda', () => {
+    const stale = surfaceFor('pro', { outsideRo: true })
+    // Premisa: nivelul de bani e coborât de țara VECHE, planul e Plan 3.
+    expect(stale.fiscal).toBe(false)
+    expect(stale.payments).toBe(true)
+    // Țara salvată E deja RO (formularul o reflectă): blocat, ca serverul.
+    expect(fiscalCurrencyLocked(stale, 'RO')).toBe(true)
+    expect(effectiveMenuCurrency('EUR', fiscalCurrencyLocked(stale, 'RO'))).toBe('RON')
+    expect(fiscalCurrencyDrift('EUR', fiscalCurrencyLocked(stale, 'RO'))).toBe(true)
+    // Control POZITIV: Planul 2 cu suprafața veche rămâne liber…
+    expect(fiscalCurrencyLocked(surfaceFor('growth', { outsideRo: true }), 'RO')).toBe(false)
+    // …iar Planul 3 cu date proaspete e blocat (identic cu `fiscal`).
+    expect(fiscalCurrencyLocked(surfaceFor('pro'), 'RO')).toBe(surfaceFor('pro').fiscal)
   })
 
   it('FCL5: țara lipsă = RO; litere mici și spații acceptate', () => {
     const pro = surfaceFor('pro')
-    expect(fiscalCurrencyLocked(pro, null, null)).toBe(true)
-    expect(fiscalCurrencyLocked(pro, undefined, '')).toBe(true)
-    expect(fiscalCurrencyLocked(pro, ' ro ', 'ro')).toBe(true)
-    expect(fiscalCurrencyLocked(pro, 'RO', 'de')).toBe(false)
+    expect(fiscalCurrencyLocked(pro, null)).toBe(true)
+    expect(fiscalCurrencyLocked(pro, '')).toBe(true)
+    expect(fiscalCurrencyLocked(pro, ' ro ')).toBe(true)
+    expect(fiscalCurrencyLocked(pro, 'de')).toBe(false)
   })
 
   it('FCL6: locația nouă nu copiază o monedă pe care serverul o refuză', () => {

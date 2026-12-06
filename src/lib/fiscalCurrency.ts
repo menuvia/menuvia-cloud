@@ -31,19 +31,23 @@ function countryCode(raw: string | null | undefined): string {
  *               serverul decide (fără text despre bon pe un plan neștiut);
  *   - `false` = țara din FORMULAR nu e România: feature-urile românești nu
  *               există acolo (mig 296), moneda e liberă pe orice plan;
- *   - țara SALVATĂ e România → `surface.fiscal` (nivelul de bani);
- *   - localul revine în România în aceeași salvare → `surface.payments`
- *     (planul owner-ului): nivelul de bani era coborât de țara VECHE, dar
- *     serverul judecă rândul NOU.
+ *   - țara din formular e România → `surface.payments`, adică PLANUL
+ *     owner-ului (`general`), exact ce judecă serverul (owner + țara nouă).
+ *     NU `surface.fiscal` (nivelul de bani): acela e calculat din feature-urile
+ *     CITITE pentru țara de atunci. După o salvare DE→RO, `restaurant.country`
+ *     devine RO înaintea revalidării feature-urilor (pornită fără `await` în
+ *     DashboardPage, păstrată în cache dacă pică), deci `fiscal` rămâne false
+ *     de pe țara VECHE și ar fi oferit EUR pe care serverul îl refuză
+ *     (`fiscal_currency_ron_only`) — recenzia CodeRabbit pe #402. Pe un local
+ *     RO cu date proaspete cele două sunt IDENTICE (`surfaceTiers`).
  */
 export function fiscalCurrencyLocked(
   surface: PlanSurface | null,
-  savedCountry: string | null | undefined,
   formCountry: string | null | undefined,
 ): boolean | null {
   if (!surface) return null
   if (countryCode(formCountry) !== 'RO') return false
-  return countryCode(savedCountry) === 'RO' ? surface.fiscal : surface.payments
+  return surface.payments
 }
 
 /** Moneda pe care o vede oaspetele (și previzualizarea din Setări). */
@@ -87,7 +91,7 @@ export function regionalPatchWithoutCurrency(patch: RegionalPatch): RegionalPatc
  * pice (23514) — fusul și limba copiate s-ar fi pierdut odată cu moneda, iar
  * intenția păstrată s-ar fi reîncercat, și refuzat, la fiecare încărcare.
  *   - suprafața e a SURSEI (doar owner-ul adaugă locații: același cont, deci
- *     același plan), judecată cu țara ei salvată, ca `fiscalCurrencyLocked`;
+ *     același plan), citită pe PLAN, ca `fiscalCurrencyLocked`;
  *   - țara țintă e cea din patch; lipsa ei = România (default-ul locației noi);
  *   - pe un plan NECUNOSCUT moneda rămâne: decide serverul, iar refuzul lui
  *     (`isFiscalCurrencyRefusal`) scoate doar moneda, nu și restul.
@@ -98,6 +102,6 @@ export function newLocationRegionalPatch(
 ): RegionalPatch | null {
   const patch = regionalPatchFrom(source)
   if (!patch?.currency) return patch
-  if (fiscalCurrencyLocked(surface, source?.country, patch.country ?? 'RO') !== true) return patch
+  if (fiscalCurrencyLocked(surface, patch.country ?? 'RO') !== true) return patch
   return regionalPatchWithoutCurrency(patch)
 }
