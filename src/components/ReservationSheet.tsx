@@ -4,11 +4,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FocusTrap } from './ui/FocusTrap'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
-import { T } from '../lib/publicMenuStrings'
+import { T, type PublicMenuStringKey } from '../lib/publicMenuStrings'
 import { Tf, guestLocale } from '../lib/guestI18n'
-import { describeGuestError, guestErrorKey } from '../lib/guestErrors'
+import { guestErrorKey } from '../lib/guestErrors'
 import type { Restaurant } from '../lib/qr'
 import {
   fetchPublicFloorPlan,
@@ -53,6 +53,10 @@ interface Props {
   PUB: PubColors
   lang: string
   onClose: () => void
+  /** Selectorul de limbă, deasupra formularului (lotul C8e): pe /rezervare/:slug
+   *  foaia e deschisă din prima și acoperă pastilele din pagină, iar limba
+   *  aleasă e și cea a confirmării (mig 328). Pe meniuri limba se alege acolo. */
+  langSwitch?: ReactNode
 }
 
 interface PublicSettings {
@@ -90,7 +94,15 @@ interface CreateResult {
 // fusul LOCALULUI (`isoToZonedYMD` + `formatYmd`, `formatTimeInZone`), cu fus
 // invalid → București (înainte, un fus invalid arunca RangeError la randare).
 
-export default function ReservationSheet({ restaurant, theme, accent, PUB, lang, onClose }: Props) {
+export default function ReservationSheet({
+  restaurant,
+  theme,
+  accent,
+  PUB,
+  lang,
+  onClose,
+  langSwitch,
+}: Props) {
   useBodyScrollLock(true)
   // Fusul OPERAȚIONAL al localului (fus lipsă sau invalid → București, ca
   // `safe_time_zone` pe server) — sloturile, „azi/mâine/max" și confirmarea.
@@ -109,7 +121,10 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
   const [email, setEmail] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // Eroarea se ține ca CHEIE, nu ca text: selectorul de limbă (C8e) schimbă
+  // `lang` cu alerta încă afișată, iar un text tradus la momentul erorii ar
+  // rămâne în limba veche (la fel un refuz al serverului sosit după schimbare).
+  const [error, setError] = useState<PublicMenuStringKey | null>(null)
   const [result, setResult] = useState<CreateResult | null>(null)
   // Cheia de idempotență a formularului (mig 273). Citită la montare din
   // sessionStorage, ca o retrimitere după refresh/Back să poarte ACEEAȘI cheie
@@ -131,7 +146,8 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
   // Neblocant: fluxul cu alocare automată rămâne complet utilizabil.
   const [mapError, setMapError] = useState(false)
   // Mesaj efemer la atingerea unei mese ocupate (feedback, se stinge singur).
-  const [occupiedMsg, setOccupiedMsg] = useState<string | null>(null)
+  // Eticheta mesei ocupate (nu textul tradus) — se randează în limba CURENTĂ.
+  const [occupiedTable, setOccupiedTable] = useState<string | null>(null)
   // Etichetele vizibile („NUMĂRUL DE PERSOANE"…) numesc rândurile de chip-uri.
   const partyLabelId = useId()
   const dateLabelId = useId()
@@ -186,14 +202,25 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
         new Set(
           ((tz ?? []) as { zone: string | null }[]).map((r) => r.zone).filter(Boolean) as string[],
         ),
-      ).sort((a, b) => a.localeCompare(b, guestLocale(lang)))
+      )
       setZones(uniq)
     }
     void load()
     return () => {
       cancelled = true
     }
-  }, [restaurant.id, lang])
+    // DOAR pe restaurant, NU pe limbă (lotul C8e): pe /rezervare/:slug limba se
+    // schimbă cu foaia deschisă, iar un refetch dădea `settings` o identitate
+    // nouă → `slot` nou → efectul de disponibilitate deselecta masa aleasă pe
+    // hartă și rezervarea pleca pe alocare automată. Ordinea zonelor (singurul
+    // lucru dependent de limbă) se derivă mai jos, în `sortedZones`.
+  }, [restaurant.id])
+
+  // Zonele în ordinea alfabetică a limbii oaspetelui — derivate, fără refetch.
+  const sortedZones = useMemo(
+    () => [...zones].sort((a, b) => a.localeCompare(b, guestLocale(lang))),
+    [zones, lang],
+  )
 
   // „Azi", „Mâine" și ultima zi rezervabilă, pe ziua LOCALULUI (nu a
   // telefonului): un oaspete din alt fus vedea „azi" ziua lui. Se calculează la
@@ -265,7 +292,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
     const slug = restaurant.slug
     setMapLoading(true)
     setMapError(false)
-    setOccupiedMsg(null)
+    setOccupiedTable(null)
     setSelectedTableId(null)
     void Promise.all([
       fetchPublicFloorPlan(slug),
@@ -296,10 +323,10 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
 
   // Feedback-ul de masă ocupată se stinge singur după câteva secunde.
   useEffect(() => {
-    if (!occupiedMsg) return
-    const id = window.setTimeout(() => setOccupiedMsg(null), 3500)
+    if (!occupiedTable) return
+    const id = window.setTimeout(() => setOccupiedTable(null), 3500)
     return () => window.clearTimeout(id)
-  }, [occupiedMsg])
+  }, [occupiedTable])
 
   // Harta se afișează doar dacă există un layout cu cel puțin o masă pe primul etaj.
   const hasFloorMap = useMemo(
@@ -328,44 +355,44 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
   const submit = useCallback(async () => {
     setError(null)
     if (!chosenDateYmd) {
-      setError(T(lang, 'rs_choose_date'))
+      setError('rs_choose_date')
       return
     }
     if (!timeSlot) {
-      setError(T(lang, 'rs_choose_time'))
+      setError('rs_choose_time')
       return
     }
     if (!settings) return
     if (name.trim().length === 0) {
-      setError(T(lang, 'rs_name_required'))
+      setError('rs_name_required')
       return
     }
     if (phone.trim().length === 0) {
-      setError(T(lang, 'rs_phone_required'))
+      setError('rs_phone_required')
       return
     }
     // PH-4: E.164 cu prefixul VIZIBIL ales. Forma națională a unui număr străin
     // (SE/CH/FR „07…”) ar fi fost citită de server drept +407… — SMS la un străin.
     const phoneE164 = toE164(phoneCc, phone)
     if (!phoneE164) {
-      setError(T(lang, 'phone_invalid'))
+      setError('phone_invalid')
       return
     }
     // Email opțional, dar dacă e completat trebuie să fie valid (altfel se stoca orice string).
     if (email.trim().length > 0 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
-      setError(T(lang, 'rs_email_invalid'))
+      setError('rs_email_invalid')
       return
     }
     // `slug` e opțional pe tipul Restaurant; fără el nu există RPC de rezervare.
     const slug = restaurant.slug
     if (!slug) {
-      setError(T(lang, 'rs_unavailable_here'))
+      setError('rs_unavailable_here')
       return
     }
     // Data reală a slotului (mâine pentru sloturile de după miezul nopții).
     const startsAt = reservationSlotInstantIso(chosenDateYmd, timeSlot, settings, tz)
     if (startsAt == null) {
-      setError(T(lang, 'rs_choose_time'))
+      setError('rs_choose_time')
       return
     }
     setSubmitting(true)
@@ -415,7 +442,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
         setSelectedTableId(null)
         void reloadAvailability()
       }
-      setError(describeGuestError(lang, err, opts))
+      setError(guestErrorKey(err, opts))
       return
     }
     setSubmitting(false)
@@ -430,7 +457,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
     // rezervare primită. Cheia tocmai s-a rotit, deci o retrimitere chiar creează
     // una nouă — fără rotire, clientul ar rămâne blocat pe rândul mort.
     if (isTerminalReservation(row.status)) {
-      setError(T(lang, 'rs_previous_cancelled'))
+      setError('rs_previous_cancelled')
       return
     }
     setResult(row)
@@ -599,12 +626,14 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
             </div>
           )}
           {/* Anulare online pe cod (mig 256/257) — linkul poartă codul, ca
-              clientul să anuleze în 2 tap-uri (anti no-show din audit). */}
+              clientul să anuleze în 2 tap-uri (anti no-show din audit), și
+              limba în care a rezervat (lotul C8e): pagina de anulare citește
+              `?lang=`, deci nu cade pe limba browserului. */}
           {restaurant.slug && (
             <div style={{ fontSize: 12, color: PUB.text3, marginBottom: 22 }}>
               {T(lang, 'rs_cannot_make_it')}{' '}
               <a
-                href={`/rezervare/${restaurant.slug}?cancel=${encodeURIComponent(result.confirmation_code)}`}
+                href={`/rezervare/${restaurant.slug}?cancel=${encodeURIComponent(result.confirmation_code)}&lang=${encodeURIComponent(lang)}`}
                 style={{ color: accentInk, textDecoration: 'underline' }}
               >
                 {T(lang, 'rs_cancel_online')}
@@ -679,6 +708,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
         {T(lang, 'reserve_trust')}
       </div>
       <div style={{ padding: '6px 22px 22px', flex: 1, overflowY: 'auto' }}>
+        {langSwitch != null && <div style={{ padding: '12px 0 2px' }}>{langSwitch}</div>}
         {/* Party size */}
         <div id={partyLabelId} style={labelStyle}>
           {T(lang, 'reserve_party_label')}
@@ -785,7 +815,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
         )}
 
         {/* Zone (only if any zones defined) */}
-        {zones.length > 0 && (
+        {sortedZones.length > 0 && (
           <>
             <div id={zoneLabelId} style={labelStyle}>
               {T(lang, 'reserve_zone_label')}
@@ -804,7 +834,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
                 {chipMark(zone === null)}
                 {T(lang, 'reserve_zone_any')}
               </button>
-              {zones.map((z) => (
+              {sortedZones.map((z) => (
                 <button
                   key={z}
                   type="button"
@@ -977,18 +1007,14 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
                 tablesByName={tablesByName}
                 selectedTableId={selectedTableId}
                 onSelectTable={(id) => setSelectedTableId(id)}
-                onOccupiedTap={(tblLabel) =>
-                  setOccupiedMsg(
-                    Tf(lang, 'rs_table_taken', { name: tblLabel }),
-                  )
-                }
+                onOccupiedTap={(tblLabel) => setOccupiedTable(tblLabel)}
                 accent={accent}
                 PUB={PUB}
                 lang={lang}
               />
             </div>
             {/* Feedback efemer la atingerea unei mese ocupate. */}
-            {occupiedMsg && (
+            {occupiedTable && (
               <div
                 role="status"
                 style={{
@@ -1001,7 +1027,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
                   border: `1px solid ${PUB.border}`,
                 }}
               >
-                {occupiedMsg}
+                {Tf(lang, 'rs_table_taken', { name: occupiedTable })}
               </div>
             )}
             <div style={{ fontSize: 12, color: PUB.text3, marginTop: 8 }}>
@@ -1064,7 +1090,7 @@ export default function ReservationSheet({ restaurant, theme, accent, PUB, lang,
               fontWeight: 600,
             }}
           >
-            {error}
+            {T(lang, error)}
           </div>
         )}
       </div>
