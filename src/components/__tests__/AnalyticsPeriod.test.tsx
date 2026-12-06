@@ -1,0 +1,183 @@
+// Fila Statistici urmează perioada aleasă (lotul C6b): „Azi”, 7/14/30 de zile
+// sau un interval ales, pe ZIUA ROMÂNEASCĂ, cu ambele capete trimise
+// serverului. Mock-urile oglindesc AnalyticsLang.test.tsx (recharts inert aici).
+//   C6BP7  implicit (30 de zile): `v_daily_orders` cerut pe [azi − 29, azi],
+//          cu `lte` pe azi. Mutația care pică: `lte` scos (doar `gte`).
+//   C6BP8  „Azi” la 00:30 ora României (21:30Z, ziua UTC e încă ieri): cererea
+//          e pe 15 nov pe AMBELE capete, eticheta „Azi”. Mutația care pică:
+//          ziua UTC (`toISOString().slice(0, 10)`) în locul celei românești.
+//   C6BP9  intervalul ales: câmpurile de dată rămân montate cât se încarcă
+//          (antetul nu mai dispare cu scheletul), cererea e pe [from, to], iar
+//          eticheta arată intervalul. Mutațiile care pică: antetul readus doar
+//          după încărcare (câmpul dispare sub degetul omului); intervalul
+//          ignorat (cererea rămâne pe 30 de zile).
+//   C6BP10 gate-ul rămâne: în afara României nimic nu se cere (control: în
+//          România se cere).
+//   C6BP11 două schimbări rapide de dată: răspunsul cererii VECHI, sosit după
+//          cel nou, nu mai ajunge pe ecran. Mutația care pică: guard-ul de
+//          secvență scos din `loadData`.
+import { Suspense } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+
+type DailyReply = { data: unknown[]; error: null }
+const h = vi.hoisted(() => ({
+  filters: [] as [string, string, string, unknown][],
+  tables: [] as string[],
+  // Răspunsul ținut în zbor pentru cererea cu `gte` = `key` (C6BP11).
+  hold: null as { key: string; promise: Promise<DailyReply> } | null,
+}))
+
+vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }))
+vi.mock('../../lib/supabase', () => ({
+  supabase: {
+    from: (table: string) => {
+      h.tables.push(table)
+      const b: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'order', 'limit']) b[m] = () => b
+      let since: unknown = null
+      for (const m of ['gte', 'lte'])
+        b[m] = (col: string, val: unknown) => {
+          h.filters.push([table, m, col, val])
+          if (m === 'gte') since = val
+          return b
+        }
+      const data =
+        table === 'v_daily_orders'
+          ? [{ day: '2026-11-15', total_orders: 2, revenue: 80, qr_orders: 1, cash_revenue: 80 }]
+          : []
+      b.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+        (h.hold && table === 'v_daily_orders' && since === h.hold.key
+          ? h.hold.promise
+          : Promise.resolve({ data, error: null })
+        ).then(ok, ko)
+      return b
+    },
+  },
+}))
+vi.mock('recharts', () => {
+  const Box = () => null
+  return {
+    LineChart: Box,
+    Line: Box,
+    BarChart: Box,
+    Bar: Box,
+    XAxis: Box,
+    YAxis: Box,
+    Tooltip: Box,
+    ResponsiveContainer: Box,
+    CartesianGrid: Box,
+    PieChart: Box,
+    Pie: Box,
+    Cell: Box,
+  }
+})
+
+import AnalyticsTab from '../AnalyticsTab'
+
+let seq = 0
+const nextId = () => `r-c6bp-${++seq}`
+const tab = (id: string, fiscalEnabled: boolean | null = true) => (
+  <Suspense fallback={null}>
+    <AnalyticsTab restaurantId={id} plan="pro" fiscalEnabled={fiscalEnabled} />
+  </Suspense>
+)
+const dailyFilters = () => h.filters.filter(([t]) => t === 'v_daily_orders').map(([, m, c, v]) => [m, c, v])
+
+beforeEach(() => {
+  h.filters.length = 0
+  h.tables.length = 0
+  h.hold = null
+  vi.useFakeTimers({ toFake: ['Date'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('Statistici — perioada aleasă', () => {
+  it('C6BP7: implicit ultimele 30 de zile, mărginit și sus', async () => {
+    vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    expect(dailyFilters()).toEqual([
+      ['gte', 'day', '2026-10-17'],
+      ['lte', 'day', '2026-11-15'],
+    ])
+  })
+
+  it('C6BP8: „Azi” pe ziua românească, chiar după miezul nopții', async () => {
+    // 00:30 pe 15 nov la București = 21:30Z pe 14 nov.
+    vi.setSystemTime(new Date('2026-11-14T22:30:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    h.filters.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Azi' }))
+    await screen.findByText('Venit pe zi')
+    expect(dailyFilters()).toEqual([
+      ['gte', 'day', '2026-11-15'],
+      ['lte', 'day', '2026-11-15'],
+    ])
+    expect(screen.getByRole('button', { name: 'Azi' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('C6BP9: intervalul ales — câmpurile rămân, cererea și eticheta urmează intervalul', async () => {
+    vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    fireEvent.click(screen.getByRole('button', { name: 'Alt interval' }))
+    const from = await screen.findByLabelText('De la data')
+    // Schimbarea pornește o încărcare: câmpul NU se demontează între timp.
+    act(() => {
+      fireEvent.change(from, { target: { value: '2026-10-01' } })
+    })
+    expect(screen.getByLabelText('De la data')).toBe(from)
+    expect(from).toHaveValue('2026-10-01')
+    await screen.findByText('Venit pe zi')
+    h.filters.length = 0
+    fireEvent.change(screen.getByLabelText('Până la data'), { target: { value: '2026-10-31' } })
+    await screen.findByText('Venit pe zi')
+    expect(dailyFilters()).toEqual([
+      ['gte', 'day', '2026-10-01'],
+      ['lte', 'day', '2026-10-31'],
+    ])
+    expect(screen.getByText('01.10.2026 – 31.10.2026')).toBeInTheDocument()
+  })
+
+  it('C6BP10: în afara României nu se cere nimic; în România, da', async () => {
+    vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
+    render(tab(nextId(), false))
+    expect(
+      await screen.findByText(/disponibile doar pentru restaurantele din România/),
+    ).toBeInTheDocument()
+    expect(h.tables).toEqual([])
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    expect(h.tables).toContain('v_daily_orders')
+  })
+
+  it('C6BP11: răspunsul unei cereri vechi nu suprascrie intervalul nou', async () => {
+    vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    fireEvent.click(screen.getByRole('button', { name: 'Alt interval' }))
+    await screen.findByText('Venit pe zi')
+
+    let release: (v: DailyReply) => void = () => undefined
+    h.hold = {
+      key: '2026-10-01',
+      promise: new Promise<DailyReply>((res) => {
+        release = res
+      }),
+    }
+    fireEvent.change(screen.getByLabelText('De la data'), { target: { value: '2026-10-01' } })
+    fireEvent.change(screen.getByLabelText('De la data'), { target: { value: '2026-10-05' } })
+    expect(await screen.findByText('80 lei')).toBeInTheDocument()
+
+    await act(async () => {
+      release({ data: [{ day: '2026-10-01', total_orders: 9, revenue: 999, qr_orders: 0, cash_revenue: 999 }], error: null })
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.queryByText('999 lei')).toBeNull()
+    expect(screen.getByText('80 lei')).toBeInTheDocument()
+  })
+})

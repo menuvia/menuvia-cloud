@@ -64,7 +64,10 @@ vi.mock('../../lib/supabase', () => {
     ) => Promise.resolve({ data: rows[table] ?? [], error: null }).then(onFulfilled, onRejected)
     return b
   }
-  return { supabase: { from: vi.fn((t: string) => chain(t)), rpc: vi.fn() } }
+  // Defalcarea pe metodă vine din RPC-ul din mig 268 (lotul C6b): aceleași
+  // rânduri ca view-ul de dinainte.
+  const rpc = vi.fn((fn: string) => chain(fn === 'get_daily_payments_by_method' ? 'v_daily_payments_by_method' : fn))
+  return { supabase: { from: vi.fn((t: string) => chain(t)), rpc } }
 })
 vi.mock('../../lib/reports', () => ({
   fetchWaiterSales: async () => [],

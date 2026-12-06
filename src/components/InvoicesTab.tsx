@@ -27,6 +27,12 @@ import {
 import IssueInvoiceModal from './IssueInvoiceModal'
 import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { toUserMessage } from '../lib/userMessages'
+import {
+  INVOICE_LIST_COPY,
+  filterInvoices,
+  invoiceFetchLimit,
+  splitInvoicePage,
+} from '../lib/invoiceList'
 
 const PALETTE = { green: D.green, gold: D.gold, red: D.red, t3: D.t3 }
 
@@ -53,6 +59,17 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
   // restaurant contează tot ca primă încărcare (tiparul „schelet doar fără
   // date" din CashRegisterTab / BridgeTab / HappyHourTab).
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  // Câte pagini de facturi se văd (lotul C6b) — legate de restaurant: la
+  // schimbarea lui, lista pornește iar de la prima pagină, fără un efect care
+  // ar cere de două ori. Fiecare încărcare (și poll-ul) re-citește TOT prefixul
+  // vizibil, deci o factură nouă nu dublează și nu sare rânduri între pagini.
+  const [pageState, setPageState] = useState<{ rid: string; pages: number }>({ rid: restaurantId, pages: 1 })
+  const pages = pageState.rid === restaurantId ? pageState.pages : 1
+  const [hasMore, setHasMore] = useState(false)
+  // Căutarea după număr, client sau CUI, pe facturile încărcate — tot legată
+  // de restaurant: termenul căutat la altul nu ascunde lista acestuia.
+  const [queryState, setQueryState] = useState<{ rid: string; q: string }>({ rid: restaurantId, q: '' })
+  const query = queryState.rid === restaurantId ? queryState.q : ''
 
   // Guard de secvență: la schimbarea restaurantului, răspunsul unui load vechi nu
   // trebuie să suprascrie configul/facturile Oblio ale restaurantului curent.
@@ -66,11 +83,13 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
     try {
       const [cfg, inv] = await Promise.all([
         fetchOblioConfig(restaurantId),
-        listInvoices(restaurantId, 50, 0),
+        listInvoices(restaurantId, invoiceFetchLimit(pages), 0),
       ])
       if (seq !== loadSeqRef.current) return
+      const page = splitInvoicePage(inv, pages)
       setConfig(cfg)
-      setInvoices(inv)
+      setInvoices(page.shown)
+      setHasMore(page.hasMore)
       setErr(null)
       setLoadedFor(restaurantId)
     } catch (e) {
@@ -78,7 +97,7 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
     } finally {
       if (seq === loadSeqRef.current) setLoading(false)
     }
-  }, [restaurantId])
+  }, [restaurantId, pages])
 
   // Reîncărcare CU schelet: tranzițiile configului (salvat / șters) și
   // „Reîncearcă" de pe eroarea pe tot ecranul. Fără ea, prima salvare a
@@ -101,6 +120,11 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
   usePollWhileVisible(() => void load(), 10_000, hasPendingInvoices)
 
   const hasData = loadedFor === restaurantId
+  const visibleInvoices = filterInvoices(invoices, query)
+  const searching = query.trim() !== ''
+  // „Încarcă mai multe” — mărește prefixul cerut; încărcarea pornește din
+  // efectul de mai sus (`load` depinde de `pages`), fără schelet: lista rămâne.
+  const loadMore = () => setPageState({ rid: restaurantId, pages: pages + 1 })
 
   // Scheletul DOAR fără date pentru restaurantul curent. `!err` acoperă și
   // cadrul de după o schimbare de restaurant, înainte ca efectul să pornească
@@ -330,11 +354,49 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
           }
         />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {invoices.map((inv) => (
-            <InvoiceRow key={inv.id} invoice={inv} onAfterAction={load} />
-          ))}
-        </div>
+        <>
+          {/* Căutare (lotul C6b): după număr, client sau CUI. */}
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQueryState({ rid: restaurantId, q: e.target.value })}
+            placeholder={INVOICE_LIST_COPY.search_placeholder}
+            aria-label={INVOICE_LIST_COPY.search_label}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              background: D.s2,
+              border: `1px solid ${D.border}`,
+              borderRadius: 8,
+              padding: '10px 12px',
+              minHeight: 40,
+              fontSize: 14,
+              color: D.t1,
+              fontFamily: 'DM Sans, sans-serif',
+              marginBottom: 12,
+            }}
+          />
+          {searching && (
+            <div role="status" style={{ fontSize: 12, color: D.t3, marginBottom: 10 }}>
+              {visibleInvoices.length === 0
+                ? INVOICE_LIST_COPY.no_match
+                : INVOICE_LIST_COPY.matchCount(visibleInvoices.length, invoices.length)}
+              {hasMore && <div style={{ marginTop: 4 }}>{INVOICE_LIST_COPY.partialSearch}</div>}
+            </div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {visibleInvoices.map((inv) => (
+              <InvoiceRow key={inv.id} invoice={inv} onAfterAction={load} />
+            ))}
+          </div>
+          {hasMore && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
+              <Button variant="secondary" size="sm" loading={loading} onClick={loadMore}>
+                {INVOICE_LIST_COPY.load_more}
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Config modal */}
