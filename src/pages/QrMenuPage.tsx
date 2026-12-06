@@ -6,6 +6,8 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
+import { useMinuteClock } from '../hooks/useMinuteClock'
+import { guestVisibleCategories, visibleActiveCategoryId } from '../lib/categorySchedule'
 import {
   resolveQrMenu,
   fetchMenuForRestaurant,
@@ -124,7 +126,17 @@ function PairingPopupScrollLock(): null {
 export default function QrMenuPage({ token }: Props) {
   const [ctx, setCtx] = useState<ResolvedQrToken | null>(null)
   const toast = useToast()
-  const [categories, setCategories] = useState<Category[]>([])
+  const [allCategories, setCategories] = useState<Category[]>([])
+  // Lotul C4b (mig 335): oaspetele vede doar categoriile deschise ACUM, în fusul
+  // localului — reevaluat la fiecare minut și la fiecare reîncărcare a meniului
+  // (`Date.now()`: după un refuz `category_unavailable` meniul se reface și
+  // linia din coș se marchează imediat, nu peste un minut).
+  const minuteClock = useMinuteClock()
+  const restaurantTz = ctx?.restaurant.timezone
+  const categories = useMemo(
+    () => guestVisibleCategories(allCategories, restaurantTz, new Date(Math.max(minuteClock, Date.now()))),
+    [allCategories, restaurantTz, minuteClock],
+  )
   // Coșul și limba aleasă supraviețuiesc reîncărcării (lotul C8a,
   // lib/cartPersist): citite O SINGURĂ dată, în inițializator — pagina se
   // remontează per token (`key` în App.tsx). Fail-open pe storage ostil.
@@ -669,6 +681,9 @@ export default function QrMenuPage({ token }: Props) {
       products: c.products.map((p) => localizeProduct(p, lang, baseLang)),
     }))
   }, [categories, lang, baseLang, orderingAllowed])
+  // Tab-ul ales poate fi al unei categorii care tocmai s-a închis (sau prima
+  // categorie din meniu e în afara programului) → primul tab vizibil.
+  const shownCatId = visibleActiveCategoryId(activeCatId, localizedCategories)
   // Limbile extra oferite = cele în care meniul chiar e tradus (derivate din
   // conținut, nu dintr-un flag expus prin RPC). Switcher-ul apare doar dacă
   // există măcar o traducere reală.
@@ -764,8 +779,8 @@ export default function QrMenuPage({ token }: Props) {
   const activeProducts = useMemo(() => {
     const q = normalizeMenuSearch(deferredSearch.trim())
     if (q.length > 0) return searchIndex.filter((e) => e.hay.includes(q)).map((e) => e.product)
-    return localizedCategories.find((c) => c.id === activeCatId)?.products ?? []
-  }, [searchIndex, localizedCategories, activeCatId, deferredSearch])
+    return localizedCategories.find((c) => c.id === shownCatId)?.products ?? []
+  }, [searchIndex, localizedCategories, shownCatId, deferredSearch])
   // Prop-ul pentru CategoryTabs: memoizat ca să nu se recreeze la fiecare
   // tastă în căutare (altfel tab-urile se re-randează pe orice keystroke).
   const categoryTabItems = useMemo(
@@ -1003,7 +1018,7 @@ export default function QrMenuPage({ token }: Props) {
       {!isFlipbook && (
         <CategoryTabs
           items={categoryTabItems}
-          activeId={activeCatId}
+          activeId={shownCatId}
           onSelect={selectCategory}
           accent={accent}
           PUB={PUB}

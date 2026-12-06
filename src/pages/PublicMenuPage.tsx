@@ -54,6 +54,8 @@ import {
 } from '../lib/themes'
 import { useDocumentLang } from '../hooks/useDocumentLang'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
+import { useMinuteClock } from '../hooks/useMinuteClock'
+import { guestVisibleCategories } from '../lib/categorySchedule'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue, productIndex, repriceCart } from '../lib/cartReconcile'
 import {
@@ -121,13 +123,25 @@ interface Props {
 
 export default function PublicMenuPage({ slug, onBack }: Props) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
-  const [categories, setCategories] = useState<Category[]>([])
+  const [allCategories, setCategories] = useState<Category[]>([])
+  // Lotul C4b (mig 335): oaspetele vede doar categoriile deschise ACUM, în fusul
+  // localului, reevaluat la fiecare minut și la fiecare reîncărcare a meniului.
+  const minuteClock = useMinuteClock()
+  const restaurantTz = restaurant?.timezone
+  const categories = useMemo(
+    () => guestVisibleCategories(allCategories, restaurantTz, new Date(Math.max(minuteClock, Date.now()))),
+    [allCategories, restaurantTz, minuteClock],
+  )
   const [happyHour, setHappyHour] = useState<HappyHourRule[]>([])
   const [loading, setLoading] = useState(true)
   // CHEIA erorii, nu textul: `loadMenu` rulează înainte ca limba aleasă/a
   // localului să fie cunoscută (lang e încă 'ro'), deci traducem la randare.
   const [error, setError] = useState<PublicMenuStringKey | null>(null)
   const [activeCat, setActiveCat] = useState<string>('all')
+  // O categorie aleasă care tocmai s-a închis (lotul C4b) → înapoi la „Toate”.
+  useEffect(() => {
+    if (activeCat !== 'all' && !categories.some((c) => c.id === activeCat)) setActiveCat('all')
+  }, [activeCat, categories])
   const [activeProduct, setActiveProduct] = useState<Product | null>(null)
   const [cart, setCart] = useState<CartItem[]>([])
   const [showCart, setShowCart] = useState(false)
@@ -161,7 +175,8 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
 
   // SEO dinamic: titlu/meta/Open Graph + JSON-LD schema.org Restaurant/Menu, ca
   // Google să indexeze „<Restaurant> — Meniu" cu rich results, nu titlul generic.
-  useMenuSeo(restaurant, categories, menuCurrency)
+  // Meniul ÎNTREG (lotul C4b): datele structurate nu depind de ora la care trece crawler-ul.
+  useMenuSeo(restaurant, allCategories, menuCurrency)
   const isDark = useMemo(() => isDarkTheme(theme), [theme])
   // Paginile de flipbook validate (doar https, max 30) — [] dacă lipsesc.
   const flipbookPages = useMemo(

@@ -517,6 +517,18 @@ export const GUEST_STRINGS = {
     hu: 'A kosár egyik tétele épp elfogyott. Vedd ki, és küldd el újra.',
     es: 'Un producto del carrito se acaba de agotar. Quítalo y vuelve a enviar.',
   },
+  // mig 335 (lotul C4b): categoria produsului nu se servește la ora asta (în
+  // afara programului ei; pe ridicare contează ora aleasă) — hint
+  // `category_unavailable`.
+  err_category_unavailable: {
+    ro: 'Un produs din coș nu se servește la această oră. Scoate-l din coș sau alege altă oră.',
+    en: 'An item in your cart isn’t served at this time. Remove it or choose another time.',
+    de: 'Ein Artikel im Warenkorb wird zu dieser Uhrzeit nicht serviert. Entferne ihn oder wähle eine andere Uhrzeit.',
+    fr: 'Un article du panier n’est pas servi à cette heure. Retirez-le ou choisissez une autre heure.',
+    it: 'Un prodotto nel carrello non è servito a quest’ora. Rimuovilo o scegli un altro orario.',
+    hu: 'A kosár egyik tételét ebben az időpontban nem szolgálják fel. Vedd ki, vagy válassz másik időpontot.',
+    es: 'Un producto del carrito no se sirve a esta hora. Quítalo o elige otra hora.',
+  },
   // Coșul conține un produs epuizat după reîmprospătarea meniului (mig 313).
   cart_sold_out_notice: {
     ro: 'Unele produse din coș s-au epuizat. Scoate-le ca să poți trimite comanda.',

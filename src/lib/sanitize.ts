@@ -62,6 +62,10 @@ export const CATEGORY_UPDATE_FIELDS = [
   'display_order',
   'meta_text',
   'translations',
+  // mig 335 — programul categoriei (lotul C4b).
+  'available_from',
+  'available_until',
+  'available_days',
 ] as const satisfies readonly (keyof Category)[]
 
 // `is_sold_out` NU e aici (mig 313): starea „Epuizat” se schimbă DOAR prin
