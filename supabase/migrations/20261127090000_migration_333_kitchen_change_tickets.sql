@@ -1311,9 +1311,6 @@ declare
   v_device_id     uuid;
   v_updated       int;
   v_ticket        public.kitchen_tickets%rowtype;
-  v_order_id      uuid;
-  v_queue_seq     bigint;
-  v_is_reprint    boolean;
 begin
   select restaurant_id, id into v_restaurant_id, v_device_id
     from public.bridge_devices
@@ -1341,25 +1338,15 @@ begin
                 and not public.kitchen_ticket_held_by_error(e.order_id, e.queue_seq, e.is_reprint, e.is_cancellation))
                or (e.status = 'sent' and e.claimed_at > now() - interval '2 minutes'))
           and e.queue_seq < kt.queue_seq)
-     and not public.kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation)
-  returning kt.order_id, kt.queue_seq, kt.is_reprint into v_order_id, v_queue_seq, v_is_reprint;
+     and not public.kitchen_ticket_held_by_error(kt.order_id, kt.queue_seq, kt.is_reprint, kt.is_cancellation);
   get diagnostics v_updated = row_count;
 
+  -- NU se închide aici nicio diferență acoperită de o retipărire: claim-ul
+  -- precede tipărirea, iar o retipărire care apoi PICĂ (imprimanta de neatins)
+  -- ar fi lăsat MODIFICAREA `cancelled` — la un retry al originalului bucătăria
+  -- primea originalul FĂRĂ diferență (recenzia CodeRabbit pe #401). Închiderea
+  -- stă la confirmarea REUȘITĂ a retipăririi (§3c1, bridge_confirm_ticket).
   if v_updated > 0 then
-    -- O RETIPĂRIRE ajunsă la bridge conține TOATĂ comanda de acum, deci
-    -- diferențele MAI VECHI încă `pending` (după gate-ul de mai sus, doar cele
-    -- ținute de o eroare) sunt acoperite de ea: rămase `pending`, ar ieși — la
-    -- un retry ulterior al originalului — ca hârtie STALE peste comanda deja
-    -- tipărită integral. Se închid `cancelled` cu un cod care spune de ce.
-    if v_is_reprint then
-      update public.kitchen_tickets
-         set status = 'cancelled', completed_at = now(), error_code = 'SUPERSEDED_BY_REPRINT'
-       where order_id = v_order_id
-         and status = 'pending'
-         and queue_seq < v_queue_seq
-         and not is_reprint
-         and not is_cancellation;
-    end if;
     return jsonb_build_object('claimed', true);
   end if;
   select * into v_ticket from public.kitchen_tickets
@@ -1375,6 +1362,92 @@ end$$;
 -- Re-afirmat ca în 227 (create or replace păstrează oricum ACL-ul; AH1).
 revoke all on function public.bridge_claim_ticket(text, uuid) from public;
 grant execute on function public.bridge_claim_ticket(text, uuid) to anon, authenticated;
+
+-- ── §3c1. bridge_confirm_ticket (227→333): retipărirea REUȘITĂ închide diferențele ──
+-- Copie VERBATIM a lui 227 (auth pe device_secret + flag, doar device-ul care a
+-- revendicat, re-confirm idempotent pe starea terminală, `not_claimed` în afara
+-- lui `sent`, aceeași semnătură, același ACL anon+authenticated — AH1/297) cu UN
+-- pas în plus: o RETIPĂRIRE confirmată `success` conține TOATĂ comanda de la
+-- momentul ei, deci tichetele de lucru MAI VECHI încă `pending` ale comenzii
+-- (diferențe ținute de un original în eroare — §3c0 — sau un original retrimis
+-- între timp) sunt acoperite de ea: rămase `pending`, ar ieși ca hârtie STALE
+-- peste comanda tipărită integral. Se închid `cancelled` SUPERSEDED_BY_REPRINT.
+-- De ce aici și NU la claim (recenzia CodeRabbit pe #401): claim-ul precede
+-- tipărirea; o retipărire revendicată care apoi pică (`error`) lăsa diferența
+-- închisă, iar un retry al originalului o pierdea. Cât retipărirea e `sent`,
+-- MODIFICAREA rămâne `pending` ȘI ținută (originalul în eroare o ține; o
+-- retipărire de DUPĂ ea nu o deblochează), deci nu se tipărește între timp.
+create or replace function public.bridge_confirm_ticket(
+  p_device_secret text,
+  p_ticket_id     uuid,
+  p_success       boolean,
+  p_error_code    text default null,
+  p_error_info    text default null
+) returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_restaurant_id uuid;
+  v_device_id     uuid;
+  v_ticket        record;
+begin
+  select restaurant_id, id into v_restaurant_id, v_device_id
+    from public.bridge_devices
+   where device_secret = p_device_secret and prints_kitchen_receipts = true;
+  if not found then
+    raise exception 'Invalid device secret';
+  end if;
+
+  select id, status, bridge_device_id, order_id, queue_seq, is_reprint into v_ticket
+    from public.kitchen_tickets
+   where id = p_ticket_id and restaurant_id = v_restaurant_id
+   for update;
+  if not found then
+    raise exception 'Ticket not found';
+  end if;
+
+  -- Doar device-ul care a claim-uit poate confirma (paritate mig 045).
+  if v_ticket.bridge_device_id is distinct from v_device_id then
+    raise exception 'Ticket claimed by another device' using hint = 'wrong_bridge_device';
+  end if;
+
+  -- Re-confirm idempotent al aceleiași stări terminale.
+  if v_ticket.status in ('success', 'error', 'cancelled') then
+    return jsonb_build_object('updated', true, 'status', v_ticket.status);
+  end if;
+  if v_ticket.status <> 'sent' then
+    raise exception 'Ticket not in sent state' using hint = 'not_claimed';
+  end if;
+
+  if p_success then
+    update public.kitchen_tickets
+       set status = 'success', completed_at = now(), error_code = null, error_info = null
+     where id = p_ticket_id;
+    -- Doar pe tipărirea REUȘITĂ a unei retipăriri (vezi antetul §3c1).
+    if v_ticket.is_reprint then
+      update public.kitchen_tickets
+         set status = 'cancelled', completed_at = now(), error_code = 'SUPERSEDED_BY_REPRINT'
+       where order_id = v_ticket.order_id
+         and status = 'pending'
+         and queue_seq < v_ticket.queue_seq
+         and not is_reprint
+         and not is_cancellation;
+    end if;
+  else
+    update public.kitchen_tickets
+       set status = 'error', retry_count = retry_count + 1, completed_at = now(),
+           error_code = left(coalesce(p_error_code, 'UNKNOWN'), 64),
+           error_info = left(coalesce(p_error_info, ''), 500)
+     where id = p_ticket_id;
+  end if;
+
+  return jsonb_build_object('updated', true);
+end$$;
+-- Re-afirmat ca în 227 (create or replace păstrează oricum ACL-ul; AH1).
+revoke all on function public.bridge_confirm_ticket(text, uuid, boolean, text, text) from public;
+grant execute on function public.bridge_confirm_ticket(text, uuid, boolean, text, text)
+  to anon, authenticated;
 
 -- ── §3c2. bridge_get_pending_tickets (227→247→333): ordinea = `queue_seq` ──
 -- Copie VERBATIM a lui 247 (auth pe device_secret + flag, heartbeat
@@ -1492,6 +1565,7 @@ declare
   c_uoi  constant regprocedure := 'public.update_order_items(uuid, jsonb, numeric)'::regprocedure;
   c_lns  constant regprocedure := 'public.kitchen_ticket_lines_snapshot()'::regprocedure;
   c_clm  constant regprocedure := 'public.bridge_claim_ticket(text, uuid)'::regprocedure;
+  c_cnf  constant regprocedure := 'public.bridge_confirm_ticket(text, uuid, boolean, text, text)'::regprocedure;
   c_rty  constant regprocedure := 'public.kitchen_ticket_retry(uuid)'::regprocedure;
   c_hld  constant regprocedure := 'public.kitchen_ticket_held_by_error(uuid, bigint, boolean, boolean)'::regprocedure;
   c_get  constant regprocedure := 'public.bridge_get_pending_tickets(text, integer)'::regprocedure;
@@ -1616,11 +1690,28 @@ begin
      or position('earlier_ticket_error' in v_src) = 0
      or position('e.status = ''pending''' in v_src) = 0
      or position('kitchen_ticket_held_by_error(e.order_id, e.queue_seq' in v_src) = 0
-     or position('SUPERSEDED_BY_REPRINT' in v_src) = 0
+     or position('SUPERSEDED_BY_REPRINT' in v_src) > 0
      or position('e.claimed_at > now() - interval ''2 minutes''' in v_src) = 0
      or not has_function_privilege('anon', c_clm, 'execute')
      or not has_function_privilege('authenticated', c_clm, 'execute') then
     raise exception 'ASSERT FAIL (mig 333): bridge_claim_ticket fără gate-ul de ordine / ACL-ul 227';
+  end if;
+  -- (b3b) diferențele acoperite de o retipărire se închid DOAR la confirmarea
+  --       ei REUȘITĂ (în ramura `p_success`, pe `is_reprint`), nu la claim
+  --       (verificat mai sus: claim-ul nu mai pomenește SUPERSEDED_BY_REPRINT);
+  --       contractul 227 (device, `not_claimed`, idempotență) + ACL-ul 297.
+  select prosrc into v_src from pg_proc where oid = c_cnf;
+  if position('SUPERSEDED_BY_REPRINT' in v_src) = 0
+     or position('if v_ticket.is_reprint then' in v_src) = 0
+     or position('if v_ticket.is_reprint then' in v_src) < position('if p_success then' in v_src)
+     or position('if v_ticket.is_reprint then' in v_src) > position('set status = ''error''' in v_src)
+     or position('wrong_bridge_device' in v_src) = 0
+     or position('not_claimed' in v_src) = 0
+     or position('prints_kitchen_receipts = true' in v_src) = 0
+     or not (select prosecdef from pg_proc where oid = c_cnf)
+     or not has_function_privilege('anon', c_cnf, 'execute')
+     or not has_function_privilege('authenticated', c_cnf, 'execute') then
+    raise exception 'ASSERT FAIL (mig 333): bridge_confirm_ticket fără închiderea pe retipărirea reușită / contractul 227';
   end if;
   select prosrc into v_src from pg_proc where oid = c_rty;
   if position('order_cancelled' in v_src) = 0
