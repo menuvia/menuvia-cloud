@@ -44,7 +44,7 @@ export async function countOpenTableOrders(
 }
 
 /** Plățile online care contează pentru registru: încasate sau în curs. */
-export const LEDGER_TABLE_PAYMENT_STATUSES = ['processing', 'succeeded'] as const
+const LEDGER_TABLE_PAYMENT_STATUSES = ['processing', 'succeeded'] as const
 
 /**
  * Numărul plăților online (încasate sau în curs) din sesiunile QR ale mesei —
