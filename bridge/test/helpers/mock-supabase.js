@@ -16,6 +16,13 @@ function createMockSupabase(opts = {}) {
     claimedIds: new Set(),
     unclaimableIds: new Set(opts.unclaimableIds || []), // simulează bon luat de alt bridge
     confirms: [],
+    // Tichete de bucătărie (mig 227/333).
+    pendingTickets: (opts.pendingTickets || []).slice(),
+    // id → obiectul întors de bridge_claim_ticket când NU se revendică
+    // (ex. { claimed:false, reason:'earlier_ticket_open' }, mig 333).
+    ticketClaimRefusals: Object.assign({}, opts.ticketClaimRefusals || {}),
+    claimedTicketIds: new Set(),
+    ticketConfirms: [],
     heartbeats: 0,
     calls: [],
   };
@@ -60,6 +67,18 @@ function createMockSupabase(opts = {}) {
         case 'bridge_confirm_receipt':
           state.confirms.push(params);
           return reply(true);
+        case 'bridge_get_pending_tickets':
+          return reply(state.pendingTickets);
+        case 'bridge_claim_ticket': {
+          const id = params.p_ticket_id;
+          if (state.ticketClaimRefusals[id]) return reply(state.ticketClaimRefusals[id]);
+          if (state.claimedTicketIds.has(id)) return reply({ claimed: false });
+          state.claimedTicketIds.add(id);
+          return reply({ claimed: true });
+        }
+        case 'bridge_confirm_ticket':
+          state.ticketConfirms.push(params);
+          return reply({ ok: true });
         default:
           res.writeHead(400);
           res.end(JSON.stringify({ message: `RPC necunoscut în mock: ${fn}` }));

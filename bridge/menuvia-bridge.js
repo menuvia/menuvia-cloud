@@ -86,6 +86,12 @@ async function processKitchenOnce(cfg) {
     p_limit: cfg.batchLimit,
   });
   const pending = Array.isArray(rows) ? rows : [];
+  // Întoarce câte tichete a REVENDICAT, nu câte erau `pending`: un tichet pe
+  // care serverul îl ține în spatele unuia mai vechi al aceleiași comenzi
+  // (mig 333, reason `earlier_ticket_open`) rămâne `pending` — dacă am întoarce
+  // pending.length, bucla principală n-ar mai dormi deloc și ar bate RPC-urile
+  // fără pauză cât timp tichetul mai vechi e deschis.
+  let claimedCount = 0;
 
   for (const ticket of pending) {
     const claimed = await rpc(cfg, 'bridge_claim_ticket', {
@@ -93,9 +99,22 @@ async function processKitchenOnce(cfg) {
       p_ticket_id: ticket.id,
     });
     if (!claimed || claimed.claimed !== true) {
-      log('info', `Tichet ${ticket.id} deja revendicat — skip`);
+      if (claimed && claimed.reason === 'earlier_ticket_open') {
+        log('info', `Tichet ${ticket.id} așteaptă un tichet mai vechi al comenzii — reîncerc la poll-ul următor`);
+      } else if (claimed && claimed.reason === 'earlier_ticket_error') {
+        // mig 333: un tichet mai vechi al comenzii e în EROARE (bucătăria nu
+        // l-a primit) — așteaptă „Reîncearcă” / „Anulează” din BridgeTab.
+        log('warn', `Tichet ${ticket.id} așteaptă un tichet mai vechi al comenzii, în EROARE — retrimite-l din panou`);
+      } else if (claimed && claimed.reason === 'reprint_in_flight') {
+        // mig 333: o retipărire MAI NOUĂ a comenzii e în tipărire; la succes
+        // închide tichetul acesta (îl conține), la eșec el pleacă normal.
+        log('info', `Tichet ${ticket.id} așteaptă rezultatul retipăririi comenzii — reîncerc la poll-ul următor`);
+      } else {
+        log('info', `Tichet ${ticket.id} deja revendicat — skip`);
+      }
       continue;
     }
+    claimedCount += 1;
 
     const result = await printTicket(cfg, ticket);
 
@@ -117,7 +136,21 @@ async function processKitchenOnce(cfg) {
       log('warn', `Tichet ${ticket.id} EROARE ${result.errorCode}`, result.errorInfo || '');
     }
   }
-  return pending.length;
+  return claimedCount;
+}
+
+// Un ciclu al buclei principale: ambele cozi CONCURENT (OPT-R2 — un FiscalNet
+// lent nu ține tichetele de bucătărie în așteptare; cozi independente, mig 227
+// e NEfiscal). Doarme când nu s-a procesat NIMIC. Exportat pentru teste
+// (`sleepFn` injectabil), ca decizia „doarme / nu doarme” să fie verificabilă.
+async function runCycle(cfg, sleepFn = sleep) {
+  const [nf, nk] = await Promise.all([
+    processOnce(cfg),
+    cfg.kitchen && cfg.kitchen.enabled ? processKitchenOnce(cfg) : Promise.resolve(0),
+  ]);
+  const n = nf + nk;
+  if (n === 0) await sleepFn(cfg.pollIntervalMs);
+  return n;
 }
 
 // `--setup`: wizard interactiv la prima rulare — scrie config.json fără ca
@@ -288,15 +321,7 @@ async function main() {
       // Ambele cozi într-un ciclu: bonuri fiscale + tichete de bucătărie.
       // Tichetele rulează doar cu kitchen.enabled — bridge-urile existente
       // (fără secțiunea kitchen în config) nu-și schimbă comportamentul.
-      // OPT-R2: cozile rulează CONCURENT — un FiscalNet lent nu mai ține
-      // tichetele de bucătărie în așteptare (cozi independente: tabele/RPC/
-      // hardware separate, mig 227 e NEfiscal → zero interacțiune anti-duplicat).
-      const [nf, nk] = await Promise.all([
-        processOnce(cfg),
-        cfg.kitchen.enabled ? processKitchenOnce(cfg) : Promise.resolve(0),
-      ]);
-      const n = nf + nk;
-      if (n === 0) await sleep(cfg.pollIntervalMs);
+      await runCycle(cfg);
     } catch (err) {
       log('error', 'Ciclu eșuat', err.message);
       await sleep(cfg.pollIntervalMs);
@@ -316,4 +341,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { processOnce, processKitchenOnce, validateDevice, doctor, setup };
+module.exports = { processOnce, processKitchenOnce, runCycle, validateDevice, doctor, setup };
