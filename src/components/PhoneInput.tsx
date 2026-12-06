@@ -2,8 +2,8 @@
 // Componentă controlată, fără stare proprie: părintele convertește cu
 // `toE164` la trimitere. Implicitul NU vine din navigator.language / lang
 // (motivul e în lib/phone.ts). Se importă DOAR din chunk-uri lazy
-// (ReservationSheet / PickupCheckoutSheet), ca publicMenuStrings să rămână în
-// afara chunk-ului de intrare.
+// (ReservationSheet / PickupCheckoutSheet / LoyaltyIdentityForm din QrMenuPage),
+// ca publicMenuStrings să rămână în afara chunk-ului de intrare.
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { T } from '../lib/publicMenuStrings'
