@@ -4,7 +4,7 @@
 // retrimiteri (inclusiv după închiderea/redeschiderea sheet-ului) și ROTITĂ
 // doar pe succes. Înainte de #237 stătea într-un useRef care murea cu sheet-ul.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const { createOrderMock, statusMock } = vi.hoisted(() => ({
@@ -330,6 +330,109 @@ describe('PickupCheckoutSheet — refuzul de plan spus pe față', () => {
     await screen.findByRole('alert')
     expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /înapoi la meniu/i })).not.toBeInTheDocument()
+  })
+})
+
+// Recenzia CodeRabbit pe #414: (1) cheia se rotea ÎNAINTE de citirea totalului
+// de server, iar coșul salvat (#396) se golește abia în onSuccess — o
+// reîncărcare în timpul citirii reînvia coșul trimis cu o cheie NOUĂ, deci
+// retrimiterea crea o comandă DUBLĂ; (2) foaia se putea închide în timpul
+// citirii, iar onSuccess-ul întârziat golea coșul umplut între timp.
+//   PKW1 cât citirea e în zbor, cheia din storage e TOT cea trimisă; rotația
+//        vine odată cu onSuccess. Mutația care pică: rotația mutată înapoi
+//        înaintea lui `confirmedOrderTotal`. Control pozitiv: după răspuns
+//        cheia e rotită (≠ cea trimisă) și onSuccess vine o dată.
+//   PKW2 în timpul citirii, Escape și fundalul NU închid foaia. Mutația care
+//        pică: `onClick={onClose}` / Escape necondiționat. Control pozitiv:
+//        înainte de trimitere Escape și fundalul închid.
+//   PKW3 foaia demontată cât create_order e în zbor: răspunsul întârziat nu
+//        mai cheamă onSuccess (nu golește coșul altei foi) și NU rotește cheia
+//        (coșul salvat + aceeași cheie = retrimitere dedup-uită). Mutația care
+//        pică: continuarea fără garda `mountedRef`.
+describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenzia #414)', () => {
+  interface Deferred<T> {
+    promise: Promise<T>
+    resolve: (v: T) => void
+  }
+  function deferred<T>(): Deferred<T> {
+    let resolve: (v: T) => void = () => undefined
+    const promise = new Promise<T>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    createOrderMock.mockReset()
+  })
+
+  it('PKW1 cheia se rotește odată cu onSuccess, nu înaintea citirii totalului', async () => {
+    createOrderMock.mockResolvedValue({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
+    const lookup = deferred<null>()
+    statusMock.mockReturnValueOnce(lookup.promise)
+    const onSuccess = vi.fn()
+    renderSheet(onSuccess)
+    await fillAndSubmit()
+    await waitFor(() => expect(statusMock).toHaveBeenCalledTimes(1))
+    const sent = sentKey(0)
+    expect(sent).toBeTruthy()
+    // Comanda e creată, citirea e în zbor: o reîncărcare acum găsește coșul
+    // salvat lângă cheia CU CARE a plecat.
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    lookup.resolve(null)
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    const after = sessionStorage.getItem(STORAGE_KEY)
+    expect(after).toBeTruthy()
+    expect(after).not.toBe(sent)
+  })
+
+  it('PKW2 în timpul citirii foaia nu se închide; înainte de trimitere, da (control)', async () => {
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    renderSheet(onSuccess, '#c8102e', onClose)
+    const backdrop = screen.getByRole('dialog').parentElement
+    if (!backdrop) throw new Error('fără fundal')
+    // Control pozitiv: înainte de trimitere, ambele căi închid.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(backdrop)
+    expect(onClose).toHaveBeenCalledTimes(2)
+
+    createOrderMock.mockResolvedValue({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
+    const lookup = deferred<null>()
+    statusMock.mockReturnValueOnce(lookup.promise)
+    await fillAndSubmit()
+    await waitFor(() => expect(statusMock).toHaveBeenCalledTimes(1))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(backdrop)
+    expect(onClose).toHaveBeenCalledTimes(2)
+
+    lookup.resolve(null)
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+  })
+
+  it('PKW3 foaia demontată cât create_order e în zbor → fără onSuccess, cheia neschimbată', async () => {
+    const created = deferred<{ id: string; short_id: string; status: string; total: number }>()
+    createOrderMock.mockReturnValueOnce(created.promise)
+    const onSuccess = vi.fn()
+    const view = renderSheet(onSuccess)
+    await fillAndSubmit()
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
+    const sent = sentKey(0)
+    expect(sent).toBeTruthy()
+    view.unmount()
+
+    await act(async () => {
+      created.resolve({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
+      // Un macrotask: toate microtask-urile continuării au rulat (fără el,
+      // aserțiile negative de mai jos ar trece și pe codul vechi).
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(statusMock).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
   })
 })
 

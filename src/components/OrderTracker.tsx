@@ -555,6 +555,15 @@ function ActiveOrdersBanner({
   const reportedStatusRef = useRef<Record<string, string>>({})
   // `pollAll` al efectului montat acum — deschiderea coșului îl cheamă forțat.
   const pollAllRef = useRef<((includeServed: boolean) => Promise<void>) | null>(null)
+  // Numărul ultimei cereri trimise PER COMANDĂ (recenzia CodeRabbit pe #414):
+  // tick-ul de interval și reîmprospătarea de la deschiderea coșului se pot
+  // suprapune, iar răspunsul mai VECHI, sosit ultimul, ar fi rescris totalul
+  // mai nou (suma din „Plătește masa”). Doar răspunsul cererii celei mai noi
+  // pentru o comandă scrie. Per comandă, nu per poll: un tick fără `served`
+  // nu are voie să anuleze reîmprospătarea unei comenzi `served`. Ref la
+  // nivel de componentă: acoperă și cererile pornite de un efect anterior.
+  const pollSeqRef = useRef(0)
+  const latestPollRef = useRef<Record<string, number>>({})
 
   // Polling pentru toate comenzile active
   useEffect(() => {
@@ -581,8 +590,11 @@ function ActiveOrdersBanner({
         return includeServed || st !== 'served'
       })
       if (active.length === 0) return
+      pollSeqRef.current += 1
+      const seq = pollSeqRef.current
+      for (const o of active) latestPollRef.current[o.id] = seq
 
-      const results = await Promise.all(
+      const fetched = await Promise.all(
         active.map(async (o) => {
           const payload = await getOrderPublicStatus(o.id, sessionId)
           return {
@@ -595,6 +607,8 @@ function ActiveOrdersBanner({
         }),
       )
       if (cancelled) return
+      const results = fetched.filter((r) => latestPollRef.current[r.id] === seq)
+      if (results.length === 0) return
       setStatuses((prev) => {
         const next = { ...prev }
         for (const r of results) {

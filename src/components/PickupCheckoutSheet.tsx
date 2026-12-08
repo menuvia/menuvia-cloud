@@ -123,16 +123,36 @@ export default function PickupCheckoutSheet({
   const idemScope = String(restaurant.slug ?? restaurant.id ?? 'pickup')
   const idempotencyKeyRef = useRef<string>(getPickupIdempotencyKey(idemScope))
 
+  // Comanda E creată și așteptăm totalul de server (≤ SERVER_TOTAL_WAIT_MS):
+  // foaia NU se poate închide (recenzia CodeRabbit pe #414). Închisă acum,
+  // oaspetele ar putea umple alt coș, iar confirmarea întârziată l-ar goli pe
+  // acela. Fereastra e plafonată, deci blocarea nu poate ține oaspetele captiv.
+  const finalizingRef = useRef(false)
+  // Foaia demontată (închisă cât create_order era în zbor, sau părintele a
+  // plecat): continuarea NU mai propagă succesul și NU rotește cheia — coșul
+  // e încă salvat, iar o retrimitere cu ACEEAȘI cheie e dedup-uită de server.
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   // Semantică de dialog modal (paritate cu QrCartSheet/ProductSheet): Escape
   // închide, focusul intră în panou la deschidere și se restaurează la închidere.
   const panelRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const requestClose = (): void => {
+    if (finalizingRef.current) return
+    onCloseRef.current()
+  }
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     panelRef.current?.focus()
     function onKeyDown(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onCloseRef.current()
+      if (e.key === 'Escape' && !finalizingRef.current) onCloseRef.current()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
@@ -192,13 +212,22 @@ export default function PickupCheckoutSheet({
         customer_name: name.trim(),
         customer_phone: phoneE164,
       })
-      // Rotește cheia înainte de a propaga succesul: dacă părintele lasă
-      // sheet-ul montat și user-ul mai trimite o comandă, a doua nu va fi
-      // dedup-uită silențios de server pe aceeași idempotency_key.
-      idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+      if (!mountedRef.current) return
+      finalizingRef.current = true
       // Totalul de plătit la ridicare e al SERVERULUI (lotul C8b): create_order
       // întoarce suma DINAINTEA reducerii, Happy Hour se aplică la COMMIT.
+      // confirmedOrderTotal nu aruncă: orice eșec/depășire → totalul întors.
       const total = await confirmedOrderTotal(result.id, Number(result.total))
+      if (!mountedRef.current) return
+      // Rotația stă IMEDIAT înaintea lui onSuccess (care golește coșul salvat,
+      // #396), sincron, fără niciun await între ele (recenzia CodeRabbit pe
+      // #414): o reîncărcare în timpul citirii de mai sus reînvie coșul cu
+      // cheia VECHE, deci retrimiterea e dedup-uită de server, nu o comandă
+      // nouă. Rotită înainte de citire, coșul reînviat pleca cu o cheie nouă =
+      // comandă DUBLĂ. Rotația rămâne necesară: dacă părintele lasă foaia
+      // montată, a doua comandă nu trebuie dedup-uită pe aceeași cheie.
+      idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+      finalizingRef.current = false
       onSuccess(result.short_id, pickupTime || null, total)
     } catch (err) {
       console.error('[PickupCheckout] error:', err)
@@ -215,7 +244,7 @@ export default function PickupCheckoutSheet({
 
   return (
     <div
-      onClick={onClose}
+      onClick={requestClose}
       style={{
         position: 'fixed',
         inset: 0,
@@ -467,7 +496,7 @@ export default function PickupCheckoutSheet({
           {refused ? (
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               style={{
                 width: '100%',
                 padding: '15px',

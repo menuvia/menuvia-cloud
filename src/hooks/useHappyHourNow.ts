@@ -18,7 +18,7 @@
 //   • `rules` = ultima citire REUȘITĂ (bannerul, cardurile, nota din
 //     ProductSheet); o citire picată (`null`) nu golește afișarea;
 //   • `cartRules` = regulile citite DUPĂ ultima deschidere a coșului (sau după
-//     ultima revenire în tab cu coșul deschis). Cât timp citirea e în zbor sau
+//     ultima revenire în tab / re-verificare periodică cu coșul deschis). Cât timp citirea e în zbor sau
 //     a picat → `[]`: nota de lângă butonul de trimitere nu promite o reducere
 //     pe date vechi. Serverul decide oricum la COMMIT.
 // Cererile sunt numerotate: un răspuns mai vechi nu suprascrie unul mai nou.
@@ -115,7 +115,12 @@ export function useHappyHourNow(restaurantId: string | null, cartOpen: boolean):
     if (!restaurantId || !hasRules) return
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      load(restaurantId)
+      const seq = load(restaurantId)
+      // Cu coșul deschis peste granița Happy Hour-ului, nota așteaptă și
+      // citirea asta (paritate cu revenirea în tab — recenzia CodeRabbit pe
+      // #414): în zbor sau picată (`null`) → fără notă; `rules` (afișarea)
+      // rămâne pe ultima citire reușită.
+      if (cartOpenRef.current) setCartGate(seq)
     }, HH_RECHECK_MS)
     return () => clearInterval(timer)
   }, [restaurantId, hasRules, load])

@@ -414,6 +414,116 @@ describe('ActiveOrdersBanner — banii comenzilor `served` rămân urmăriți (r
   })
 })
 
+// Recenzia CodeRabbit pe #414: tick-ul de interval și reîmprospătarea de la
+// deschiderea coșului se pot suprapune, iar răspunsul mai VECHI, sosit ultimul,
+// rescria totalul mai nou (suma din „Plătește masa”).
+//   BNS1 două tick-uri suprapuse: răspunsul celui mai nou scrie, cel vechi
+//        sosit târziu e ignorat (nici antet, nici părinte). Mutația care pică:
+//        scrierea fără verificarea `latestPollRef` (rămâne 27).
+//   BNS2 reîmprospătarea de la deschiderea coșului pleacă și cu un tick în
+//        zbor, iar tick-ul vechi nu o rescrie. Mutațiile care pică: un simplu
+//        „skip cât e o cerere în zbor” (2 apeluri, nu 3) și scrierea
+//        necondiționată (rămâne 27). Control pozitiv: răspunsul cel mai nou
+//        ajunge în antet și la părinte (ambele teste).
+describe('ActiveOrdersBanner — răspunsurile vechi nu rescriu totalul (recenzia #414)', () => {
+  interface Deferred<T> {
+    promise: Promise<T>
+    resolve: (v: T) => void
+  }
+  function deferred<T>(): Deferred<T> {
+    let resolve: (v: T) => void = () => undefined
+    const promise = new Promise<T>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+  const payload = (total: number) => ({ id: 'o1', short_id: 'ABC123', status: 'preparing', total })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    statusMock.mockReset()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('BNS1 tick-uri suprapuse: cel mai nou câștigă, chiar dacă sosește primul', async () => {
+    const older = deferred<ReturnType<typeof payload>>()
+    const newer = deferred<ReturnType<typeof payload>>()
+    statusMock.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const onServerTotal = vi.fn()
+    render(
+      <ActiveOrdersBanner
+        orders={[CONF]}
+        accent="#000"
+        onAddMore={() => {}}
+        sessionId="s1"
+        onServerTotal={onServerTotal}
+      />,
+    )
+    await tick(0)
+    await tick(6000)
+    expect(statusMock).toHaveBeenCalledTimes(2)
+
+    newer.resolve(payload(25))
+    await tick(0)
+    expect(screen.getByText(/25\.00 lei/)).toBeInTheDocument()
+    expect(onServerTotal).toHaveBeenCalledWith('o1', 25)
+
+    older.resolve(payload(27))
+    await tick(0)
+    expect(screen.getByText(/25\.00 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/27\.00 lei/)).not.toBeInTheDocument()
+    expect(onServerTotal).not.toHaveBeenCalledWith('o1', 27)
+  })
+
+  it('BNS2 deschiderea coșului pleacă și cu un tick în zbor; tick-ul vechi nu o rescrie', async () => {
+    statusMock.mockResolvedValue(payload(30))
+    const orders = [CONF]
+    const onServerTotal = vi.fn()
+    const { rerender } = render(
+      <ActiveOrdersBanner
+        orders={orders}
+        accent="#000"
+        onAddMore={() => {}}
+        sessionId="s1"
+        onServerTotal={onServerTotal}
+        billOpen={false}
+      />,
+    )
+    await tick(0)
+    expect(statusMock).toHaveBeenCalledTimes(1)
+
+    const interval = deferred<ReturnType<typeof payload>>()
+    statusMock.mockReturnValueOnce(interval.promise)
+    await tick(6000)
+    expect(statusMock).toHaveBeenCalledTimes(2)
+
+    // Ospătarul a aplicat o reducere: coșul se deschide cu tick-ul în zbor.
+    statusMock.mockResolvedValueOnce(payload(24))
+    rerender(
+      <ActiveOrdersBanner
+        orders={orders}
+        accent="#000"
+        onAddMore={() => {}}
+        sessionId="s1"
+        onServerTotal={onServerTotal}
+        billOpen
+      />,
+    )
+    await tick(0)
+    expect(statusMock).toHaveBeenCalledTimes(3)
+    expect(screen.getByText(/24\.00 lei/)).toBeInTheDocument()
+    expect(onServerTotal).toHaveBeenCalledWith('o1', 24)
+
+    interval.resolve(payload(27))
+    await tick(0)
+    expect(screen.getByText(/24\.00 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/27\.00 lei/)).not.toBeInTheDocument()
+    expect(onServerTotal).not.toHaveBeenCalledWith('o1', 27)
+  })
+})
+
 // A doua recenzie adversarială a lotului C8b: bannerul poll-uia statusul, dar
 // raporta părintelui DOAR totalul, iar „Plătește masa · X” (și baza bacșișului)
 // însuma toate rundele în afara celor plătite online — și una anulată de

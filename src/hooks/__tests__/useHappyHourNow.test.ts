@@ -27,6 +27,11 @@
 //        poll necondiționat (cereri și fără Happy Hour).
 //   HHR7 alt local: regulile celui vechi nu se văd nici măcar până la răspuns.
 //        Mutația care pică: regulile nelegate de `restaurantId`.
+//   HHR9 coșul DESCHIS peste granița Happy Hour-ului: re-verificarea
+//        periodică re-poartă nota (recenzia CodeRabbit pe #414) — în zbor și
+//        după o citire picată nota e fără reguli, afișarea le păstrează.
+//        Mutația care pică: tick-ul fără `setCartGate` (nota promite pe
+//        regulile vechi). Control pozitiv: tick-ul următor reușit le readuce.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import type { HappyHourRule } from '../../lib/qr'
@@ -282,5 +287,32 @@ describe('useHappyHourNow — re-verificarea cât e Happy Hour', () => {
     // Fără reguli active: niciun poll.
     await advance(HH_RECHECK_MS * 5)
     expect(m.fetchHH).toHaveBeenCalledTimes(3)
+  })
+
+  it('HHR9 cu coșul deschis, re-verificarea re-poartă nota; picată → fără notă, afișarea rămâne', async () => {
+    m.fetchHH.mockResolvedValue([RULE])
+    const { result } = mount({ rid: 'r1', open: true })
+    await advance(0)
+    expect(result.current.cartRules).toEqual([RULE])
+    const before = m.fetchHH.mock.calls.length
+
+    // 19:00 — citirea periodică e în zbor: nota nu mai promite pe regulile vechi.
+    const pending = deferred<HappyHourRule[] | null>()
+    m.fetchHH.mockReturnValueOnce(pending.promise)
+    await advance(HH_RECHECK_MS)
+    expect(m.fetchHH).toHaveBeenCalledTimes(before + 1)
+    expect(result.current.cartRules).toEqual([])
+    expect(result.current.rules).toEqual([RULE])
+
+    // Citirea pică (`null`): nota rămâne ascunsă, bannerul nu clipește.
+    pending.resolve(null)
+    await advance(0)
+    expect(result.current.cartRules).toEqual([])
+    expect(result.current.rules).toEqual([RULE])
+
+    // Control pozitiv: tick-ul următor reușit readuce nota.
+    await advance(HH_RECHECK_MS)
+    expect(m.fetchHH).toHaveBeenCalledTimes(before + 2)
+    expect(result.current.cartRules).toEqual([RULE])
   })
 })
