@@ -665,19 +665,21 @@ export default function TablesManager({
   const [delOpenOrders, setDelOpenOrders] = useState<number | null | 'loading'>('loading')
   // Plățile online ale sesiunilor QR ale mesei: ștergerea le șterge în cascadă.
   const [delPayments, setDelPayments] = useState<number | null | 'loading'>('loading')
-  // Ultima masă cerută la ștergere: un răspuns întârziat pentru altă masă
-  // (dialog închis și redeschis) nu are voie să scrie peste.
-  const delReqRef = useRef<string | null>(null)
+  // Generația deschiderii curente a dialogului: un răspuns întârziat dintr-o
+  // deschidere ANTERIOARĂ (altă masă SAU aceeași masă, dialog închis și
+  // redeschis) nu are voie să scrie peste — altfel un „zero” vechi ar activa
+  // ștergerea cât numărarea nouă e încă în curs (recenzie CodeRabbit pe #419).
+  const delReqRef = useRef(0)
   const requestDelete = (id: string) => {
-    delReqRef.current = id
+    const gen = ++delReqRef.current
     setDelOpenOrders('loading')
     setDelPayments('loading')
     setDelId(id)
     void countOpenTableOrders(restaurant.id, id).then((n) => {
-      if (delReqRef.current === id) setDelOpenOrders(n)
+      if (delReqRef.current === gen) setDelOpenOrders(n)
     })
     void countTableOnlinePayments(restaurant.id, id).then((n) => {
-      if (delReqRef.current === id) setDelPayments(n)
+      if (delReqRef.current === gen) setDelPayments(n)
     })
   }
 

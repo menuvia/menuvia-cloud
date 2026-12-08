@@ -53,20 +53,50 @@ const LEDGER_TABLE_PAYMENT_STATUSES = ['processing', 'succeeded'] as const
  * șterge mese din „Mese & QR”; partenerul (mig 286) nu e în funel, deci
  * primește 0 rânduri FĂRĂ eroare — pentru el avertismentul nu apare (rezidual
  * consemnat, ca la comenzi).
+ *
+ * Filtrul pe masă trece prin `table_sessions` (plata n-are `table_id`), iar
+ * politicile celor două tabele NU sunt aceleași: `table_payments` e
+ * `is_admin(restaurant_id)` (203, cu escape-ul `is_platform_admin()` din 186),
+ * pe când `table_sessions: staff select` (084 → 297) cere un rând REAL în
+ * `restaurant_memberships`. La o vizită de fondator (membership sintetic)
+ * plățile se văd, sesiunile nu, iar `!inner` le-ar elimina pe toate → 0 fals
+ * și ștergerea ar trece fără avertisment peste bani reali (recenzie CodeRabbit
+ * pe #419). De aceea se verifică întâi că TOATE plățile din registru ale
+ * restaurantului își văd sesiunea; dacă nu, rezultatul e `null` (fail-closed).
  */
 export async function countTableOnlinePayments(
   restaurantId: string,
   tableId: string,
 ): Promise<number | null> {
   try {
-    const { count, error } = await supabase
-      .from('table_payments')
-      .select('id, table_sessions!inner(table_id)', { count: 'exact', head: true })
-      .eq('restaurant_id', restaurantId)
-      .eq('table_sessions.table_id', tableId)
-      .in('status', [...LEDGER_TABLE_PAYMENT_STATUSES])
-    if (error || typeof count !== 'number') return null
-    return count
+    const statuses = [...LEDGER_TABLE_PAYMENT_STATUSES]
+    const [all, visible, onTable] = await Promise.all([
+      // Toate plățile din registru ale restaurantului, fără join.
+      supabase
+        .from('table_payments')
+        .select('id', { count: 'exact', head: true })
+        .eq('restaurant_id', restaurantId)
+        .in('status', statuses),
+      // Aceleași, dar doar cele a căror sesiune e vizibilă apelantului.
+      supabase
+        .from('table_payments')
+        .select('id, table_sessions!inner(id)', { count: 'exact', head: true })
+        .eq('restaurant_id', restaurantId)
+        .in('status', statuses),
+      // Cele de pe masa cerută.
+      supabase
+        .from('table_payments')
+        .select('id, table_sessions!inner(table_id)', { count: 'exact', head: true })
+        .eq('restaurant_id', restaurantId)
+        .eq('table_sessions.table_id', tableId)
+        .in('status', statuses),
+    ])
+    for (const r of [all, visible, onTable]) {
+      if (r.error || typeof r.count !== 'number') return null
+    }
+    // Sesiuni invizibile → nu putem ști câte sunt pe masa asta.
+    if (visible.count !== all.count) return null
+    return onTable.count
   } catch {
     return null
   }

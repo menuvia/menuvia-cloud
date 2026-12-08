@@ -20,8 +20,21 @@
 //   C2cT7  numărarea plăților picată NU e „zero”: dialogul spune că nu s-a
 //          putut verifica. Mutația care pică: `null` tratat ca 0. Controlul
 //          pozitiv e C2cT2 (zero plăți → niciun avertisment).
+//   C2cT8  dialog închis și redeschis pe ACEEAȘI masă: răspunsurile („zero”)
+//          din prima deschidere, sosite târziu, NU activează ștergerea cât
+//          numărarea nouă e în curs (recenzie CodeRabbit pe #419). Mutația care
+//          pică: garda pe id-ul mesei (`delReqRef.current === id`) în loc de
+//          generația deschiderii. Control pozitiv: răspunsurile deschiderii
+//          curente activează butonul.
+//   C2cT9  vizită de fondator (membership sintetic): plățile restaurantului se
+//          văd prin `is_admin`, sesiunile lor NU (`table_sessions: staff
+//          select` cere rând real în memberships) → numărarea pe masă dă 0
+//          fals; acum dialogul spune că nu s-a putut verifica. Mutația care
+//          pică: numărarea doar cu `!inner` (fără comparația totalului cu
+//          plățile cu sesiune vizibilă). Control pozitiv: C2cT2 (toate egale cu
+//          0) și C2cT6 (totaluri egale, 2 pe masă → avertisment cu numărul).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Restaurant } from '../../hooks/useData'
 
@@ -29,7 +42,14 @@ const h = vi.hoisted(() => ({
   openCount: 0 as number | null,
   countError: null as { message: string } | null,
   payCount: 0 as number | null,
+  // Totalul plăților din registru ale restaurantului (fără join) și cele cu
+  // sesiune vizibilă; `undefined` = egal cu `payCount` (cazul obișnuit).
+  payTotal: undefined as number | undefined,
+  payVisible: undefined as number | undefined,
   payError: null as { message: string } | null,
+  // Când e array, numărările rămân în aer; rezolvatorii se adună aici.
+  deferOrders: null as Array<(v: { count: number | null; error: null }) => void> | null,
+  deferPays: null as Array<(v: { count: number | null; error: null }) => void> | null,
   payFilters: [] as Array<[string, string, string]>,
   orderFilters: [] as Array<[string, string, string]>,
   updates: [] as Array<Record<string, unknown>>,
@@ -112,26 +132,39 @@ vi.mock('../../lib/supabase', () => {
             },
             not: (col: string, op: string, v: string) => {
               h.orderFilters.push(['not', col, `${op} ${v}`])
+              const defer = h.deferOrders
+              if (defer) return new Promise((ok) => defer.push(ok))
               return Promise.resolve({ count: h.openCount, error: h.countError })
             },
           }
           return c
         }
         if (table === 'table_payments') {
-          // select('id, table_sessions!inner(table_id)', {count, head})
-          //   .eq(restaurant).eq(sesiune.masă).in('status', […])
+          // Trei numărări: totalul (fără join), cele cu sesiune vizibilă
+          // (`!inner`, fără masă) și cele de pe masă (`!inner` + masă).
+          let cols = ''
+          let onTable = false
           const c = {
-            select: (cols: string) => {
-              h.payFilters.push(['select', cols, ''])
+            select: (sel: string) => {
+              cols = sel
+              h.payFilters.push(['select', sel, ''])
               return c
             },
             eq: (col: string, v: string) => {
+              if (col === 'table_sessions.table_id') onTable = true
               h.payFilters.push(['eq', col, v])
               return c
             },
             in: (col: string, v: string[]) => {
               h.payFilters.push(['in', col, v.join(',')])
-              return Promise.resolve({ count: h.payCount, error: h.payError })
+              const defer = h.deferPays
+              if (defer) return new Promise((ok) => defer.push(ok))
+              const count = onTable
+                ? h.payCount
+                : !cols.includes('!inner')
+                  ? (h.payTotal ?? h.payCount)
+                  : (h.payVisible ?? h.payTotal ?? h.payCount)
+              return Promise.resolve({ count, error: h.payError })
             },
           }
           return c
@@ -158,7 +191,11 @@ beforeEach(() => {
   h.countError = null
   h.orderFilters = []
   h.payCount = 0
+  h.payTotal = undefined
+  h.payVisible = undefined
   h.payError = null
+  h.deferOrders = null
+  h.deferPays = null
   h.payFilters = []
   h.updates = []
   h.deletes = 0
@@ -222,6 +259,19 @@ describe('Mese & QR — ștergerea unei mese cu plăți online', () => {
     expect(h.payFilters).toContainEqual(['in', 'status', 'processing,succeeded'])
   })
 
+  it('C2cT9: fondator — plăți fără sesiune vizibilă → necunoscut, nu „zero”', async () => {
+    // 3 plăți în registru, toate pe sesiuni pe care RLS-ul nu i le arată.
+    h.payTotal = 3
+    h.payVisible = 0
+    h.payCount = 0
+    await openDelete()
+    expect(
+      await screen.findByText(/Nu am putut verifica dacă masa are plăți online/),
+    ).toBeInTheDocument()
+    expect(h.payFilters).toContainEqual(['select', 'id', ''])
+    expect(h.payFilters).toContainEqual(['select', 'id, table_sessions!inner(id)', ''])
+  })
+
   it('C2cT7: numărarea plăților picată nu e „zero”', async () => {
     h.payCount = null
     h.payError = { message: 'network' }
@@ -229,6 +279,35 @@ describe('Mese & QR — ștergerea unei mese cu plăți online', () => {
     expect(
       await screen.findByText(/Nu am putut verifica dacă masa are plăți online/),
     ).toBeInTheDocument()
+  })
+})
+
+describe('Mese & QR — dialogul redeschis pe aceeași masă', () => {
+  it('C2cT8: răspunsurile vechi nu activează ștergerea; cele curente da', async () => {
+    const orders: Array<(v: { count: number | null; error: null }) => void> = []
+    const pays: Array<(v: { count: number | null; error: null }) => void> = []
+    h.deferOrders = orders
+    h.deferPays = pays
+    const user = await openDelete()
+    // Prima deschidere: 1 numărare de comenzi + 3 de plăți, toate în aer.
+    await waitFor(() => expect(orders).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Anulează' }))
+    await user.click(await screen.findByRole('button', { name: 'Șterge masă' }))
+    await waitFor(() => expect(orders).toHaveLength(2))
+    await waitFor(() => expect(pays).toHaveLength(6))
+    // Sosesc răspunsurile PRIMEI deschideri: zero peste tot.
+    await act(async () => {
+      orders[0]!({ count: 0, error: null })
+      for (const ok of pays.slice(0, 3)) ok({ count: 0, error: null })
+    })
+    const del = screen.getByRole('button', { name: 'Șterge' })
+    expect(del).toBeDisabled()
+    // Control pozitiv: răspunsurile deschiderii curente activează butonul.
+    await act(async () => {
+      orders[1]!({ count: 0, error: null })
+      for (const ok of pays.slice(3)) ok({ count: 0, error: null })
+    })
+    await waitFor(() => expect(del).toBeEnabled())
   })
 })
 

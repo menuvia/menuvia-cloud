@@ -14,9 +14,14 @@
 //   C2cB5  o rezervare AȘEZATĂ nu ține masa toată ziua (nimic n-o trece în
 //          `completed`): fără comenzi deschise contează doar în primele 30 de
 //          minute de la așezare și niciodată după `ends_at`; cu comenzi
-//          deschise rămâne afișată. O așezată expirată NU mai ascunde
-//          rezervarea confirmată de mai târziu. Mutația care pică: `seated`
-//          păstrat fără limită de timp (codul primei versiuni C2c).
+//          deschise rămâne afișată până la `ends_at`. O așezată expirată NU
+//          mai ascunde rezervarea confirmată de mai târziu. Mutația care pică:
+//          `seated` păstrat fără limită de timp (codul primei versiuni C2c).
+//   C2cB7  pe o masă CU comenzi deschise, o așezată trecută de `ends_at` nu
+//          mai bate confirmata următoare (recenzie CodeRabbit pe #419).
+//          Mutația care pică: verificarea `ends_at` mutată înapoi sub
+//          condiția „fără comenzi”. Control pozitiv: așezata neexpirată pe o
+//          masă cu comenzi rămâne și bate confirmata.
 //   C2cB6  intervalul de citire pentru panou acoperă miezul nopții (−12 h /
 //          +2 h față de ziua localului), iar lista „Rezervări azi” rămâne pe
 //          zi (`startsWithin`). Mutația care pică: panoul pe ziua
@@ -152,7 +157,8 @@ describe('rezervarea așezată și miezul nopții', () => {
       resv({ id: 's3', table_id: 't3', status: 'seated', starts_at: iso(-120), ends_at: iso(30), updated_at: iso(-118) }),
       // t4: așezați acum 10 minute, încă fără comandă → ține masa (control)
       resv({ id: 's4', table_id: 't4', status: 'seated', starts_at: iso(-15), ends_at: iso(105), updated_at: iso(-10) }),
-      // t5: ends_at trecut, dar masa are încă o comandă deschisă → rămâne
+      // t5: ends_at trecut, masa are încă o comandă deschisă → NU mai contează
+      // (comenzile se văd pe card; rezervarea nu mai e a lor) — C2cB7
       resv({ id: 's5', table_id: 't5', status: 'seated', starts_at: iso(-200), ends_at: iso(-80), updated_at: iso(-190) }),
     ]
     const m = boardReservationsByTable(rows, NOW, new Set(['t3', 't5']))
@@ -160,7 +166,24 @@ describe('rezervarea așezată și miezul nopții', () => {
     expect(m.has('t2')).toBe(false)
     expect(m.get('t3')?.id).toBe('s3')
     expect(m.get('t4')?.id).toBe('s4')
-    expect(m.get('t5')?.id).toBe('s5')
+    expect(m.has('t5')).toBe(false)
+  })
+
+  it('C2cB7: pe o masă CU comenzi, așezata expirată nu ascunde confirmata următoare', () => {
+    const iso = (m: number): string => new Date(NOW + m * MIN).toISOString()
+    const rows: BoardReservation[] = [
+      // t1: așezați 16:00–17:30, încă au comandă deschisă la 18:00; rezervare
+      // confirmată la 18:30 → se vede cea confirmată
+      resv({ id: 'old', table_id: 't1', status: 'seated', starts_at: iso(-120), ends_at: iso(-30), updated_at: iso(-118) }),
+      resv({ id: 'next', table_id: 't1', starts_at: iso(30), ends_at: iso(150) }),
+      // t2 (control pozitiv): așezați acum 2 ore, ends_at în viitor, comandă
+      // deschisă → așezata rămâne și bate confirmata următoare
+      resv({ id: 'cur', table_id: 't2', status: 'seated', starts_at: iso(-120), ends_at: iso(20), updated_at: iso(-118) }),
+      resv({ id: 'later', table_id: 't2', starts_at: iso(40), ends_at: iso(160) }),
+    ]
+    const m = boardReservationsByTable(rows, NOW, new Set(['t1', 't2']))
+    expect(m.get('t1')?.id).toBe('next')
+    expect(m.get('t2')?.id).toBe('cur')
   })
 
   it('C2cB6: panoul citește peste miezul nopții, lista rămâne pe zi', () => {

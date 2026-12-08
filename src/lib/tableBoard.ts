@@ -31,7 +31,8 @@ export const BOARD_RESERVATION_WINDOW_MIN = 120
  * trece o rezervare din `seated` în `completed` (nici trigger, nici janitor, iar
  * ospătarul n-are buton), deci fără plafon o masă plătită și eliberată la 21:00
  * rămânea „Rezervată” până la miezul nopții. Cu comenzi deschise pe masă,
- * rezervarea așezată rămâne afișată oricât (ospătarul vede cine stă acolo).
+ * rezervarea așezată rămâne afișată până la `ends_at` (ospătarul vede cine stă
+ * acolo), dar nu peste: după aceea contează rezervarea următoare.
  */
 export const BOARD_SEATED_GRACE_MIN = 30
 
@@ -82,8 +83,8 @@ export function startsWithin(r: { starts_at: string }, day: { from: string; to: 
  * inclusiv cea întârziată: clientul poate încă veni, deci masa nu e liberă
  * pentru altcineva. Așezate (`seated`): DOAR cât masa are comenzi deschise
  * (`busyTableIds`) sau în primele `BOARD_SEATED_GRACE_MIN` minute de la
- * așezare, fără să depășească `ends_at` — altfel o masă plătită și eliberată
- * rămânea „Rezervată” toată ziua și ascundea rezervarea următoare. O așezată
+ * așezare, și NICIODATĂ peste `ends_at` (nici cu comenzi deschise) — altfel
+ * o masă plătită și eliberată rămânea „Rezervată” toată ziua și ascundea rezervarea următoare. O așezată
  * relevantă bate o nesosită. Rezervările fără masă nu se pot pune pe card.
  */
 export function boardReservationsByTable<R extends BoardReservation>(
@@ -100,9 +101,12 @@ export function boardReservationsByTable<R extends BoardReservation>(
     const start = Date.parse(r.starts_at)
     const end = Date.parse(r.ends_at)
     if (r.status === 'seated') {
+      // Peste ora de final nu mai contează nici pe o masă cu comenzi: altfel
+      // prioritatea lui `seated` ar ascunde rezervarea confirmată următoare
+      // (recenzie CodeRabbit pe #419). Comenzile deschise se văd oricum pe card.
+      if (Number.isFinite(end) && end <= nowMs) continue
       if (!busyTableIds.has(r.table_id)) {
-        // Fără comenzi: doar imediat după așezare, și nu peste ora de final.
-        if (Number.isFinite(end) && end <= nowMs) continue
+        // Fără comenzi: doar imediat după așezare.
         const seatedAt = Date.parse(r.updated_at ?? '')
         const since = Number.isFinite(seatedAt) ? seatedAt : start
         if (!Number.isFinite(since) || nowMs - since > BOARD_SEATED_GRACE_MIN * 60_000) continue

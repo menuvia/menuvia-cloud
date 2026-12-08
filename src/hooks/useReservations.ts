@@ -254,11 +254,28 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       if (!tableId) throw new Error('Masă obligatorie pentru a marca rezervarea ca așezată')
       const patch = { status: 'seated' as ReservationStatus, table_id: tableId }
       const prev = reservations
-      setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
-      const { error: e } = await supabase.from('reservations').update(patch).eq('id', id)
+      // `updated_at` = momentul așezării pentru panoul „Stadiu mese”
+      // (`boardReservationsByTable`, 30 min de grație). Trigger-ul din mig 057
+      // îl scrie în DB, dar fără el în starea locală panoul ar citi ora ultimei
+      // editări (ex. 09:00) și ar arăta masa „Liberă” până la realtime
+      // (recenzie CodeRabbit pe #419): optimist ora clientului, apoi cea a
+      // serverului, întoarsă de UPDATE.
+      const seatedAt = new Date().toISOString()
+      setReservations((p) =>
+        p.map((r) => (r.id === id ? { ...r, ...patch, updated_at: seatedAt } : r)),
+      )
+      const { data, error: e } = await supabase
+        .from('reservations')
+        .update(patch)
+        .eq('id', id)
+        .select('updated_at')
       if (e) {
         setReservations(prev)
         throw new Error(e.message)
+      }
+      const serverAt = (data as Array<{ updated_at?: unknown }> | null)?.[0]?.updated_at
+      if (typeof serverAt === 'string') {
+        setReservations((p) => p.map((r) => (r.id === id ? { ...r, updated_at: serverAt } : r)))
       }
     },
     [reservations],
