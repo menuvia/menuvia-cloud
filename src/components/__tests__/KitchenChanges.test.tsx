@@ -19,8 +19,22 @@
 //   C3B12  un storage care ARUNCĂ (Safari „Block All Cookies”, RESID-15) nu
 //          omoară ecranul, iar „MODIFICAT” merge în memorie. Mutația care pică:
 //          acces negardat la sessionStorage.
+//   C3B13  anularea din dialog folosește copia de PE TABLOU la pornire, nu pe
+//          cea de la deschiderea dialogului: comanda avansată între timp
+//          new → preparing apare „ANULAT” în coloana „În pregătire”. Mutația
+//          care pică: `markCancelled(cancelOrder, …)` (copia veche → coloana
+//          „Noi”) fără ca hook-ul să prefere copia curentă.
+//   C3B14  comanda ajunsă `ready` cât dialogul era deschis NU primește
+//          „ANULAT” (o ridică ospătarul, ca la plecări). Control pozitiv:
+//          C3B13. Mutația care pică: `markCancelled` fără garda pe
+//          KITCHEN_PENDING_STATUSES.
+//   C3B15  „OK” pe un card invalidează citirea de status ÎN ZBOR doar pentru
+//          ACEA comandă: răspunsul întârziat nu readuce cardul (cu TTL nou),
+//          dar o altă comandă din aceeași citire primește „ANULAT” (control
+//          pozitiv). Mutația care pică: citirea aplicată fără verificarea
+//          generației (`dismissGenRef`), sau invalidarea tuturor citirilor.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({
   useOrders: vi.fn(),
@@ -29,6 +43,7 @@ const h = vi.hoisted(() => ({
   useAudio: vi.fn(),
   statusRows: vi.fn(),
   inFn: vi.fn(),
+  getOrderPayments: vi.fn(),
 }))
 vi.mock('../../contexts/RestaurantContext', () => ({ useRestaurantCtx: h.useCtx }))
 vi.mock('../../hooks/useOrders', () => ({ useOrders: h.useOrders }))
@@ -37,6 +52,11 @@ vi.mock('../../hooks/useAudioUnlock', () => ({ useAudioUnlock: h.useAudio }))
 vi.mock('../../lib/utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/utils')>()
   return { ...actual, playSound: vi.fn() }
+})
+// Plățile cerute de dialogul de anulare (owner/manager), ca în KitchenCancel.
+vi.mock('../../lib/orders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/orders')>()
+  return { ...actual, getOrderPayments: h.getOrderPayments }
 })
 // Citirea statusului comenzilor plecate (singurul apel la baza de date al lotului).
 vi.mock('../../lib/supabase', () => ({
@@ -82,6 +102,8 @@ const pizza = (id: string, quantity: number) =>
 beforeEach(() => {
   sessionStorage.clear()
   h.inFn.mockReset()
+  h.getOrderPayments.mockReset()
+  h.getOrderPayments.mockResolvedValue([])
   h.useCtx.mockReturnValue({
     activeId: 'r1',
     activeName: 'Bistro',
@@ -207,5 +229,97 @@ describe('Bucătăria — „ANULAT”', () => {
     await waitFor(() => expect(h.inFn).toHaveBeenCalledTimes(2))
     await Promise.resolve()
     expect(screen.queryByTestId('kitchen-cancelled')).toBeNull()
+  })
+
+  function asOwner() {
+    h.useCtx.mockReturnValue({
+      activeId: 'r1',
+      activeName: 'Bistro',
+      activeRole: 'owner',
+      memberships: [],
+      setActive: vi.fn(),
+      loading: false,
+    })
+  }
+
+  async function cancelFromDialog(table: string, beforeConfirm?: () => void) {
+    fireEvent.click(within(card(table)).getByRole('button', { name: 'Anulează' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Anulează comanda' }, { timeout: 5000 })
+    beforeConfirm?.()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Anulează comanda' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+
+  it('C3B13 anularea din dialog folosește copia curentă de pe tablou', async () => {
+    asOwner()
+    h.inFn.mockResolvedValue({ data: [], error: null })
+    const atOpen = makeOrder({ id: 'N', status: 'new', table: makeTable({ name: 'TN' }) })
+    show([atOpen])
+    const view = render(<KitchenPage />)
+    await cancelFromDialog('TN', () => {
+      // Alt membru al echipei a pornit comanda cât dialogul era deschis.
+      show([{ ...atOpen, status: 'preparing' }])
+      view.rerender(<KitchenPage />)
+    })
+    show([])
+    view.rerender(<KitchenPage />)
+    const cancelled = await screen.findByTestId('kitchen-cancelled')
+    expect(within(screen.getByTestId('kitchen-col-preparing')).getByTestId('kitchen-cancelled')).toBe(cancelled)
+    expect(within(screen.getByTestId('kitchen-col-new')).queryByTestId('kitchen-cancelled')).toBeNull()
+  })
+
+  it('C3B14 comanda ajunsă „gata” cât dialogul era deschis nu primește „ANULAT”', async () => {
+    asOwner()
+    h.inFn.mockResolvedValue({ data: [], error: null })
+    const atOpen = makeOrder({ id: 'N', status: 'new', table: makeTable({ name: 'TN' }) })
+    show([atOpen])
+    const view = render(<KitchenPage />)
+    await cancelFromDialog('TN', () => {
+      show([{ ...atOpen, status: 'ready' }])
+      view.rerender(<KitchenPage />)
+    })
+    show([])
+    view.rerender(<KitchenPage />)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.queryByTestId('kitchen-cancelled')).toBeNull()
+  })
+
+  it('C3B15 „OK” invalidează citirea în zbor doar pentru acea comandă', async () => {
+    asOwner()
+    let resolveRead: (v: unknown) => void = () => undefined
+    h.inFn.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRead = resolve
+      }),
+    )
+    const orders = board()
+    show(orders)
+    const view = render(<KitchenPage />)
+    // Anularea lui P din dialog: cardul e marcat, dar comanda e încă în listă.
+    await cancelFromDialog('TP')
+    // Realtime scoate ambele comenzi → o singură citire de status, în zbor.
+    show([])
+    view.rerender(<KitchenPage />)
+    await waitFor(() => expect(h.inFn).toHaveBeenCalledWith('id', ['P', 'N']))
+    const cardP = await screen.findByTestId('kitchen-cancelled')
+    fireEvent.click(within(cardP).getByRole('button', { name: 'Scoate comanda anulată de pe ecran' }))
+    expect(screen.queryByTestId('kitchen-cancelled')).toBeNull()
+    await act(async () => {
+      resolveRead({
+        data: [
+          { id: 'P', status: 'cancelled', cancel_reason: null },
+          { id: 'N', status: 'cancelled', cancel_reason: null },
+        ],
+        error: null,
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    // Control pozitiv: N (neconfirmată) apare; P (confirmată) nu revine.
+    const shown = screen.getAllByTestId('kitchen-cancelled')
+    expect(shown).toHaveLength(1)
+    expect(within(screen.getByTestId('kitchen-col-new')).getByTestId('kitchen-cancelled')).toBe(shown[0])
+    expect(within(screen.getByTestId('kitchen-col-preparing')).queryByTestId('kitchen-cancelled')).toBeNull()
   })
 })

@@ -945,9 +945,12 @@ export default function KitchenPage() {
               // Storno pe TOATE plățile + anulare într-un singur RPC (o singură
               // tranzacție), ca la ospătar: banii au fost returnați, fiecare
               // storno e auditat server-side, doar owner/manager.
+              // Copia de pe tablou la PORNIRE, nu cea de la deschiderea
+              // dialogului: realtime o poate scoate din listă până răspunde RPC-ul.
+              const atStart = orders.find((o) => o.id === cancelOrder.id) ?? cancelOrder
               try {
                 await voidPaymentsAndCancel(cancelOrder.id, reason)
-                kitchenChanges.markCancelled(cancelOrder, reason)
+                kitchenChanges.markCancelled(atStart, reason)
                 setCancelOrder(null)
                 return { ok: true }
               } catch (e) {
@@ -958,6 +961,7 @@ export default function KitchenPage() {
               }
             }}
             onConfirm={async (reason) => {
+              const atStart = orders.find((o) => o.id === cancelOrder.id) ?? cancelOrder
               try {
                 await advance(
                   cancelOrder.id,
@@ -965,7 +969,7 @@ export default function KitchenPage() {
                   { status: 'cancelled', cancel_reason: reason },
                   { throwOnError: true },
                 )
-                kitchenChanges.markCancelled(cancelOrder, reason)
+                kitchenChanges.markCancelled(atStart, reason)
                 setCancelOrder(null)
                 return { ok: true }
               } catch (e) {

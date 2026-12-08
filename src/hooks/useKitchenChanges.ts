@@ -112,6 +112,12 @@ export function useKitchenChanges(
     [],
   )
 
+  // „Generația” fiecărei comenzi, crescută la „OK” pe cardul ei: o citire de
+  // status pornită ÎNAINTE de confirmare (de ex. realtime a scos comanda în
+  // timp ce storno-ul era în zbor) nu mai are voie să readucă cardul. Doar
+  // comanda confirmată e invalidată; citirile celorlalte rămân valabile.
+  const dismissGenRef = useRef<Map<string, number>>(new Map())
+
   // Lista anterioară a ACELUIAȘI restaurant (pentru plecări).
   const prevRef = useRef<{ rid: string | null; orders: readonly Order[] }>({ rid: null, orders: [] })
   useEffect(() => {
@@ -123,6 +129,8 @@ export function useKitchenChanges(
     const gone = vanishedPendingOrders(prev.orders, orders, KITCHEN_PENDING_STATUSES)
     if (gone.length === 0) return
     const rid = restaurantId
+    const gens = dismissGenRef.current
+    const startGen = new Map<string, number>(gone.map((o) => [o.id, gens.get(o.id) ?? 0] as const))
     void fetchKitchenOrderStatuses(gone.map((o) => o.id))
       .then((statuses) => {
         if (statuses == null) return
@@ -130,6 +138,7 @@ export function useKitchenChanges(
         update(rid, (w) => {
           let next = w
           for (const o of gone) {
+            if ((gens.get(o.id) ?? 0) !== startGen.get(o.id)) continue
             const real = statuses.get(o.id)
             if (real?.status === 'cancelled') next = markKitchenCancelled(next, o, now, real.cancel_reason)
           }
@@ -188,12 +197,23 @@ export function useKitchenChanges(
     [restaurantId, update],
   )
   const dismissCancelled = useCallback(
-    (orderId: string): void => update(restaurantId, (w) => dismissKitchenCancelled(w, orderId)),
+    (orderId: string): void => {
+      const gens = dismissGenRef.current
+      gens.set(orderId, (gens.get(orderId) ?? 0) + 1)
+      update(restaurantId, (w) => dismissKitchenCancelled(w, orderId))
+    },
     [restaurantId, update],
   )
   const markCancelled = useCallback(
-    (order: Order, reason?: string | null): void =>
-      update(restaurantId, (w) => markKitchenCancelled(w, order, Date.now(), reason)),
+    (order: Order, reason?: string | null): void => {
+      // Copia de PE TABLOU câștigă (alt membru al echipei a putut avansa
+      // comanda cât dialogul era deschis); dacă a plecat deja din listă,
+      // rămâne copia primită. Doar o comandă încă de pregătit primește
+      // „ANULAT” — una gata o ridică ospătarul, ca la plecări.
+      const current = ordersRef.current.find((o) => o.id === order.id) ?? order
+      if (!KITCHEN_PENDING_STATUSES.includes(current.status)) return
+      update(restaurantId, (w) => markKitchenCancelled(w, current, Date.now(), reason))
+    },
     [restaurantId, update],
   )
 
