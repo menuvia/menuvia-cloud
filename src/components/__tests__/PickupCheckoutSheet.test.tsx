@@ -28,6 +28,7 @@ import { makeRestaurant, makeCartItem } from './fixtures'
 import type { CreateOrderArgs } from '../../lib/orders'
 import { readableTextOn } from '../../lib/themes'
 import { T } from '../../lib/publicMenuStrings'
+import { Tf } from '../../lib/guestI18n'
 
 // Lotul C8b: după create_order reușit, sheet-ul cere O DATĂ totalul de server
 // (Happy Hour se aplică la COMMIT). Implicit: payload indisponibil → fallback pe
@@ -38,6 +39,8 @@ beforeEach(() => {
 })
 
 const STORAGE_KEY = 'menuvia_idem_pickup:demo'
+// Instantaneul trimis cu rezultat necunoscut (lib/pickupPending, recenzia #414).
+const PENDING_KEY = 'menuvia_pickup_pending:demo'
 const PUB = {
   bg: '#fff',
   surface: '#f6f6f6',
@@ -77,6 +80,19 @@ async function fillAndSubmit(phone = '0722000111', cc?: string): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
 }
 
+/** Completarea SINCRONĂ (fireEvent) — sub ceas fals userEvent așteaptă pe timere. */
+function fillSync(): void {
+  fireEvent.change(screen.getByPlaceholderText('Ion Popescu'), { target: { value: 'Ana Pop' } })
+  fireEvent.change(screen.getByPlaceholderText('07XX XXX XXX'), { target: { value: '0722000111' } })
+  const slot = screen.getAllByRole('button').find((b) => /^\d{1,2}:\d{2}$/.test(b.textContent ?? ''))
+  if (!slot) throw new Error('niciun slot randat')
+  fireEvent.click(slot)
+}
+
+function sentArgs(callIndex: number): CreateOrderArgs | undefined {
+  return createOrderMock.mock.calls[callIndex]?.[0] as CreateOrderArgs | undefined
+}
+
 function sentKey(callIndex: number): string | undefined {
   const args = createOrderMock.mock.calls[callIndex]?.[0] as CreateOrderArgs | undefined
   return args?.idempotency_key
@@ -102,17 +118,19 @@ describe('PickupCheckoutSheet — idempotența comenzii pickup', () => {
     expect(args.idempotency_key).toBe(persisted)
   })
 
-  it('S2 eșec → eroare afișată, cheia NESCHIMBATĂ, retrimiterea refolosește aceeași cheie', async () => {
+  it('S2 refuz al serverului → eroare afișată, cheia NESCHIMBATĂ, retrimiterea refolosește aceeași cheie', async () => {
     createOrderMock
-      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { hint: 'pickup_time_too_soon', code: 'P0001' }))
       .mockResolvedValueOnce({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
     const onSuccess = vi.fn()
     renderSheet(onSuccess)
     const before = sessionStorage.getItem(STORAGE_KEY)
     await fillAndSubmit()
     await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText(/comanda nu s-a trimis/i)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(sessionStorage.getItem(STORAGE_KEY)).toBe(before)
+    // Refuzul e FINAL (prima trimitere): instantaneul se șterge, cheia rămâne.
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
     expect(onSuccess).not.toHaveBeenCalled()
 
     await userEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
@@ -120,18 +138,23 @@ describe('PickupCheckoutSheet — idempotența comenzii pickup', () => {
     expect(sentKey(1)).toBe(sentKey(0))
   })
 
-  it('S3 eșec → sheet închis și redeschis → aceeași cheie (miezul FC-01)', async () => {
+  it('S3 eșec de rețea → sheet închis și redeschis → „Încearcă din nou” cu aceeași cheie (miezul FC-01)', async () => {
     createOrderMock.mockRejectedValueOnce(new Error('Failed to fetch'))
     const first = renderSheet()
     await fillAndSubmit()
     await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
+    await screen.findByText(T('ro', 'pk_unconfirmed'))
     first.unmount()
 
     createOrderMock.mockResolvedValueOnce({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
-    renderSheet()
-    await fillAndSubmit()
+    const onSuccess = vi.fn()
+    renderSheet(onSuccess)
+    // Redeschisă: instantaneul neconfirmat, nu formularul gol.
+    expect(screen.getByText(T('ro', 'pk_unconfirmed'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_unconfirmed_retry') }))
     await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(2))
     expect(sentKey(1)).toBe(sentKey(0))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
   })
 
   it('S4 succes → onSuccess o dată, cheia din storage e ROTITĂ (≠ cea trimisă)', async () => {
@@ -324,12 +347,12 @@ describe('PickupCheckoutSheet — refuzul de plan spus pe față', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('S13 control: o eroare de rețea lasă „Trimite" (se poate reîncerca)', async () => {
+  it('S13 control: o eroare de rețea lasă o reîncercare (rezultat neconfirmat, nu refuz)', async () => {
     createOrderMock.mockRejectedValue(new TypeError('Failed to fetch'))
     renderSheet()
     await fillAndSubmit()
-    await screen.findByRole('alert')
-    expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeEnabled()
+    await screen.findByRole('alertdialog')
+    expect(screen.getByRole('button', { name: T('ro', 'pk_unconfirmed_retry') })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /înapoi la meniu/i })).not.toBeInTheDocument()
   })
 })
@@ -358,13 +381,14 @@ describe('PickupCheckoutSheet — refuzul de plan spus pe față', () => {
 //        DUPĂ create_order (sau fără `finalizingRef = false` în catch → al
 //        doilea control). Control pozitiv: înainte de trimitere ambele închid.
 //   PKW5 create_order care nu răspunde NICIODATĂ: la plafon (20 s) foaia arată
-//        eroarea de REȚEA, închiderea revine, cheia NU se rotește, iar un
-//        răspuns întârziat al cererii abandonate nu cheamă onSuccess și nu
-//        rotește. Mutațiile care pică: fără plafon (nicio eroare, foaia
-//        prizonieră), rotație pe depășire (cheia diferă), răspunsul întârziat
-//        propagat (onSuccess), `finalizingRef` nerestabilit (Escape tace).
-//        Control pozitiv: la 1 ms ÎNAINTEA plafonului nu e nicio eroare și
-//        Escape încă nu închide.
+//        rezultatul NECONFIRMAT (nu „nu s-a trimis” — poate exista), închiderea
+//        revine, cheia și instantaneul rămân. Un răspuns întârziat DUPĂ ce
+//        oaspetele a închis foaia NU cheamă onSuccess (coșul poate fi deja
+//        editat) — doar se scrie în instantaneu (`resolved`); la redeschidere
+//        comanda apare cu #id, FĂRĂ alt apel. Mutațiile care pică: fără plafon;
+//        textul vechi de rețea; rotație la depășire; onSuccess după demontare;
+//        `finalizingRef` nerestabilit. Control pozitiv: la 1 ms ÎNAINTEA
+//        plafonului nu e nimic și Escape încă nu închide.
 describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenzia #414)', () => {
   interface Deferred<T> {
     promise: Promise<T>
@@ -478,12 +502,13 @@ describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenz
       created.resolve({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
       await new Promise((r) => setTimeout(r, 0))
     })
-    await screen.findByRole('alert')
+    // O eroare fără cod de server e un rezultat NECUNOSCUT (recenzia #414).
+    await screen.findByRole('alertdialog')
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(3)
   })
 
-  it('PKW5 create_order agățat → eroare de rețea la plafon, închiderea revine, cheia rămâne; răspunsul întârziat e ignorat', async () => {
+  it('PKW5 create_order agățat → neconfirmat la plafon, închiderea revine; răspunsul întârziat după închidere ajunge în instantaneu, nu în onSuccess', async () => {
     // Ceas fals DE LA randare: plafonul se armează sincron cu create_order.
     // Completarea cu fireEvent (sincron) — userEvent așteaptă pe timere.
     vi.useFakeTimers()
@@ -492,12 +517,8 @@ describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenz
       const onSuccess = vi.fn()
       const created = deferred<{ id: string; short_id: string; status: string; total: number }>()
       createOrderMock.mockReturnValueOnce(created.promise)
-      renderSheet(onSuccess, '#c8102e', onClose)
-      fireEvent.change(screen.getByPlaceholderText('Ion Popescu'), { target: { value: 'Ana Pop' } })
-      fireEvent.change(screen.getByPlaceholderText('07XX XXX XXX'), { target: { value: '0722000111' } })
-      const slot = screen.getAllByRole('button').find((b) => /^\d{1,2}:\d{2}$/.test(b.textContent ?? ''))
-      if (!slot) throw new Error('niciun slot randat')
-      fireEvent.click(slot)
+      const view = renderSheet(onSuccess, '#c8102e', onClose)
+      fillSync()
       fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
       expect(createOrderMock).toHaveBeenCalledTimes(1)
       const sent = sentKey(0)
@@ -507,31 +528,445 @@ describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenz
       await act(async () => {
         await vi.advanceTimersByTimeAsync(19_999)
       })
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByText(T('ro', 'pk_unconfirmed'))).not.toBeInTheDocument()
       fireEvent.keyDown(window, { key: 'Escape' })
       expect(onClose).not.toHaveBeenCalled()
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1)
       })
-      expect(screen.getByRole('alert')).toHaveTextContent(T('ro', 'err_order_not_sent_network'))
-      expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeEnabled()
+      expect(screen.getByRole('alertdialog')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+      expect(screen.queryByText(T('ro', 'err_order_not_sent_network'))).not.toBeInTheDocument()
       expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeTruthy()
       fireEvent.keyDown(window, { key: 'Escape' })
       expect(onClose).toHaveBeenCalledTimes(1)
+      view.unmount()
 
-      // Cererea abandonată ajunge totuși: nimic nu se propagă.
+      // Cererea abandonată ajunge totuși, cu foaia închisă: nimic nu se propagă.
       await act(async () => {
         created.resolve({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
         await vi.advanceTimersByTimeAsync(10_000)
       })
       expect(onSuccess).not.toHaveBeenCalled()
-      expect(statusMock).not.toHaveBeenCalled()
       expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
+      const rec = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? '{}') as { resolved?: { short_id: string } }
+      expect(rec.resolved?.short_id).toBe('ABC123')
+
+      // Redeschisă: comanda apare cu #id, fără alt apel; confirmarea e explicită.
+      renderSheet(onSuccess, '#c8102e', onClose)
+      expect(screen.getByRole('alertdialog')).toHaveTextContent(
+        Tf('ro', 'pk_previous_placed', { id: 'ABC123' }),
+      )
       expect(createOrderMock).toHaveBeenCalledTimes(1)
+      fireEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_ok') }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(onSuccess).toHaveBeenCalledTimes(1)
+      expect(onSuccess.mock.calls[0]?.[0]).toBe('ABC123')
+      // Ora din confirmare e cea TRIMISĂ (instantaneul), nu câmpul gol de acum.
+      expect(onSuccess.mock.calls[0]?.[1]).toBe('2026-09-07T10:00:00.000Z')
+      expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe(sent)
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
     } finally {
       vi.useRealTimers()
     }
   })
 })
 
+// Recenzia #414, „retry-to-resolve” (lib/pickupPending). create_order caută
+// cheia ÎNAINTEA validărilor și întoarce comanda existentă fără să compare
+// conținutul, deci după un rezultat NECUNOSCUT (rețea/plafon) retrimiterea
+// pleacă cu INSTANTANEUL și cheia lui, nu cu coșul viu. Mutațiile care pică
+// sunt numite pe fiecare test.
+describe('PickupCheckoutSheet — rezultatul neconfirmat se rezolvă, nu se ghicește (recenzia #414)', () => {
+  interface Deferred<T> {
+    promise: Promise<T>
+    resolve: (v: T) => void
+  }
+  function deferred<T>(): Deferred<T> {
+    let resolve: (v: T) => void = () => undefined
+    const promise = new Promise<T>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+  type Created = { id: string; short_id: string; status: string; total: number }
+  const ORDER: Created = { id: 'o1', short_id: 'ABC123', status: 'new', total: 30 }
+  const netErr = () => new TypeError('Failed to fetch')
+  const bizErr = (hint: string) => Object.assign(new Error('x'), { hint, code: 'P0001' })
+  const retryButton = () => screen.getByRole('button', { name: T('ro', 'pk_unconfirmed_retry') })
+
+  function renderWithCart(
+    cart: ReturnType<typeof makeCartItem>[],
+    onSuccess = vi.fn(),
+    onClose: () => void = () => {},
+  ) {
+    return render(
+      <PickupCheckoutSheet
+        restaurant={makeRestaurant({ slug: 'demo' })}
+        cart={cart}
+        cartTotal={30}
+        theme={getTheme('cafe')}
+        accent="#c8102e"
+        PUB={PUB}
+        onClose={onClose}
+        onSuccess={onSuccess}
+      />,
+    )
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    createOrderMock.mockReset()
+  })
+
+  // PKW10: un `Failed to fetch` ÎNAINTEA plafonului e la fel de necunoscut ca
+  // plafonul (răspuns pierdut după POST). Mutația care pică: o eroare de rețea
+  // clasificată ca refuz (textul „nu s-a trimis”, instantaneu șters).
+  it('PKW10 eroare de rețea → neconfirmat, niciodată „nu s-a trimis”; închiderea e permisă', async () => {
+    createOrderMock.mockRejectedValueOnce(netErr())
+    const onClose = vi.fn()
+    renderWithCart([makeCartItem()], vi.fn(), onClose)
+    await fillAndSubmit()
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+    expect(screen.queryByText(T('ro', 'err_order_not_sent_network'))).not.toBeInTheDocument()
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeTruthy()
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sentKey(0))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  // PKW12: instantaneul e în storage ÎNAINTE de apel (o reîncărcare în zbor
+  // lasă un marcaj onest). Mutația care pică: scrierea după createOrder.
+  it('PKW12 instantaneul e scris înaintea lui create_order, cu cheia trimisă', async () => {
+    let atCall: string | null = null
+    createOrderMock.mockImplementationOnce(async () => {
+      atCall = sessionStorage.getItem(PENDING_KEY)
+      return ORDER
+    })
+    renderSheet()
+    await fillAndSubmit()
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
+    expect(atCall).toBeTruthy()
+    const rec = JSON.parse(atCall ?? '{}') as { key?: string; sends?: number }
+    expect(rec.key).toBe(sentKey(0))
+    expect(rec.sends).toBe(1)
+  })
+
+  // PKW6: răspunsul întârziat cât foaia e încă deschisă pe ACEEAȘI trimitere
+  // e o confirmare normală. Mutațiile care pică: răspunsul ignorat (onSuccess
+  // 0); rotație dublă.
+  it('PKW6 succes întârziat după plafon, foaia deschisă → onSuccess o dată, cheia rotită o dată', async () => {
+    vi.useFakeTimers()
+    try {
+      const onSuccess = vi.fn()
+      const created = deferred<Created>()
+      createOrderMock.mockReturnValueOnce(created.promise)
+      renderSheet(onSuccess)
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      const sent = sentKey(0)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000)
+      })
+      expect(screen.getByRole('alertdialog')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+      await act(async () => {
+        created.resolve(ORDER)
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(onSuccess).toHaveBeenCalledTimes(1)
+      expect(onSuccess.mock.calls[0]?.[0]).toBe('ABC123')
+      const after = sessionStorage.getItem(STORAGE_KEY)
+      expect(after).toBeTruthy()
+      expect(after).not.toBe(sent)
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // PKW8 (miezul constatării 1): foaia închisă după neconfirmat, coșul EDITAT,
+  // redeschisă. „Încearcă din nou” trimite INSTANTANEUL VECHI cu cheia VECHE;
+  // comanda găsită se arată cu #id și NU se face nimic automat — nici onSuccess
+  // (ar goli coșul editat), nici o comandă nouă. „Păstrează coșul” rotește
+  // cheia și abia „Trimite” pleacă, cu cheia NOUĂ și coșul NOU. Mutațiile care
+  // pică: coșul viu trimis sub cheia veche; confirmarea automată pe coș
+  // schimbat; coșul nou trimis cu cheia veche (rotația scoasă).
+  it('PKW8 coș editat după neconfirmat → întâi se rezolvă comanda veche, apoi alegere explicită', async () => {
+    createOrderMock.mockRejectedValueOnce(netErr())
+    const first = renderWithCart([makeCartItem({ product_id: 'p1' })])
+    await fillAndSubmit()
+    await screen.findByRole('alertdialog')
+    first.unmount()
+
+    const lookup = deferred<Created>()
+    createOrderMock.mockReturnValueOnce(lookup.promise)
+    const onSuccess = vi.fn()
+    const onClose = vi.fn()
+    renderWithCart([makeCartItem({ product_id: 'p2', product_name_snapshot: 'Ceai' })], onSuccess, onClose)
+    await userEvent.click(retryButton())
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(2))
+    expect(sentKey(1)).toBe(sentKey(0))
+    expect(sentArgs(1)?.cart.map((i) => i.product_id)).toEqual(['p1'])
+    expect(sentArgs(1)?.customer_phone).toBe(sentArgs(0)?.customer_phone)
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(T('ro', 'pk_checking_previous'))
+    // Fără capcană: închiderea e permisă cât se rezolvă.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      lookup.resolve(ORDER)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    const panel = screen.getByRole('alertdialog')
+    expect(panel).toHaveTextContent(Tf('ro', 'pk_previous_placed', { id: 'ABC123' }))
+    expect(panel).toHaveTextContent(T('ro', 'pk_prev_question'))
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(createOrderMock).toHaveBeenCalledTimes(2)
+
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_keep_cart') }))
+    expect(createOrderMock).toHaveBeenCalledTimes(2)
+    expect(onSuccess).not.toHaveBeenCalled()
+    const rotated = sessionStorage.getItem(STORAGE_KEY)
+    expect(rotated).not.toBe(sentKey(0))
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+
+    createOrderMock.mockResolvedValueOnce({ id: 'o2', short_id: 'NEW222', status: 'new', total: 12 })
+    // Câmpurile sunt precompletate din instantaneu: fireEvent le ÎNLOCUIEȘTE.
+    fillSync()
+    await userEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(3))
+    expect(sentKey(2)).toBe(rotated)
+    expect(sentArgs(2)?.cart.map((i) => i.product_id)).toEqual(['p2'])
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(onSuccess.mock.calls[0]?.[0]).toBe('NEW222')
+  })
+
+  // PKW8b: „Atât — golește coșul” confirmă comanda găsită (o dată), iar cheia
+  // se rotește o dată. Mutația care pică: butonul scos / onSuccess cu ora de acum.
+  it('PKW8b coș editat, comanda veche plasată → „golește coșul” o confirmă o dată', async () => {
+    createOrderMock.mockRejectedValueOnce(netErr())
+    const first = renderWithCart([makeCartItem({ product_id: 'p1' })])
+    await fillAndSubmit()
+    await screen.findByRole('alertdialog')
+    first.unmount()
+
+    createOrderMock.mockResolvedValueOnce(ORDER)
+    const onSuccess = vi.fn()
+    renderWithCart([makeCartItem({ product_id: 'p2' })], onSuccess)
+    await userEvent.click(retryButton())
+    await screen.findByText(T('ro', 'pk_prev_question'))
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_discard_cart') }))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(onSuccess.mock.calls[0]?.[0]).toBe('ABC123')
+    expect(onSuccess.mock.calls[0]?.[1]).toBe('2026-09-07T10:00:00.000Z')
+    expect(createOrderMock).toHaveBeenCalledTimes(2)
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe(sentKey(0))
+  })
+
+  // PKW9: instantaneul vechi e REFUZAT (hint), la peste 60 s de la trimiterea
+  // lui → nimic nu s-a plasat sub cheie: instantaneul se șterge, cheia rămâne,
+  // iar coșul nou pleacă cu ACEEAȘI cheie. Mutația care pică: rotație pe refuz.
+  it('PKW9 instantaneul vechi refuzat definitiv → coșul nou pleacă cu aceeași cheie, fără rotație', async () => {
+    vi.useFakeTimers()
+    try {
+      createOrderMock.mockRejectedValueOnce(netErr())
+      const first = renderWithCart([makeCartItem({ product_id: 'p1' })])
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      first.unmount()
+      // Dincolo de fereastra în care cererea originală mai poate comite.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000)
+      })
+
+      createOrderMock.mockRejectedValueOnce(bizErr('pickup_time_too_soon'))
+      renderWithCart([makeCartItem({ product_id: 'p2' })])
+      fireEvent.click(retryButton())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+      expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sentKey(0))
+      expect(screen.getByRole('alert')).toHaveTextContent(T('ro', 'pk_prev_not_placed'))
+
+      createOrderMock.mockResolvedValueOnce(ORDER)
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      expect(createOrderMock).toHaveBeenCalledTimes(3)
+      expect(sentKey(2)).toBe(sentKey(0))
+      expect(sentArgs(2)?.cart.map((i) => i.product_id)).toEqual(['p2'])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // PP5: refuzul unei RETRIMITERI în fereastra de 60 s (cererea originală
+  // poate încă comite) NU e final. Mutația care pică: orice refuz tratat ca
+  // final (instantaneu șters → coșul nou sub cheia veche → comanda veche).
+  it('PP5 refuz la retrimitere în fereastra de grație → rămâne neconfirmat, instantaneul stă', async () => {
+    createOrderMock.mockRejectedValueOnce(netErr()).mockRejectedValueOnce(bizErr('pickup_time_too_soon'))
+    renderSheet()
+    await fillAndSubmit()
+    await screen.findByRole('alertdialog')
+    await userEvent.click(retryButton())
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(retryButton()).toBeEnabled())
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeTruthy()
+  })
+
+  // PKW13: cheia a produs o comandă ANULATĂ (janitor 288 / personal) → cheie
+  // nouă, mesaj cu #id, înapoi la formular. Mutația care pică: fără rotație.
+  it('PKW13 comanda veche anulată → cheie nouă și mesaj, formularul revine', async () => {
+    createOrderMock
+      .mockRejectedValueOnce(netErr())
+      .mockResolvedValueOnce({ ...ORDER, status: 'cancelled' })
+    const onSuccess = vi.fn()
+    renderSheet(onSuccess)
+    await fillAndSubmit()
+    await screen.findByRole('alertdialog')
+    await userEvent.click(retryButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent(Tf('ro', 'pk_prev_cancelled', { id: 'ABC123' }))
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe(sentKey(0))
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeInTheDocument()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  // PKW14: instantaneu mai vechi de 6 h → aruncat și cheia rotită (sub cele
+  // 12 h ale janitorului 288). Mutația care pică: fără TTL.
+  it('PKW14 instantaneu expirat → aruncat, cheie nouă, formularul gol', async () => {
+    vi.useFakeTimers()
+    try {
+      createOrderMock.mockRejectedValueOnce(netErr())
+      const first = renderSheet()
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      first.unmount()
+      vi.setSystemTime(Date.now() + 6 * 60 * 60 * 1000 + 1)
+      renderSheet()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+      expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe(sentKey(0))
+      expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // PKW11: plafonul nu supraviețuiește foii. Mutația care pică: cleanup-ul
+  // fără clearTimeout (timerul rămâne armat după demontare).
+  it('PKW11 demontarea curăță plafonul', async () => {
+    vi.useFakeTimers()
+    try {
+      const created = deferred<Created>()
+      createOrderMock.mockReturnValueOnce(created.promise)
+      const view = renderSheet()
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      view.unmount()
+      expect(vi.getTimerCount()).toBe(0)
+      await act(async () => {
+        created.resolve(ORDER)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // PKW7: oaspetele închide foaia în timpul unei RETRIMITERI (permis), iar
+  // răspunsul vine după: onSuccess NU vine (coșul poate fi editat), comanda
+  // stă în instantaneu. Mutația care pică: succesul propagat după orice demontare.
+  it('PKW7 foaia închisă în timpul retrimiterii → succesul ajunge doar în instantaneu', async () => {
+    const lookup = deferred<Created>()
+    createOrderMock.mockRejectedValueOnce(netErr()).mockReturnValueOnce(lookup.promise)
+    const onSuccess = vi.fn()
+    const view = renderSheet(onSuccess)
+    await fillAndSubmit()
+    await screen.findByRole('alertdialog')
+    await userEvent.click(retryButton())
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(2))
+    view.unmount()
+    await act(async () => {
+      lookup.resolve(ORDER)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sentKey(0))
+    const rec = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? '{}') as { resolved?: { short_id: string } }
+    expect(rec.resolved?.short_id).toBe('ABC123')
+  })
+
+  // PKW3b: demontată de PĂRINTE în timpul primei trimiteri (PKW3 propagă
+  // succesul), dar răspunsul vine DUPĂ fereastra plafonului → coșul putea fi
+  // editat între timp: doar instantaneul. Mutația care pică: fără termen.
+  it('PKW3b demontată de părinte, răspuns după fereastra plafonului → doar instantaneul', async () => {
+    vi.useFakeTimers()
+    try {
+      const created = deferred<Created>()
+      createOrderMock.mockReturnValueOnce(created.promise)
+      const onSuccess = vi.fn()
+      const view = renderSheet(onSuccess)
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      view.unmount()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_000)
+        created.resolve(ORDER)
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sentKey(0))
+      const rec = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? '{}') as { resolved?: { short_id: string } }
+      expect(rec.resolved?.short_id).toBe('ABC123')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // PKA6: control pozitiv pentru PKW8 — fără instantaneu, un coș oarecare
+  // pleacă direct (altfel PKW8 ar trece și pe un submit stricat).
+  it('PKA6 fără instantaneu, trimiterea pleacă direct cu coșul de acum', async () => {
+    createOrderMock.mockResolvedValueOnce(ORDER)
+    const onSuccess = vi.fn()
+    renderWithCart([makeCartItem({ product_id: 'p9' })], onSuccess)
+    await fillAndSubmit()
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(createOrderMock).toHaveBeenCalledTimes(1)
+    expect(sentArgs(0)?.cart.map((i) => i.product_id)).toEqual(['p9'])
+  })
+
+  // PKP1: prefixele de storage sunt CONTRACT (o schimbare orfanează cheile
+  // clienților aflați în mijlocul unei comenzi → retrimitere cu cheie nouă =
+  // comandă DUBLĂ; tiparul Q10). Mutația care pică: orice prefix nou.
+  it('PKP1 prefixele rămân exact menuvia_idem_pickup: și menuvia_pickup_pending:', async () => {
+    createOrderMock.mockRejectedValueOnce(netErr())
+    renderSheet()
+    await fillAndSubmit()
+    await screen.findByRole('alertdialog')
+    const keys: string[] = []
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i)
+      if (k != null) keys.push(k)
+    }
+    keys.sort()
+    expect(keys).toEqual(['menuvia_idem_pickup:demo', 'menuvia_pickup_pending:demo'])
+  })
+})

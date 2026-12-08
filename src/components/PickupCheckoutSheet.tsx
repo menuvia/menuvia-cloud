@@ -7,9 +7,24 @@ import {
   createOrder,
   getOrderPublicStatus,
   getPickupIdempotencyKey,
+  lineTotal,
   rotatePickupIdempotencyKey,
   serverOrderTotal,
 } from '../lib/orders'
+import type { OrderConfirmationPayload } from '../lib/orders'
+import {
+  beginPickupAttempt,
+  clearPickupPending,
+  isFinalServerRefusal,
+  isPickupPendingExpired,
+  newPickupPendingRecord,
+  pickupFingerprint,
+  pickupItemsFingerprint,
+  readPickupPending,
+  refusalIsFinal,
+  writePickupPending,
+} from '../lib/pickupPending'
+import type { PickupPendingPayload, PickupPendingRecord, PickupResolved } from '../lib/pickupPending'
 import { buildPickupSlots } from '../lib/pickupSlots'
 import { formatTimeInZone, safeTimeZone } from '../lib/dates'
 import type { CartItem } from '../lib/orders'
@@ -19,7 +34,8 @@ import type { MenuTheme } from '../lib/themes'
 import { legibleOn, readableTextOn } from '../lib/themes'
 import PhoneInput from './PhoneInput'
 import { DEFAULT_CALLING_CODE, toE164 } from '../lib/phone'
-import { T } from '../lib/publicMenuStrings'
+import { T, type PublicMenuStringKey } from '../lib/publicMenuStrings'
+import { Tf } from '../lib/guestI18n'
 import { guestErrorKey, isPickupRefusal, isStaleMenuGuestError, PICKUP_ERROR_OPTS } from '../lib/guestErrors'
 
 interface PUBColors {
@@ -55,24 +71,47 @@ export interface PickupCheckoutProps {
 }
 
 // Cât așteaptă confirmarea „Comanda a fost plasată” după totalul de server.
-// Comanda E creată deja (cheia e rotită): peste prag cădem pe totalul întors
-// de create_order, nu ținem oaspetele pe „Se trimite”.
+// Comanda E creată deja: peste prag cădem pe totalul întors de create_order,
+// nu ținem oaspetele pe „Se trimite”.
 const SERVER_TOTAL_WAIT_MS = 4000
 
 // Plafonul lui create_order (recenzia #414). supabase-js n-are timeout pe
-// `rpc`, iar din #414 foaia NU se poate închide cât cererea e în zbor — fără
-// plafon, o conexiune agățată (Wi-Fi captiv, tunel QUIC mort) ține oaspetele
-// pe „Se trimite” fără nicio ieșire. 20 s: create_order e sub o secundă pe
-// rețea bună, iar pe 3G slab un singur RTT + COMMIT cu triggerele amânate
-// (Happy Hour 077, tichete 227) rămâne sub câteva secunde; la 20 s cererea e
-// practic pierdută, dar plafonul nu taie o comandă lentă-dar-vie. La depășire
-// eroarea e de clasa REȚEA (aceeași cheie, deci retrimiterea e dedup-uită pe
-// server dacă prima a ajuns totuși), iar un răspuns întârziat e IGNORAT.
+// `rpc`, iar prima trimitere ține foaia închisă (5d489f4e) — fără plafon, o
+// conexiune agățată (Wi-Fi captiv, tunel QUIC mort) ține oaspetele pe „Se
+// trimite” fără ieșire. 20 s: create_order e sub o secundă pe rețea bună, iar
+// pe server nu poate depăși `statement_timeout` (anon 3 s pe prod). La
+// depășire rezultatul e NECUNOSCUT (nu „nu s-a trimis”): foaia trece în
+// starea neconfirmată, cu instantaneul păstrat (lib/pickupPending).
 const CREATE_ORDER_CEILING_MS = 20_000
 
-/** Marcajul intern al depășirii plafonului: `network-error` e recunoscut de
- *  detecția unică (lib/networkError), deci textul oaspetelui e cel de rețea. */
-const CREATE_ORDER_TIMEOUT_MESSAGE = 'network-error: create_order timeout'
+// Stările foii (recenzia #414, retry-to-resolve):
+//   idle          formularul;
+//   sending       prima trimitere (sau confirmarea finală): închiderea BLOCATĂ;
+//   unconfirmed   rezultat necunoscut: închiderea PERMISĂ, formularul înlocuit
+//                 de instantaneul trimis; singura acțiune = „Încearcă din nou”,
+//                 care retrimite INSTANTANEUL cu cheia LUI, nu coșul viu;
+//   resolving     retrimiterea instantaneului în zbor (închiderea permisă —
+//                 rezultatul ajunge oricum în store);
+//   previousFound instantaneul s-a dovedit plasat, iar coșul de acum diferă:
+//                 oaspetele alege explicit (golește coșul / îl păstrează pentru
+//                 o comandă NOUĂ, cu cheie nouă).
+type Phase = 'idle' | 'sending' | 'unconfirmed' | 'resolving' | 'previousFound'
+
+type Outcome =
+  | { kind: 'placed'; order: PickupResolved }
+  | { kind: 'cancelled'; order: PickupResolved }
+  | { kind: 'refused'; err: unknown; final: boolean }
+  | { kind: 'unknown'; err: unknown }
+  | { kind: 'timeout' }
+
+interface AttemptCtx {
+  record: PickupPendingRecord
+  /** Coșul viu diferă de instantaneu (retrimiterea REZOLVĂ comanda veche). */
+  itemsChanged: boolean
+  /** sentAt + plafon: după el, un răspuns ajuns după demontare NU mai cheamă
+   *  onSuccess (doar se scrie în store). */
+  deadline: number
+}
 
 /**
  * Totalul de plătit la ridicare, confirmat de server (lotul C8b). Happy Hour
@@ -96,6 +135,47 @@ async function confirmedOrderTotal(orderId: string, fallback: number): Promise<n
   }
 }
 
+function toResolved(o: OrderConfirmationPayload): PickupResolved {
+  return { id: o.id, short_id: o.short_id, status: o.status, total: o.total }
+}
+
+/**
+ * Rezultatul unei trimiteri ajunge în store ORICUM — montată sau nu foaia:
+ * comanda găsită se păstrează (`resolved`) ca redeschiderea s-o arate cu #id,
+ * iar un refuz FINAL șterge instantaneul (cheia rămâne, nefolosită). Doar
+ * dacă instantaneul din store e încă AL ACESTEI chei.
+ */
+function applyOutcomeToStore(scope: string, key: string, o: Outcome): void {
+  const cur = readPickupPending(scope)
+  if (!cur || cur.key !== key) return
+  if (o.kind === 'placed' || o.kind === 'cancelled') {
+    writePickupPending(scope, { ...cur, resolved: o.order })
+  } else if (o.kind === 'refused' && o.final && !cur.resolved) {
+    clearPickupPending(scope)
+  }
+}
+
+interface InitialPending {
+  record: PickupPendingRecord | null
+  phase: Phase
+  /** Instantaneul trebuie aruncat la montare (TTL depășit sau comanda veche
+   *  anulată) — cu rotația cheii, în efect, nu în inițializator (StrictMode). */
+  drop: boolean
+  cancelledShortId: string | null
+}
+
+function initialPending(scope: string): InitialPending {
+  const record = readPickupPending(scope)
+  if (!record) return { record: null, phase: 'idle', drop: false, cancelledShortId: null }
+  if (isPickupPendingExpired(record)) {
+    return { record: null, phase: 'idle', drop: true, cancelledShortId: null }
+  }
+  if (record.resolved?.status === 'cancelled') {
+    return { record: null, phase: 'idle', drop: true, cancelledShortId: record.resolved.short_id }
+  }
+  return { record, phase: record.resolved ? 'previousFound' : 'unconfirmed', drop: false, cancelledShortId: null }
+}
+
 export default function PickupCheckoutSheet({
   restaurant,
   cart,
@@ -111,52 +191,83 @@ export default function PickupCheckoutSheet({
   lang = 'ro',
 }: PickupCheckoutProps) {
   useBodyScrollLock(true)
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
+  // Cheie de idempotență PERSISTATĂ (sessionStorage per restaurant, prefixul
+  // `menuvia_idem_pickup:` NESCHIMBAT): retry-urile după un răspuns pierdut
+  // refolosesc aceeași cheie chiar dacă foaia a fost închisă/redeschisă sau
+  // pagina reîncărcată (audit v3 FC-01).
+  const idemScope = String(restaurant.slug ?? restaurant.id ?? 'pickup')
+  const [init] = useState<InitialPending>(() => initialPending(idemScope))
+  const idempotencyKeyRef = useRef<string>(getPickupIdempotencyKey(idemScope))
+  const [phase, setPhase] = useState<Phase>(init.phase)
+  // Instantaneul în așteptare (oglinda din store pentru randare).
+  const [pendingRec, setPendingRec] = useState<PickupPendingRecord | null>(init.record)
+  // Comanda veche găsită (previousFound).
+  const [previous, setPrevious] = useState<PickupResolved | null>(init.record?.resolved ?? null)
+  const [unknownKey, setUnknownKey] = useState<PublicMenuStringKey>('pk_unconfirmed')
+  const [resolvingChanged, setResolvingChanged] = useState(false)
+  // Precompletat din instantaneu (telefonul E.164 — `+` îl face internațional).
+  const [name, setName] = useState(init.record?.payload.customer_name ?? '')
+  const [phone, setPhone] = useState(init.record?.payload.customer_phone ?? '')
   // PH-4: prefixul VIZIBIL, implicit +40. `<string>` explicit (capcana `as const`).
   const [phoneCc, setPhoneCc] = useState<string>(DEFAULT_CALLING_CODE)
   const [pickupTime, setPickupTime] = useState<string>('')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    init.cancelledShortId ? Tf(lang, 'pk_prev_cancelled', { id: init.cancelledShortId }) : null,
+  )
   // Refuz definitiv (ux-guest-10): localul nu primește comenzi cu ridicare —
   // Planul 1 sau downgrade. Din mig 309 pagina publică nu mai arată ridicarea
   // fără `pickup_orders`, deci refuzul ajunge aici doar când planul a coborât
   // între încărcarea paginii și trimitere, sau pe o bază fără 309. Foaia nu mai
   // oferă „Trimite", doar întoarcerea la meniu.
   const [refused, setRefused] = useState(false)
+  const submitting = phase === 'sending' || phase === 'resolving'
   // Etichetele vizibile numesc câmpurile (înainte erau doar text deasupra lor).
   const nameId = useId()
   const phoneId = useId()
   const slotsLabelId = useId()
+  const panelMsgId = useId()
   const onAccent = readableTextOn(accent, PUB.text)
   // Roșul erorii, lizibil pe suprafața casetei în orice temă.
   const errorInk = legibleOn(theme.colors.error, PUB.surface)
-  // Cheie de idempotență PERSISTATĂ (sessionStorage per restaurant): retry-urile
-  // după un răspuns pierdut refolosesc aceeași cheie chiar dacă sheet-ul a fost
-  // închis/redeschis sau pagina reîncărcată → serverul dedup-uiește, fără comenzi
-  // duplicate (audit v3 FC-01 — înainte cheia murea cu sheet-ul).
-  const idemScope = String(restaurant.slug ?? restaurant.id ?? 'pickup')
-  const idempotencyKeyRef = useRef<string>(getPickupIdempotencyKey(idemScope))
 
-  // De la „Trimite” până la onSuccess (create_order în zbor + citirea totalului
-  // de server, ≤ SERVER_TOTAL_WAIT_MS) foaia NU se poate închide (recenzia
-  // CodeRabbit pe #414). Închisă cât create_order e în zbor, comanda ar exista
-  // pe server fără nicio confirmare, cu coșul încă plin — iar o retrimitere cu
-  // coșul EDITAT ar fi dedup-uită pe comanda veche (aceeași cheie), pierzând
-  // tăcut modificarea. Închisă în timpul citirii, confirmarea întârziată ar
-  // goli alt coș. Eșecul redeschide închiderea (catch).
+  // De la PRIMA trimitere până la rezultat foaia NU se poate închide (5d489f4e):
+  // închisă atunci, comanda ar putea exista pe server fără nicio confirmare.
+  // Plafonul eliberează închiderea (starea neconfirmată nu mai e o capcană:
+  // instantaneul din store e sursa retrimiterilor, nu coșul).
   const finalizingRef = useRef(false)
-  // Foaia demontată de PĂRINTE după ce serverul a acceptat comanda (ex.
-  // refreshMenu care stinge ridicarea): succesul SE PROPAGĂ oricum — comanda
-  // există, deci părintele trebuie să arate confirmarea și să golească coșul.
-  // Sărim doar citirea totalului (cade pe totalul întors de create_order).
   const mountedRef = useRef(true)
+  // Foaia demontată de PĂRINTE cât închiderea era blocată (PKW3, ex. refreshMenu
+  // care stinge ridicarea): un succes venit în fereastra plafonului SE PROPAGĂ.
+  // Demontată de OASPETE (închidere permisă) → răspunsul doar se scrie în store.
+  const unmountedWhileFinalizingRef = useRef(false)
+  const ceilingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Doar ultima trimitere are voie să schimbe foaia.
+  const attemptSeqRef = useRef(0)
+  const clearCeiling = (): void => {
+    if (ceilingTimerRef.current !== undefined) {
+      clearTimeout(ceilingTimerRef.current)
+      ceilingTimerRef.current = undefined
+    }
+  }
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      unmountedWhileFinalizingRef.current = finalizingRef.current
+      // Plafonul NU supraviețuiește foii (recenzia #414): fără asta, timerul
+      // rula după demontare și ținea închiderea foii vii degeaba.
+      if (ceilingTimerRef.current !== undefined) {
+        clearTimeout(ceilingTimerRef.current)
+        ceilingTimerRef.current = undefined
+      }
     }
   }, [])
+  // Instantaneu expirat (TTL) sau comandă veche anulată: aruncat + cheie nouă.
+  useEffect(() => {
+    if (!init.drop) return
+    clearPickupPending(idemScope)
+    idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+  }, [init.drop, idemScope])
 
   // Semantică de dialog modal (paritate cu QrCartSheet/ProductSheet): Escape
   // închide, focusul intră în panou la deschidere și se restaurează la închidere.
@@ -191,8 +302,211 @@ export default function PickupCheckoutSheet({
   )
 
   const submitBlocked = submitting || blocked || (slots.length > 0 && !pickupTime)
+  const cartItemsFp = useMemo(() => pickupItemsFingerprint(cart), [cart])
 
-  async function submitOrder() {
+  /** Comanda e a oaspetelui și coșul e ea: instantaneul se șterge, cheia se
+   *  rotește și onSuccess vine — sincron, fără await între ele (recenzia
+   *  #414: o reîncărcare în timpul citirii totalului găsește instantaneul cu
+   *  `resolved`, deci redeschiderea arată comanda, nu o retrimite). Ora din
+   *  confirmare e cea TRIMISĂ (instantaneul), nu câmpul de acum. */
+  async function commitPlaced(order: PickupResolved, rec: PickupPendingRecord, readTotal: boolean): Promise<void> {
+    finalizingRef.current = true
+    if (mountedRef.current) setPhase('sending')
+    const total =
+      readTotal && mountedRef.current
+        ? await confirmedOrderTotal(order.id, Number(order.total))
+        : Number(order.total)
+    if (readPickupPending(idemScope)?.key === rec.key) clearPickupPending(idemScope)
+    idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+    finalizingRef.current = false
+    if (mountedRef.current) {
+      setPendingRec(null)
+      setPrevious(null)
+    }
+    onSuccess(order.short_id, rec.payload.pickup_time, total)
+  }
+
+  function showUnknown(ctx: AttemptCtx): void {
+    finalizingRef.current = false
+    if (!mountedRef.current) return
+    setError(null)
+    setPendingRec(readPickupPending(idemScope) ?? ctx.record)
+    setUnknownKey(ctx.itemsChanged ? 'pk_prev_still_unknown' : 'pk_unconfirmed')
+    setPhase('unconfirmed')
+  }
+
+  async function handleOutcome(o: Outcome, ctx: AttemptCtx): Promise<void> {
+    switch (o.kind) {
+      case 'timeout':
+      case 'unknown':
+        showUnknown(ctx)
+        return
+      case 'refused': {
+        if (!o.final) {
+          // O cerere anterioară pe aceeași cheie poate încă comite: refuzul de
+          // acum nu dovedește nimic despre ea.
+          showUnknown(ctx)
+          return
+        }
+        finalizingRef.current = false
+        if (!mountedRef.current) return
+        setPendingRec(null)
+        setPrevious(null)
+        setPhase('idle')
+        // Hint-urile din create_order (mig 191) + gate-ul de plan (mig 290) +
+        // mesajele brute → text în limba oaspetelui (lib/guestErrors).
+        const key = guestErrorKey(o.err, PICKUP_ERROR_OPTS)
+        setRefused(isPickupRefusal(key))
+        // Coș schimbat: refuzul privea comanda VECHE, nu coșul de acum.
+        setError(ctx.itemsChanged && !isPickupRefusal(key) ? T(lang, 'pk_prev_not_placed') : T(lang, key))
+        if (isStaleMenuGuestError(o.err)) onStaleMenu?.()
+        return
+      }
+      case 'cancelled':
+        // Cheia e consumată de o comandă anulată: cheie nouă, coșul rămâne.
+        if (readPickupPending(idemScope)?.key === ctx.record.key) clearPickupPending(idemScope)
+        idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+        finalizingRef.current = false
+        if (!mountedRef.current) return
+        setPendingRec(null)
+        setPrevious(null)
+        setPhase('idle')
+        setError(Tf(lang, 'pk_prev_cancelled', { id: o.order.short_id }))
+        return
+      case 'placed':
+        if (ctx.itemsChanged) {
+          // Coșul diferă de comanda găsită: NIMIC automat — nici onSuccess
+          // (ar goli coșul editat), nici o comandă nouă (dublură).
+          finalizingRef.current = false
+          if (!mountedRef.current) return
+          setPendingRec(readPickupPending(idemScope) ?? ctx.record)
+          setPrevious(o.order)
+          setPhase('previousFound')
+          return
+        }
+        await commitPlaced(o.order, ctx.record, true)
+    }
+  }
+
+  /** O trimitere a INSTANTANEULUI `rec`, cu cheia LUI. Instantaneul se scrie
+   *  în store ÎNAINTEA cererii (o reîncărcare în zbor lasă un marcaj onest). */
+  function runAttempt(rec: PickupPendingRecord, itemsChanged: boolean): void {
+    const scope = idemScope
+    const now = Date.now()
+    const prevSentAt = rec.sends > 0 ? rec.lastSentAt : null
+    const sent: PickupPendingRecord = { ...rec, lastSentAt: now, sends: rec.sends + 1 }
+    writePickupPending(scope, sent)
+    setPendingRec(sent)
+    const finish = beginPickupAttempt(scope)
+    const attempt = ++attemptSeqRef.current
+    const ctx: AttemptCtx = { record: sent, itemsChanged, deadline: now + CREATE_ORDER_CEILING_MS }
+    let created: Promise<OrderConfirmationPayload>
+    try {
+      created = createOrder({
+        restaurant_id: restaurant.id,
+        source: 'pickup',
+        table_id: null,
+        qr_token_id: null,
+        notes: null,
+        cart: sent.payload.cart,
+        idempotency_key: sent.key,
+        pickup_time: sent.payload.pickup_time,
+        customer_name: sent.payload.customer_name,
+        customer_phone: sent.payload.customer_phone,
+      })
+    } catch (err) {
+      created = Promise.reject(err)
+    }
+    const settled: Promise<Outcome> = created.then(
+      (order): Outcome => {
+        finish()
+        const o = toResolved(order)
+        return o.status === 'cancelled' ? { kind: 'cancelled', order: o } : { kind: 'placed', order: o }
+      },
+      (err: unknown): Outcome => {
+        finish()
+        console.error('[PickupCheckout] error:', err)
+        if (isFinalServerRefusal(err)) return { kind: 'refused', err, final: refusalIsFinal(scope, prevSentAt) }
+        return { kind: 'unknown', err }
+      },
+    )
+    // Înaintea ascultătorului: când foaia reacționează, store-ul e la zi.
+    void settled.then((o) => applyOutcomeToStore(scope, sent.key, o))
+    void listen(settled, attempt, ctx)
+  }
+
+  async function listen(settled: Promise<Outcome>, attempt: number, ctx: AttemptCtx): Promise<void> {
+    const ceiling = new Promise<Outcome>((resolve) => {
+      clearCeiling()
+      ceilingTimerRef.current = setTimeout(() => resolve({ kind: 'timeout' }), CREATE_ORDER_CEILING_MS)
+    })
+    const first = await Promise.race([settled, ceiling])
+    if (attempt === attemptSeqRef.current) clearCeiling()
+    if (!mountedRef.current) {
+      // PKW3: demontată de PĂRINTE cât închiderea era blocată, iar serverul a
+      // acceptat în fereastra plafonului → confirmarea se propagă. Altfel
+      // (oaspetele a închis, sau prea târziu) rezultatul e doar în store.
+      if (
+        first.kind === 'placed' &&
+        !ctx.itemsChanged &&
+        unmountedWhileFinalizingRef.current &&
+        Date.now() <= ctx.deadline
+      ) {
+        await commitPlaced(first.order, ctx.record, false)
+      }
+      return
+    }
+    if (attempt !== attemptSeqRef.current) return
+    await handleOutcome(first, ctx)
+    if (first.kind !== 'timeout') return
+    // Răspunsul întârziat al cererii abandonate: cât foaia e montată și încă
+    // pe ACEASTĂ trimitere, e un rezultat normal (coșul nu se poate edita cu
+    // foaia deschisă). După demontare — doar store-ul (niciodată onSuccess).
+    const late = await settled
+    if (!mountedRef.current || attempt !== attemptSeqRef.current) return
+    if (late.kind === 'unknown') return
+    await handleOutcome(late, ctx)
+  }
+
+  /** „Încearcă din nou” din starea neconfirmată: retrimite INSTANTANEUL. */
+  function retryPending(): void {
+    const rec = readPickupPending(idemScope)
+    if (!rec) {
+      // Un refuz final întârziat l-a șters între timp: înapoi la formular.
+      setPendingRec(null)
+      setPhase('idle')
+      return
+    }
+    const itemsChanged = cartItemsFp !== rec.itemsFingerprint
+    const ctx: AttemptCtx = { record: rec, itemsChanged, deadline: Date.now() }
+    if (rec.resolved) {
+      void handleOutcome(
+        rec.resolved.status === 'cancelled'
+          ? { kind: 'cancelled', order: rec.resolved }
+          : { kind: 'placed', order: rec.resolved },
+        ctx,
+      )
+      return
+    }
+    setError(null)
+    setResolvingChanged(itemsChanged)
+    setPhase('resolving')
+    runAttempt(rec, itemsChanged)
+  }
+
+  /** previousFound, coș schimbat: oaspetele păstrează coșul pentru o comandă
+   *  NOUĂ. Cheia veche e a comenzii găsite → cheie nouă; trimiterea rămâne un
+   *  gest explicit („Trimite”), nu se face automat. */
+  function keepCartForNewOrder(): void {
+    clearPickupPending(idemScope)
+    idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+    setPendingRec(null)
+    setPrevious(null)
+    setError(null)
+    setPhase('idle')
+  }
+
+  function submitOrder(): void {
     if (blocked) return
     if (slots.length === 0) {
       setError(T(lang, 'pk_closed_now'))
@@ -215,71 +529,43 @@ export default function PickupCheckoutSheet({
       setError(T(lang, 'err_pickup_time_missing'))
       return
     }
-
-    setSubmitting(true)
-    setError(null)
-    finalizingRef.current = true
-    let ceilingTimer: ReturnType<typeof setTimeout> | undefined
-    try {
-      // Cursă cu plafonul: la depășire `Promise.race` s-a decis deja, deci un
-      // răspuns întârziat al cererii abandonate nu mai ajunge NICIODATĂ la
-      // rotație/onSuccess (iar o respingere întârziată nu e „unhandled” —
-      // race-ul i-a atașat handler).
-      const ceiling = new Promise<never>((_, reject) => {
-        ceilingTimer = setTimeout(
-          () => reject(new Error(CREATE_ORDER_TIMEOUT_MESSAGE)),
-          CREATE_ORDER_CEILING_MS,
-        )
-      })
-      const created = createOrder({
-        restaurant_id: restaurant.id,
-        source: 'pickup',
-        table_id: null,
-        qr_token_id: null,
-        notes: null,
-        cart,
-        idempotency_key: idempotencyKeyRef.current,
-        pickup_time: pickupTime || null,
-        customer_name: name.trim(),
-        customer_phone: phoneE164,
-      })
-      const result = await Promise.race([created, ceiling])
-      clearTimeout(ceilingTimer)
-      // Totalul de plătit la ridicare e al SERVERULUI (lotul C8b): create_order
-      // întoarce suma DINAINTEA reducerii, Happy Hour se aplică la COMMIT.
-      // confirmedOrderTotal nu aruncă: orice eșec/depășire → totalul întors.
-      // Demontată între timp → fără citire, dar NICIODATĂ fără onSuccess:
-      // serverul a acceptat comanda.
-      const total = mountedRef.current
-        ? await confirmedOrderTotal(result.id, Number(result.total))
-        : Number(result.total)
-      // Rotația stă IMEDIAT înaintea lui onSuccess (care golește coșul salvat,
-      // #396), sincron, fără niciun await între ele (recenzia CodeRabbit pe
-      // #414): o reîncărcare în timpul citirii de mai sus reînvie coșul cu
-      // cheia VECHE, deci retrimiterea e dedup-uită de server, nu o comandă
-      // nouă. Rotită înainte de citire, coșul reînviat pleca cu o cheie nouă =
-      // comandă DUBLĂ. Rotația rămâne necesară: dacă părintele lasă foaia
-      // montată, a doua comandă nu trebuie dedup-uită pe aceeași cheie.
-      idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
-      finalizingRef.current = false
-      onSuccess(result.short_id, pickupTime || null, total)
-    } catch (err) {
-      clearTimeout(ceilingTimer)
-      // Fără rotație și pe depășirea plafonului: retrimiterea pleacă cu
-      // ACEEAȘI cheie, deci dacă cererea abandonată a ajuns totuși, serverul
-      // întoarce comanda existentă în loc să creeze una nouă.
-      finalizingRef.current = false
-      console.error('[PickupCheckout] error:', err)
-      // Hint-urile din create_order (mig 191) + gate-ul de plan (mig 290) +
-      // mesajele brute → text în limba oaspetelui (lib/guestErrors); niciodată
-      // textul serverului.
-      const key = guestErrorKey(err, PICKUP_ERROR_OPTS)
-      setError(T(lang, key))
-      setRefused(isPickupRefusal(key))
-      if (isStaleMenuGuestError(err)) onStaleMenu?.()
-      setSubmitting(false)
+    const payload: PickupPendingPayload = {
+      cart,
+      pickup_time: pickupTime,
+      customer_name: name.trim(),
+      customer_phone: phoneE164,
     }
+    setError(null)
+    // Un instantaneu încă nerezolvat (alt drum decât montarea l-a lăsat):
+    // identic → e aceeași comandă, se retrimite; diferit → întâi se rezolvă.
+    const existing = readPickupPending(idemScope)
+    if (existing) {
+      if (!existing.resolved && existing.fingerprint === pickupFingerprint(payload)) {
+        finalizingRef.current = true
+        setPhase('sending')
+        runAttempt(existing, false)
+        return
+      }
+      setPendingRec(existing)
+      setPrevious(existing.resolved ?? null)
+      setUnknownKey('pk_unconfirmed')
+      setPhase(existing.resolved ? 'previousFound' : 'unconfirmed')
+      return
+    }
+    finalizingRef.current = true
+    setPhase('sending')
+    runAttempt(newPickupPendingRecord(idempotencyKeyRef.current, payload), false)
   }
+
+  const panelActive = phase === 'unconfirmed' || phase === 'resolving' || phase === 'previousFound'
+  const prevItemsChanged = pendingRec != null && cartItemsFp !== pendingRec.itemsFingerprint
+  const panelMessage =
+    phase === 'previousFound' && previous
+      ? Tf(lang, 'pk_previous_placed', { id: previous.short_id })
+      : phase === 'resolving' && resolvingChanged
+        ? T(lang, 'pk_checking_previous')
+        : T(lang, unknownKey)
+  const snapshotTotal = pendingRec ? pendingRec.payload.cart.reduce((s, i) => s + lineTotal(i), 0) : 0
 
   return (
     <div
@@ -339,6 +625,51 @@ export default function PickupCheckoutSheet({
             {T(lang, 'pk_pay_note')}
           </div>
 
+          {panelActive && pendingRec ? (
+            // Instantaneul TRIMIS, nu coșul de acum: retrimiterea pleacă cu el.
+            // Inline (nu window.confirm — iOS PWA), anunțat ca alertdialog.
+            <div
+              role="alertdialog"
+              aria-labelledby={panelMsgId}
+              style={{
+                padding: '14px 16px',
+                background: PUB.surface,
+                border: `1.5px solid ${PUB.borderStrong}`,
+                borderRadius: 12,
+                marginBottom: 16,
+              }}
+            >
+              <div
+                id={panelMsgId}
+                style={{ fontSize: 14, fontWeight: 600, color: PUB.text, lineHeight: 1.5, marginBottom: 10 }}
+              >
+                {panelMessage}
+                {phase === 'previousFound' && prevItemsChanged && (
+                  <div style={{ marginTop: 6, fontWeight: 500 }}>{T(lang, 'pk_prev_question')}</div>
+                )}
+              </div>
+              {phase !== 'previousFound' && (
+                <div style={{ fontSize: 13, color: PUB.text2, lineHeight: 1.55 }}>
+                  <ul style={{ margin: '0 0 6px', paddingLeft: 18 }}>
+                    {pendingRec.payload.cart.map((line) => (
+                      <li key={line._key}>
+                        {line.quantity}× {line.product_name_snapshot}
+                      </li>
+                    ))}
+                  </ul>
+                  {pendingRec.payload.pickup_time && (
+                    <div>
+                      {T(lang, 'pk_come_at')} {formatTimeInZone(pendingRec.payload.pickup_time, tz)}
+                    </div>
+                  )}
+                  <div>
+                    {T(lang, 'total')} {fmtPrice(snapshotTotal, currency)}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           <div style={{ marginBottom: 16 }}>
             <label
               htmlFor={nameId}
@@ -504,6 +835,8 @@ export default function PickupCheckoutSheet({
               ℹ️ {restaurant.pickup_settings.instructions}
             </div>
           )}
+            </>
+          )}
 
           {error && (
             <div
@@ -551,10 +884,71 @@ export default function PickupCheckoutSheet({
             >
               {T(lang, 'reserve_back_to_menu')}
             </button>
+          ) : phase === 'unconfirmed' || phase === 'resolving' ? (
+            <button
+              type="button"
+              disabled={phase === 'resolving'}
+              onClick={retryPending}
+              style={{
+                width: '100%',
+                padding: '15px',
+                background: phase === 'resolving' ? PUB.surface : accent,
+                color: phase === 'resolving' ? PUB.text3 : onAccent,
+                border: phase === 'resolving' ? `1.5px solid ${PUB.border}` : 'none',
+                borderRadius: 12,
+                fontFamily: theme.fonts.body,
+                fontSize: 15,
+                fontWeight: 700,
+                cursor: phase === 'resolving' ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {phase === 'resolving' ? T(lang, 'sending') : T(lang, 'pk_unconfirmed_retry')}
+            </button>
+          ) : phase === 'previousFound' && previous && pendingRec ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => void commitPlaced(previous, pendingRec, true)}
+                style={{
+                  width: '100%',
+                  padding: '15px',
+                  background: accent,
+                  color: onAccent,
+                  border: 'none',
+                  borderRadius: 12,
+                  fontFamily: theme.fonts.body,
+                  fontSize: 15,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {prevItemsChanged ? T(lang, 'pk_prev_discard_cart') : T(lang, 'pk_prev_ok')}
+              </button>
+              {prevItemsChanged && (
+                <button
+                  type="button"
+                  onClick={keepCartForNewOrder}
+                  style={{
+                    width: '100%',
+                    padding: '15px',
+                    background: 'transparent',
+                    color: PUB.text,
+                    border: `1.5px solid ${PUB.borderStrong}`,
+                    borderRadius: 12,
+                    fontFamily: theme.fonts.body,
+                    fontSize: 15,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {T(lang, 'pk_prev_keep_cart')}
+                </button>
+              )}
+            </div>
           ) : (
             <button
               disabled={submitBlocked}
-              onClick={() => void submitOrder()}
+              onClick={submitOrder}
               style={{
                 width: '100%',
                 padding: '15px',
