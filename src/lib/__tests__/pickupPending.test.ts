@@ -11,12 +11,15 @@ import {
   beginPickupAttempt,
   clearPickupPending,
   isFinalServerRefusal,
-  loadPickupPending,
+  isPickupPendingStale,
+  markPickupAttemptEnded,
   newPickupPendingRecord,
+  pickupAttemptsInFlight,
   pickupFingerprint,
   pickupItemsFingerprint,
   readPickupPending,
   refusalIsFinal,
+  resetPickupAttempts,
   writePickupPending,
 } from '../pickupPending'
 import type { CartItem } from '../orders'
@@ -86,17 +89,43 @@ describe('pickupPending — clasificarea erorii', () => {
   // PF4: un refuz e final doar fără altă cerere în zbor pe pagină ȘI fie la
   // prima trimitere, fie după fereastra de grație. Mutațiile care pică: fără
   // contorul în zbor; fără fereastră.
+  beforeEach(() => {
+    resetPickupAttempts()
+  })
+
   it('PF4 finalitatea unui refuz', () => {
     const now = 1_000_000
     expect(refusalIsFinal('s1', null, now)).toBe(true)
     expect(refusalIsFinal('s1', now - 5_000, now)).toBe(false)
     expect(refusalIsFinal('s1', now - PICKUP_IN_FLIGHT_GRACE_MS, now)).toBe(true)
-    const done = beginPickupAttempt('s1')
+    const done = beginPickupAttempt('s1', now)
     expect(refusalIsFinal('s1', null, now)).toBe(false)
     expect(refusalIsFinal('s2', null, now)).toBe(true)
     done()
     done() // idempotent
     expect(refusalIsFinal('s1', null, now)).toBe(true)
+  })
+
+  // PF9 (recenzia #414, runda 3): o cerere AGĂȚATĂ (fetch neomorât de browser)
+  // nu ține refuzurile ne-finale pe veci — marcajul „în zbor” expiră la
+  // PICKUP_IN_FLIGHT_GRACE_MS de la plecare. Mutația care pică: contorul
+  // neplafonat (oaspetele rămânea în bucla „neconfirmat” până la reîncărcare).
+  it('PF9 marcajul „în zbor” e plafonat de fereastra de grație', () => {
+    const t0 = 5_000_000
+    beginPickupAttempt('hung', t0) // nu se încheie niciodată
+    expect(pickupAttemptsInFlight('hung', t0 + PICKUP_IN_FLIGHT_GRACE_MS - 1)).toBe(1)
+    expect(refusalIsFinal('hung', null, t0 + PICKUP_IN_FLIGHT_GRACE_MS - 1)).toBe(false)
+    expect(pickupAttemptsInFlight('hung', t0 + PICKUP_IN_FLIGHT_GRACE_MS)).toBe(0)
+    expect(refusalIsFinal('hung', null, t0 + PICKUP_IN_FLIGHT_GRACE_MS)).toBe(true)
+  })
+
+  // PF10: resetul de test golește harta (izolarea suitelor). Mutația care
+  // pică: reset fără efect.
+  it('PF10 resetPickupAttempts golește cererile în zbor', () => {
+    beginPickupAttempt('demo', Date.now())
+    expect(pickupAttemptsInFlight('demo')).toBe(1)
+    resetPickupAttempts()
+    expect(pickupAttemptsInFlight('demo')).toBe(0)
   })
 })
 
@@ -137,14 +166,30 @@ describe('pickupPending — stocarea', () => {
     expect(readPickupPending('demo')).toBeNull()
   })
 
-  // PF7: TTL — instantaneul mai vechi de 6 h se aruncă și apelantul află
-  // (trebuie să rotească cheia). Mutația care pică: fără TTL.
-  it('PF7 TTL de 6 h', () => {
-    writePickupPending('demo', newPickupPendingRecord('key-3', payload(), 0))
-    expect(loadPickupPending('demo', PICKUP_PENDING_TTL_MS).record?.key).toBe('key-3')
-    const late = loadPickupPending('demo', PICKUP_PENDING_TTL_MS + 1)
-    expect(late).toEqual({ record: null, expired: true })
-    expect(readPickupPending('demo')).toBeNull()
+  // PF7 (recenzia #414, runda 3): vechimea se măsoară de la ULTIMA trimitere
+  // și NU aruncă instantaneul (rotația oarbă = comandă dublă). Mutațiile care
+  // pică: vechimea măsurată de la prima trimitere (sentAt); o citire care
+  // aruncă instantaneul vechi.
+  it('PF7 vechimea de 6 h, de la ultima trimitere, fără ștergere', () => {
+    const rec = { ...newPickupPendingRecord('key-3', payload(), 0), lastSentAt: 1_000, sends: 2 }
+    writePickupPending('demo', rec)
+    expect(isPickupPendingStale(rec, PICKUP_PENDING_TTL_MS + 1)).toBe(false)
+    expect(isPickupPendingStale(rec, 1_000 + PICKUP_PENDING_TTL_MS + 1)).toBe(true)
+    expect(readPickupPending('demo')?.key).toBe('key-3')
+  })
+
+  // PF11: o cerere moartă fără răspuns își lasă momentul în instantaneu (doar
+  // pe cheia LUI), iar fereastra de grație se măsoară și de acolo. Mutațiile
+  // care pică: markPickupAttemptEnded fără efect; scris peste altă cheie.
+  it('PF11 lastEndedAt — doar pe cheia lui, doar crescător', () => {
+    writePickupPending('demo', newPickupPendingRecord('key-4', payload(), 0))
+    markPickupAttemptEnded('demo', 'alta', 50_000)
+    expect(readPickupPending('demo')?.lastEndedAt).toBeUndefined()
+    markPickupAttemptEnded('demo', 'key-4', 50_000)
+    markPickupAttemptEnded('demo', 'key-4', 40_000)
+    expect(readPickupPending('demo')?.lastEndedAt).toBe(50_000)
+    expect(refusalIsFinal('demo', 50_000, 50_000 + PICKUP_IN_FLIGHT_GRACE_MS - 1)).toBe(false)
+    expect(refusalIsFinal('demo', 50_000, 50_000 + PICKUP_IN_FLIGHT_GRACE_MS)).toBe(true)
   })
 
   // PF8: o formă necunoscută în storage nu e folosită ca instantaneu.

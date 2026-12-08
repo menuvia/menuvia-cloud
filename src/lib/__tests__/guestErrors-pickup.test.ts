@@ -47,8 +47,12 @@ describe('Refuzul de plan la ridicare (ux-guest-10, pasul A)', () => {
   })
 
   it('GP3 control: rețeaua și eroarea necunoscută rămân reîncercabile', () => {
+    // Rețeaua nu mai are cheie proprie aici (recenzia #414): foaia n-o
+    // trimite niciodată prin PICKUP_ERROR_OPTS — e rezultat necunoscut, nu
+    // „nu s-a trimis”. Dacă ar ajunge totuși, cade pe textul generic de rețea.
     const net = guestErrorKey(new TypeError('Failed to fetch'), PICKUP_ERROR_OPTS)
-    expect(net).toBe('err_order_not_sent_network')
+    expect(net).toBe('err_network')
+    expect(net).not.toBe('err_order_not_sent_network')
     expect(isPickupRefusal(net)).toBe(false)
     const unknown = guestErrorKey(serverError('ceva neașteptat'), PICKUP_ERROR_OPTS)
     expect(unknown).toBe('err_order_not_sent')

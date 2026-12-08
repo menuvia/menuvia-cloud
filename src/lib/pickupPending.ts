@@ -31,14 +31,23 @@ import { isNetworkError } from './networkError'
  *  `menuvia_idem_pickup:` (lib/orders) — NESCHIMBAT. */
 export const PICKUP_PENDING_PREFIX = 'menuvia_pickup_pending:'
 
-/** Peste 6 h instantaneul se aruncă și cheia se rotește (sub cele 12 h ale
- *  janitorului 288). Rezidual declarat: o comandă plasată acum peste 6 h și
- *  nevăzută de oaspete rămâne la personal, care are telefonul. */
+/** Peste 6 h de la ULTIMA trimitere instantaneul e „vechi” (recenzia #414,
+ *  runda 3). Vechimea NU îl mai aruncă și NU rotește cheia: o rotație oarbă
+ *  lăsa coșul salvat retrimisibil sub o cheie nouă, adică o comandă DUBLĂ
+ *  dacă prima ajunsese. Un instantaneu vechi se rezolvă tot prin server
+ *  (create_order găsește cheia și întoarce comanda — inclusiv `cancelled`
+ *  după janitorul 288 la 12 h — sau o refuză), iar unul deja rezolvat arată
+ *  comanda găsită. Vechimea decide doar că oaspetele poate păstra coșul
+ *  pentru o comandă NOUĂ chiar și când coșul e identic (altfel nu mai putea
+ *  recomanda aceleași produse a doua zi, în același tab). */
 export const PICKUP_PENDING_TTL_MS = 6 * 60 * 60 * 1000
 
-/** Cât timp după ultima trimitere o cerere abandonată poate încă ajunge la
- *  server și comite. `statement_timeout` pe prod: anon 3 s, authenticator 8 s
- *  (verificat 8 dec 2026); 60 s acoperă larg și coada de rețea. */
+/** Cât timp după ultima trimitere — sau după MOARTEA ei văzută de client
+ *  (`lastEndedAt`) — o cerere poate încă ajunge la server și comite.
+ *  `statement_timeout` pe prod: anon 3 s, authenticator 8 s (verificat 8 dec
+ *  2026); 60 s acoperă larg și coada de rețea. Tot el plafonează marcajul „în
+ *  zbor”: o cerere agățată (fetch pe care browserul nu-l omoară) nu mai ține
+ *  refuzurile ne-finale pe veci. */
 export const PICKUP_IN_FLIGHT_GRACE_MS = 60_000
 
 export interface PickupPendingPayload {
@@ -65,6 +74,10 @@ export interface PickupPendingRecord {
   /** Ultima trimitere (fereastra în care o cerere poate fi încă în zbor). */
   lastSentAt: number
   sends: number
+  /** Ultima dată când o cerere pe cheia asta s-a încheiat FĂRĂ răspuns de
+   *  server (rețea): serverul o poate încă comite, deci fereastra de grație
+   *  se măsoară și de aici, nu doar de la trimitere. */
+  lastEndedAt?: number
   /** Răspunsul întârziat al unei cereri abandonate, păstrat pentru
    *  redeschiderea foii (niciodată onSuccess după demontare). */
   resolved?: PickupResolved
@@ -141,7 +154,8 @@ function isRecord(x: unknown): x is PickupPendingRecord {
     typeof r.itemsFingerprint === 'string' &&
     typeof r.sentAt === 'number' &&
     typeof r.lastSentAt === 'number' &&
-    typeof r.sends === 'number'
+    typeof r.sends === 'number' &&
+    (r.lastEndedAt === undefined || typeof r.lastEndedAt === 'number')
   )
 }
 
@@ -164,26 +178,11 @@ function readRaw(scope: string): PickupPendingRecord | null {
   return memoryOnly.has(scope) ? (fallback.get(scope) ?? null) : null
 }
 
-export interface LoadedPickupPending {
-  record: PickupPendingRecord | null
-  /** Instantaneul exista dar a depășit TTL-ul: a fost aruncat, iar apelantul
-   *  TREBUIE să rotească cheia (cheia veche e a unei comenzi posibil plasate). */
-  expired: boolean
-}
-
-/** Instantaneul a depășit TTL-ul (6 h): se aruncă, iar cheia se rotește. */
-export function isPickupPendingExpired(record: PickupPendingRecord, now: number = Date.now()): boolean {
-  return now - record.sentAt > PICKUP_PENDING_TTL_MS
-}
-
-export function loadPickupPending(scope: string, now: number = Date.now()): LoadedPickupPending {
-  const record = readRaw(scope)
-  if (!record) return { record: null, expired: false }
-  if (isPickupPendingExpired(record, now)) {
-    clearPickupPending(scope)
-    return { record: null, expired: true }
-  }
-  return { record, expired: false }
+/** Instantaneul e mai vechi de 6 h de la ULTIMA trimitere. NU se aruncă
+ *  (vezi PICKUP_PENDING_TTL_MS): doar deblochează „păstrează coșul pentru o
+ *  comandă nouă” și pe un coș identic. */
+export function isPickupPendingStale(record: PickupPendingRecord, now: number = Date.now()): boolean {
+  return now - record.lastSentAt > PICKUP_PENDING_TTL_MS
 }
 
 export function readPickupPending(scope: string): PickupPendingRecord | null {
@@ -217,42 +216,69 @@ export function clearPickupPending(scope: string): void {
   }
 }
 
+/** O cerere pe cheia `key` s-a încheiat fără răspuns de server: momentul
+ *  intră în instantaneu (fereastra de grație se măsoară și de aici). */
+export function markPickupAttemptEnded(scope: string, key: string, now: number = Date.now()): void {
+  const cur = readRaw(scope)
+  if (!cur || cur.key !== key) return
+  writePickupPending(scope, { ...cur, lastEndedAt: Math.max(cur.lastEndedAt ?? 0, now) })
+}
+
 // ── Cererile în zbor (pe pagină) ────────────────────────────────
-const inFlight = new Map<string, number>()
+// Fiecare cerere poartă momentul plecării: contează „în zbor” cel mult
+// PICKUP_IN_FLIGHT_GRACE_MS. Fără plafon, un create_order agățat (fetch pe care
+// browserul nu-l omoară) făcea ORICE refuz ne-final până la reîncărcare —
+// oaspetele rămânea în bucla „neconfirmat / încearcă din nou”.
+const inFlight = new Map<string, Map<number, number>>()
+let attemptSeq = 0
 
 /** Marchează o cerere pe `scope` ca în zbor; funcția întoarsă o încheie. */
-export function beginPickupAttempt(scope: string): () => void {
-  inFlight.set(scope, (inFlight.get(scope) ?? 0) + 1)
-  let done = false
+export function beginPickupAttempt(scope: string, now: number = Date.now()): () => void {
+  const id = ++attemptSeq
+  const forScope = inFlight.get(scope) ?? new Map<number, number>()
+  forScope.set(id, now)
+  inFlight.set(scope, forScope)
   return () => {
-    if (done) return
-    done = true
-    const n = (inFlight.get(scope) ?? 1) - 1
-    if (n <= 0) inFlight.delete(scope)
-    else inFlight.set(scope, n)
+    const m = inFlight.get(scope)
+    if (!m) return
+    m.delete(id)
+    if (m.size === 0) inFlight.delete(scope)
   }
 }
 
-export function pickupAttemptsInFlight(scope: string): number {
-  return inFlight.get(scope) ?? 0
+/** Cererile pe `scope` care pot încă comite: pornite acum mai puțin de
+ *  PICKUP_IN_FLIGHT_GRACE_MS și neîncheiate. */
+export function pickupAttemptsInFlight(scope: string, now: number = Date.now()): number {
+  const m = inFlight.get(scope)
+  if (!m) return 0
+  let n = 0
+  for (const startedAt of m.values()) if (now - startedAt < PICKUP_IN_FLIGHT_GRACE_MS) n++
+  return n
+}
+
+/** Cârlig de TEST: harta e la nivel de modul, deci fără reset o suită care
+ *  lasă o cerere agățată ar schimba finalitatea refuzurilor din suita următoare. */
+export function resetPickupAttempts(): void {
+  inFlight.clear()
 }
 
 /**
  * Un refuz e FINAL (instantaneul se șterge, cheia rămâne — nefolosită) doar
  * dacă nicio ALTĂ cerere pe aceeași cheie nu mai poate comite: nimic în zbor
- * pe pagina asta ȘI fie refuzul vine chiar la prima trimitere, fie trimiterea
- * anterioară e mai veche decât fereastra de grație (o cerere abandonată
- * dintr-o încărcare anterioară a paginii nu apare în contorul de mai sus).
- * Altfel cererea originală ar putea comite DUPĂ refuz și s-ar întoarce, sub
- * cheia refolosită, ca comanda VECHE în locul coșului nou.
+ * pe pagina asta (plafonat, vezi mai sus) ȘI fie refuzul vine chiar la prima
+ * trimitere, fie au trecut PICKUP_IN_FLIGHT_GRACE_MS de la ultima trimitere
+ * ȘI de la ultima cerere moartă fără răspuns (`quietSince` = maximul lor; o
+ * cerere abandonată dintr-o încărcare anterioară a paginii nu apare în
+ * contorul de mai sus). Altfel cererea originală ar putea comite DUPĂ refuz și
+ * s-ar întoarce, sub cheia refolosită, ca comanda VECHE în locul coșului nou.
  */
 export function refusalIsFinal(
   scope: string,
-  prevSentAt: number | null,
+  quietSince: number | null,
   now: number = Date.now(),
 ): boolean {
-  if (pickupAttemptsInFlight(scope) > 0) return false
-  return prevSentAt == null || now - prevSentAt >= PICKUP_IN_FLIGHT_GRACE_MS
+  if (pickupAttemptsInFlight(scope, now) > 0) return false
+  return quietSince == null || now - quietSince >= PICKUP_IN_FLIGHT_GRACE_MS
 }
 
 /**

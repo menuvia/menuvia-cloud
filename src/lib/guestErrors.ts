@@ -233,7 +233,10 @@ export const PAY_TABLE_ERROR_OPTS: GuestErrorOptions = {
  *  fără 309. */
 export const PICKUP_ERROR_OPTS: GuestErrorOptions = {
   fallback: 'err_order_not_sent',
-  network: 'err_order_not_sent_network',
+  // Fără `network`: foaia trece prin aceste opțiuni DOAR pe un refuz al
+  // SERVERULUI (isFinalServerRefusal exclude rețeaua). O eroare de rețea e
+  // rezultat NECUNOSCUT (comanda poate exista), deci „nu s-a trimis — conexiune
+  // slabă” ar fi o minciună; maparea veche era cod mort (recenzia #414).
   overrides: {
     err_restaurant_inactive: 'err_pickup_disabled',
     err_feature_disabled: 'err_pickup_disabled',

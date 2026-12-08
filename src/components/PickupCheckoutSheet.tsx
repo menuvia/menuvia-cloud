@@ -7,7 +7,6 @@ import {
   createOrder,
   getOrderPublicStatus,
   getPickupIdempotencyKey,
-  lineTotal,
   rotatePickupIdempotencyKey,
   serverOrderTotal,
 } from '../lib/orders'
@@ -16,7 +15,8 @@ import {
   beginPickupAttempt,
   clearPickupPending,
   isFinalServerRefusal,
-  isPickupPendingExpired,
+  isPickupPendingStale,
+  markPickupAttemptEnded,
   newPickupPendingRecord,
   pickupFingerprint,
   pickupItemsFingerprint,
@@ -91,7 +91,8 @@ const CREATE_ORDER_CEILING_MS = 20_000
 //                 de instantaneul trimis; singura acțiune = „Încearcă din nou”,
 //                 care retrimite INSTANTANEUL cu cheia LUI, nu coșul viu;
 //   resolving     retrimiterea instantaneului în zbor (închiderea permisă —
-//                 rezultatul ajunge oricum în store);
+//                 rezultatul ajunge oricum în store; mesajul spune că se
+//                 confirmă, nu „încearcă din nou”);
 //   previousFound instantaneul s-a dovedit plasat, iar coșul de acum diferă:
 //                 oaspetele alege explicit (golește coșul / îl păstrează pentru
 //                 o comandă NOUĂ, cu cheie nouă).
@@ -108,9 +109,6 @@ interface AttemptCtx {
   record: PickupPendingRecord
   /** Coșul viu diferă de instantaneu (retrimiterea REZOLVĂ comanda veche). */
   itemsChanged: boolean
-  /** sentAt + plafon: după el, un răspuns ajuns după demontare NU mai cheamă
-   *  onSuccess (doar se scrie în store). */
-  deadline: number
 }
 
 /**
@@ -158,18 +156,21 @@ function applyOutcomeToStore(scope: string, key: string, o: Outcome): void {
 interface InitialPending {
   record: PickupPendingRecord | null
   phase: Phase
-  /** Instantaneul trebuie aruncat la montare (TTL depășit sau comanda veche
-   *  anulată) — cu rotația cheii, în efect, nu în inițializator (StrictMode). */
+  /** Instantaneul trebuie aruncat la montare — DOAR pe un rezultat final
+   *  cunoscut (comanda veche anulată) — cu rotația cheii, în efect, nu în
+   *  inițializator (StrictMode). */
   drop: boolean
   cancelledShortId: string | null
 }
 
+// Vechimea NU aruncă instantaneul și NU rotește cheia (recenzia #414, runda
+// 3): un instantaneu nerezolvat, oricât de vechi, se rezolvă prin server
+// (cheia găsește comanda, inclusiv anulată de janitorul 288, sau e refuzată);
+// unul rezolvat arată comanda găsită. Rotația oarbă de la 6 h lăsa coșul
+// salvat retrimisibil sub o cheie nouă → comandă DUBLĂ.
 function initialPending(scope: string): InitialPending {
   const record = readPickupPending(scope)
   if (!record) return { record: null, phase: 'idle', drop: false, cancelledShortId: null }
-  if (isPickupPendingExpired(record)) {
-    return { record: null, phase: 'idle', drop: true, cancelledShortId: null }
-  }
   if (record.resolved?.status === 'cancelled') {
     return { record: null, phase: 'idle', drop: true, cancelledShortId: record.resolved.short_id }
   }
@@ -237,7 +238,7 @@ export default function PickupCheckoutSheet({
   const finalizingRef = useRef(false)
   const mountedRef = useRef(true)
   // Foaia demontată de PĂRINTE cât închiderea era blocată (PKW3, ex. refreshMenu
-  // care stinge ridicarea): un succes venit în fereastra plafonului SE PROPAGĂ.
+  // care stinge ridicarea): un succes venit ORICÂND după SE PROPAGĂ.
   // Demontată de OASPETE (închidere permisă) → răspunsul doar se scrie în store.
   const unmountedWhileFinalizingRef = useRef(false)
   const ceilingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -252,6 +253,10 @@ export default function PickupCheckoutSheet({
   useEffect(() => {
     mountedRef.current = true
     return () => {
+      // Demontată de PĂRINTE cât trimiterea ținea închiderea blocată: un
+      // răspuns venit ORICÂND după (fără termen — recenzia #414, runda 3) se
+      // propagă prin onSuccess. Un termen lăsa comanda plasată tăcut, cu coșul
+      // retrimisibil, iar cu ridicarea stinsă foaia nici nu se mai redeschidea.
       mountedRef.current = false
       unmountedWhileFinalizingRef.current = finalizingRef.current
       // Plafonul NU supraviețuiește foii (recenzia #414): fără asta, timerul
@@ -262,7 +267,7 @@ export default function PickupCheckoutSheet({
       }
     }
   }, [])
-  // Instantaneu expirat (TTL) sau comandă veche anulată: aruncat + cheie nouă.
+  // Comandă veche ANULATĂ (rezultat final cunoscut): aruncat + cheie nouă.
   useEffect(() => {
     if (!init.drop) return
     clearPickupPending(idemScope)
@@ -272,6 +277,10 @@ export default function PickupCheckoutSheet({
   // Semantică de dialog modal (paritate cu QrCartSheet/ProductSheet): Escape
   // închide, focusul intră în panou la deschidere și se restaurează la închidere.
   const panelRef = useRef<HTMLDivElement>(null)
+  // Caseta instantaneului: focusul intră în ea la fiecare schimbare de stare a
+  // ei (butonul apăsat dispare sau devine inactiv — altfel focusul cădea pe
+  // body, iar cititorul de ecran nu anunța schimbarea).
+  const pendingBoxRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const requestClose = (): void => {
@@ -326,6 +335,17 @@ export default function PickupCheckoutSheet({
     onSuccess(order.short_id, rec.payload.pickup_time, total)
   }
 
+  /** Textul refuzului în limba oaspetelui + reîmprospătarea meniului când
+   *  refuzul spune că meniul din telefon e vechi (lotul O4a) — pe AMBELE
+   *  ramuri (finală și ne-finală). */
+  function refusalKey(err: unknown): PublicMenuStringKey {
+    // Hint-urile din create_order (mig 191) + gate-ul de plan (mig 290) +
+    // mesajele brute → text în limba oaspetelui (lib/guestErrors).
+    const key = guestErrorKey(err, PICKUP_ERROR_OPTS)
+    if (isStaleMenuGuestError(err)) onStaleMenu?.()
+    return key
+  }
+
   function showUnknown(ctx: AttemptCtx): void {
     finalizingRef.current = false
     if (!mountedRef.current) return
@@ -344,8 +364,13 @@ export default function PickupCheckoutSheet({
       case 'refused': {
         if (!o.final) {
           // O cerere anterioară pe aceeași cheie poate încă comite: refuzul de
-          // acum nu dovedește nimic despre ea.
+          // acum nu dovedește nimic despre ea — instantaneul RĂMÂNE. Motivul
+          // serverului se spune totuși (altfel caseta repeta „poate a ajuns,
+          // încearcă din nou” fără nicio explicație), iar meniul vechi se
+          // reîmprospătează.
           showUnknown(ctx)
+          if (!mountedRef.current) return
+          setError(T(lang, refusalKey(o.err)))
           return
         }
         finalizingRef.current = false
@@ -353,13 +378,10 @@ export default function PickupCheckoutSheet({
         setPendingRec(null)
         setPrevious(null)
         setPhase('idle')
-        // Hint-urile din create_order (mig 191) + gate-ul de plan (mig 290) +
-        // mesajele brute → text în limba oaspetelui (lib/guestErrors).
-        const key = guestErrorKey(o.err, PICKUP_ERROR_OPTS)
+        const key = refusalKey(o.err)
         setRefused(isPickupRefusal(key))
         // Coș schimbat: refuzul privea comanda VECHE, nu coșul de acum.
         setError(ctx.itemsChanged && !isPickupRefusal(key) ? T(lang, 'pk_prev_not_placed') : T(lang, key))
-        if (isStaleMenuGuestError(o.err)) onStaleMenu?.()
         return
       }
       case 'cancelled':
@@ -397,9 +419,9 @@ export default function PickupCheckoutSheet({
     const sent: PickupPendingRecord = { ...rec, lastSentAt: now, sends: rec.sends + 1 }
     writePickupPending(scope, sent)
     setPendingRec(sent)
-    const finish = beginPickupAttempt(scope)
+    const finish = beginPickupAttempt(scope, now)
     const attempt = ++attemptSeqRef.current
-    const ctx: AttemptCtx = { record: sent, itemsChanged, deadline: now + CREATE_ORDER_CEILING_MS }
+    const ctx: AttemptCtx = { record: sent, itemsChanged }
     let created: Promise<OrderConfirmationPayload>
     try {
       created = createOrder({
@@ -426,7 +448,16 @@ export default function PickupCheckoutSheet({
       (err: unknown): Outcome => {
         finish()
         console.error('[PickupCheckout] error:', err)
-        if (isFinalServerRefusal(err)) return { kind: 'refused', err, final: refusalIsFinal(scope, prevSentAt) }
+        if (isFinalServerRefusal(err)) {
+          // Liniștea se măsoară de la ultima trimitere ANTERIOARĂ și de la
+          // ultima cerere moartă fără răspuns (recitită acum: una concurentă
+          // poate să fi murit cât aceasta era în zbor).
+          const endedAt = readPickupPending(scope)?.lastEndedAt ?? null
+          const quietSince =
+            prevSentAt == null && endedAt == null ? null : Math.max(prevSentAt ?? 0, endedAt ?? 0)
+          return { kind: 'refused', err, final: refusalIsFinal(scope, quietSince) }
+        }
+        markPickupAttemptEnded(scope, sent.key)
         return { kind: 'unknown', err }
       },
     )
@@ -443,15 +474,12 @@ export default function PickupCheckoutSheet({
     const first = await Promise.race([settled, ceiling])
     if (attempt === attemptSeqRef.current) clearCeiling()
     if (!mountedRef.current) {
-      // PKW3: demontată de PĂRINTE cât închiderea era blocată, iar serverul a
-      // acceptat în fereastra plafonului → confirmarea se propagă. Altfel
-      // (oaspetele a închis, sau prea târziu) rezultatul e doar în store.
-      if (
-        first.kind === 'placed' &&
-        !ctx.itemsChanged &&
-        unmountedWhileFinalizingRef.current &&
-        Date.now() <= ctx.deadline
-      ) {
+      // PKW3/PKW3b: demontată de PĂRINTE cât închiderea era blocată, iar
+      // serverul a acceptat → confirmarea se propagă, ORICÂND ar veni
+      // răspunsul (oaspetele n-a închis nimic; fără onSuccess comanda rămânea
+      // tăcută, cu coșul retrimisibil). Demontată de OASPETE (închidere
+      // permisă) → doar store-ul, redeschiderea o arată cu #id.
+      if (first.kind === 'placed' && !ctx.itemsChanged && unmountedWhileFinalizingRef.current) {
         await commitPlaced(first.order, ctx.record, false)
       }
       return
@@ -478,7 +506,7 @@ export default function PickupCheckoutSheet({
       return
     }
     const itemsChanged = cartItemsFp !== rec.itemsFingerprint
-    const ctx: AttemptCtx = { record: rec, itemsChanged, deadline: Date.now() }
+    const ctx: AttemptCtx = { record: rec, itemsChanged }
     if (rec.resolved) {
       void handleOutcome(
         rec.resolved.status === 'cancelled'
@@ -559,13 +587,20 @@ export default function PickupCheckoutSheet({
 
   const panelActive = phase === 'unconfirmed' || phase === 'resolving' || phase === 'previousFound'
   const prevItemsChanged = pendingRec != null && cartItemsFp !== pendingRec.itemsFingerprint
+  // Pe un instantaneu VECHI (>6 h de la ultima trimitere) oaspetele poate
+  // porni o comandă nouă și cu un coș identic — altfel n-ar mai putea
+  // recomanda aceleași produse în același tab (vechimea nu rotește singură).
+  const offerNewOrder = prevItemsChanged || (pendingRec != null && isPickupPendingStale(pendingRec))
   const panelMessage =
     phase === 'previousFound' && previous
       ? Tf(lang, 'pk_previous_placed', { id: previous.short_id })
-      : phase === 'resolving' && resolvingChanged
-        ? T(lang, 'pk_checking_previous')
+      : phase === 'resolving'
+        ? T(lang, resolvingChanged ? 'pk_checking_previous' : 'pk_confirming')
         : T(lang, unknownKey)
-  const snapshotTotal = pendingRec ? pendingRec.payload.cart.reduce((s, i) => s + lineTotal(i), 0) : 0
+  // Caseta primește focusul la fiecare schimbare a ei (a11y, recenzia #414).
+  useEffect(() => {
+    if (panelActive) pendingBoxRef.current?.focus()
+  }, [panelActive, phase])
 
   return (
     <div
@@ -627,11 +662,19 @@ export default function PickupCheckoutSheet({
 
           {panelActive && pendingRec ? (
             // Instantaneul TRIMIS, nu coșul de acum: retrimiterea pleacă cu el.
-            // Inline (nu window.confirm — iOS PWA), anunțat ca alertdialog.
+            // Inline (nu window.confirm — iOS PWA). Grup etichetat de mesaj,
+            // NU alertdialog (era un dialog în dialogul modal, fără focus):
+            // focusul intră în casetă la fiecare schimbare a ei.
+            // Fără total: suma din telefon e DINAINTEA Happy Hour (aplicat la
+            // COMMIT, mig 077) și comanda nu e încă confirmată — un „Total”
+            // aici ar fi o cifră pe care n-o plătește nimeni.
             <div
-              role="alertdialog"
+              ref={pendingBoxRef}
+              role="group"
+              tabIndex={-1}
               aria-labelledby={panelMsgId}
               style={{
+                outline: 'none',
                 padding: '14px 16px',
                 background: PUB.surface,
                 border: `1.5px solid ${PUB.borderStrong}`,
@@ -644,7 +687,7 @@ export default function PickupCheckoutSheet({
                 style={{ fontSize: 14, fontWeight: 600, color: PUB.text, lineHeight: 1.5, marginBottom: 10 }}
               >
                 {panelMessage}
-                {phase === 'previousFound' && prevItemsChanged && (
+                {phase === 'previousFound' && offerNewOrder && (
                   <div style={{ marginTop: 6, fontWeight: 500 }}>{T(lang, 'pk_prev_question')}</div>
                 )}
               </div>
@@ -662,9 +705,6 @@ export default function PickupCheckoutSheet({
                       {T(lang, 'pk_come_at')} {formatTimeInZone(pendingRec.payload.pickup_time, tz)}
                     </div>
                   )}
-                  <div>
-                    {T(lang, 'total')} {fmtPrice(snapshotTotal, currency)}
-                  </div>
                 </div>
               )}
             </div>
@@ -922,9 +962,9 @@ export default function PickupCheckoutSheet({
                   cursor: 'pointer',
                 }}
               >
-                {prevItemsChanged ? T(lang, 'pk_prev_discard_cart') : T(lang, 'pk_prev_ok')}
+                {offerNewOrder ? T(lang, 'pk_prev_discard_cart') : T(lang, 'pk_prev_ok')}
               </button>
-              {prevItemsChanged && (
+              {offerNewOrder && (
                 <button
                   type="button"
                   onClick={keepCartForNewOrder}

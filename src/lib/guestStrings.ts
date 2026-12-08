@@ -2309,6 +2309,17 @@ export const GUEST_STRINGS = {
     hu: 'Újrapróbáljuk az előző rendelésedet…',
     es: 'Reintentando tu pedido anterior…',
   },
+  // Retrimiterea instantaneului NESCHIMBAT în zbor (recenzia #414, runda 3):
+  // înainte caseta spunea „încearcă din nou” cât reîncercarea era deja în curs.
+  pk_confirming: {
+    ro: 'Confirmăm comanda ta…',
+    en: 'Confirming your order…',
+    de: 'Wir bestätigen deine Bestellung…',
+    fr: 'Confirmation de votre commande…',
+    it: 'Stiamo confermando il tuo ordine…',
+    hu: 'Megerősítjük a rendelésedet…',
+    es: 'Confirmando tu pedido…',
+  },
   pk_previous_placed: {
     ro: 'Comanda ta anterioară #{id} a fost plasată.',
     en: 'Your earlier order #{id} has been placed.',
