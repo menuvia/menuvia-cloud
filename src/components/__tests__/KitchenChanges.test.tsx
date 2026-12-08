@@ -33,6 +33,12 @@
 //          dar o altă comandă din aceeași citire primește „ANULAT” (control
 //          pozitiv). Mutația care pică: citirea aplicată fără verificarea
 //          generației (`dismissGenRef`), sau invalidarea tuturor citirilor.
+//   C3B16  anularea FĂRĂ plăți trece prin `advance`, care pune pe tablou o
+//          copie OPTIMISTĂ `cancelled` înainte să răspundă RPC-ul: „ANULAT”
+//          apare totuși, pe copia de la pornire (coloana „Noi”). Control
+//          pozitiv: C3B13 (o copie vie încă de pregătit câștigă). Mutația care
+//          pică: `markCancelled` care ia copia vie indiferent de status
+//          (`find(...) ?? order`) — garda pe KITCHEN_PENDING_STATUSES o refuză.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react'
 
@@ -284,6 +290,37 @@ describe('Bucătăria — „ANULAT”', () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     expect(screen.queryByTestId('kitchen-cancelled')).toBeNull()
+  })
+
+  it('C3B16 copia optimistă `cancelled` din advance nu înghite „ANULAT”', async () => {
+    asOwner()
+    h.inFn.mockResolvedValue({ data: [], error: null })
+    const atOpen = makeOrder({ id: 'N', status: 'new', table: makeTable({ name: 'TN' }) })
+    show([atOpen])
+    const view = render(<KitchenPage />)
+    await cancelFromDialog('TN', () => {
+      // Ca `useOrders.advance`: actualizarea optimistă (map) se randează cât
+      // RPC-ul e în zbor, abia apoi promisiunea se rezolvă.
+      const optimistic: Order = { ...atOpen, status: 'cancelled', cancel_reason: 'test' }
+      const hook = hookFor([optimistic])
+      h.useOrders.mockReturnValue({
+        ...hookFor([atOpen]),
+        advance: vi.fn(async () => {
+          h.useOrders.mockReturnValue(hook)
+          view.rerender(<KitchenPage />)
+          // Efectele (ordersRef din hook) se golesc înainte de răspunsul RPC.
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          return true
+        }),
+      })
+      view.rerender(<KitchenPage />)
+    })
+    // Realtime scoate comanda din listă.
+    show([])
+    view.rerender(<KitchenPage />)
+    const cancelled = await screen.findByTestId('kitchen-cancelled')
+    expect(within(screen.getByTestId('kitchen-col-new')).getByTestId('kitchen-cancelled')).toBe(cancelled)
+    expect(within(cancelled).getByText('ANULAT')).toBeInTheDocument()
   })
 
   it('C3B15 „OK” invalidează citirea în zbor doar pentru acea comandă', async () => {

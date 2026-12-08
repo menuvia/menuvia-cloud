@@ -210,7 +210,11 @@ export function useKitchenChanges(
       // comanda cât dialogul era deschis); dacă a plecat deja din listă,
       // rămâne copia primită. Doar o comandă încă de pregătit primește
       // „ANULAT” — una gata o ridică ospătarul, ca la plecări.
-      const current = ordersRef.current.find((o) => o.id === order.id) ?? order
+      // Copia de pe tablou deja `cancelled` e cea OPTIMISTĂ din
+      // `useOrders.advance` (map, nu filter), nu o stare de bucătărie: ea nu
+      // spune nimic despre coloană, deci rămâne copia primită (de la pornire).
+      const live = ordersRef.current.find((o) => o.id === order.id)
+      const current = live != null && live.status !== 'cancelled' ? live : order
       if (!KITCHEN_PENDING_STATUSES.includes(current.status)) return
       update(restaurantId, (w) => markKitchenCancelled(w, current, Date.now(), reason))
     },
