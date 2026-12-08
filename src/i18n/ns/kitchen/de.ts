@@ -48,6 +48,19 @@ const de: Translation<typeof ro> = {
     one: '+{n} wartet auf die Servicekraft',
     other: '+{n} warten auf die Servicekraft',
   },
+
+  modified_badge: 'GEÄNDERT',
+  modified_hint: 'Die Artikel wurden geändert, nachdem die Bestellung in der Küche eingegangen ist.',
+  change_added: 'hinzugefügt',
+  change_removed: 'entfernt',
+  change_qty: 'Menge',
+  modified_ack: 'Gesehen',
+  modified_ackAria: 'Bestätigen Sie, dass Sie die Änderung der Bestellung gesehen haben',
+  cancelled_badge: 'STORNIERT',
+  cancelled_hint: 'Bereiten Sie diese Bestellung nicht mehr zu.',
+  cancelled_reason: 'Grund: {reason}',
+  cancelled_ack: 'Verstanden',
+  cancelled_ackAria: 'Stornierte Bestellung vom Bildschirm entfernen',
 }
 
 export default de
