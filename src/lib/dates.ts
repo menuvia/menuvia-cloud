@@ -37,11 +37,75 @@ const BUC_WALL_FMT = new Intl.DateTimeFormat('en-US', {
   second: '2-digit',
 })
 
+// ─────────────────────────────────────────────────────────────
+// Citirea rapidă a câmpurilor numerice ale unui formatter (perf, dec 2026).
+// ─────────────────────────────────────────────────────────────
+// Măsurat pe Node 22 (microbenchmark, 300k apeluri, mai multe rulări — cifrele
+// variază de la rulare la rulare, deci ca INTERVALE): `formatToParts` ~3,4–5,4 µs
+// pe apel (alocă un obiect per câmp + literalele), `format` singur ~1,3–1,8 µs,
+// iar calea rapidă ÎNTREAGĂ de mai jos (`format` + `match` + `replace` pe
+// cifre) ~1,7–2,3 µs. Câștigul real pe citire e deci de aproximativ 1,1–3×, în
+// funcție de gazdă și de versiunea Node, nu raportul `format`/`formatToParts`.
+// Toate citirile de ceas de perete
+// din fișier trec pe aici, iar `zonedDayStartMs` face câte 5–6 pe zi — DZ4b
+// (35.784 de zile × 14 fusuri) ajunsese la 1,4–3,5 s în CI și la 5,2 s, peste
+// timeout-ul vitest de 5 s, pe un runner aglomerat. Ordinea câmpurilor NU se
+// presupune: se învață O DATĂ per formatter, din `formatToParts` pe un instant
+// cu toate câmpurile distincte, și se verifică că șirul lui `format` are exact
+// aceleași valori, în aceeași ordine, cu aceleași literale. Orice abatere la
+// citire (alt schelet — eră, semn, cifre ne-latine) cade pe `formatToParts`,
+// deci rezultatul e IDENTIC cu varianta veche, doar mai ieftin.
+type NumericParts = Partial<Record<Intl.DateTimeFormatPartTypes, number>>
+
+interface FastShape {
+  order: Intl.DateTimeFormatPartTypes[]
+  literals: string
+}
+
+const FAST_SHAPE = new WeakMap<Intl.DateTimeFormat, FastShape | null>()
+const SHAPE_PROBE_MS = Date.UTC(2021, 10, 23, 13, 45, 56)
+const DIGIT_RUNS = /\d+/g
+
+function fastShape(fmt: Intl.DateTimeFormat): FastShape | null {
+  let shape = FAST_SHAPE.get(fmt)
+  if (shape === undefined) {
+    const probe = new Date(SHAPE_PROBE_MS)
+    const parts = fmt.formatToParts(probe)
+    const fields = parts.filter((p) => p.type !== 'literal')
+    const text = fmt.format(probe)
+    const runs = text.match(DIGIT_RUNS) ?? []
+    const ok =
+      fields.length === runs.length &&
+      fields.every((p, i) => /^\d+$/.test(p.value) && p.value === runs[i]) &&
+      parts.filter((p) => p.type === 'literal').every((p) => !/\d/.test(p.value))
+    shape = ok ? { order: fields.map((p) => p.type), literals: text.replace(DIGIT_RUNS, '') } : null
+    FAST_SHAPE.set(fmt, shape)
+  }
+  return shape
+}
+
+// Exportat DOAR ca cârlig de test (DC2 îl acceptă): DZ12–DZ13 îl conduc cu un
+// formatter fals ca să exerseze căderea pe `formatToParts`, pe care niciun
+// formatter real din fișier nu o atinge.
+export function readNumericParts(fmt: Intl.DateTimeFormat, d: Date): NumericParts {
+  const out: NumericParts = {}
+  const shape = fastShape(fmt)
+  if (shape) {
+    const text = fmt.format(d)
+    const runs = text.match(DIGIT_RUNS)
+    if (runs && runs.length === shape.order.length && text.replace(DIGIT_RUNS, '') === shape.literals) {
+      for (let i = 0; i < runs.length; i++) out[shape.order[i]!] = Number(runs[i])
+      return out
+    }
+  }
+  for (const p of fmt.formatToParts(d)) if (p.type !== 'literal' && !(p.type in out)) out[p.type] = Number(p.value)
+  return out
+}
+
 // Offset-ul Europe/Bucharest (ms, +7200000 iarna / +10800000 vara) la instantul t.
 function bucharestOffsetMs(t: number): number {
-  const parts = BUC_WALL_FMT.formatToParts(new Date(t))
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
-  const wall = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'))
+  const w = readNumericParts(BUC_WALL_FMT, new Date(t))
+  const wall = Date.UTC(w.year!, w.month! - 1, w.day!, w.hour!, w.minute!, w.second!)
   return wall - Math.floor(t / 1000) * 1000
 }
 
@@ -69,9 +133,8 @@ const RO_YMD_FMT = new Intl.DateTimeFormat('en-US', {
 
 // Data calendaristică (YYYY-MM-DD) a unui instant ÎN fusul României.
 export function toRomaniaYMD(d: Date): string {
-  const parts = RO_YMD_FMT.formatToParts(d)
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-  return `${get('year')}-${get('month')}-${get('day')}`
+  const p = readNumericParts(RO_YMD_FMT, d)
+  return `${p.year ?? ''}-${p.month === undefined ? '' : pad2(p.month)}-${p.day === undefined ? '' : pad2(p.day)}`
 }
 
 // Ziua României a unui timestamp venit de la server. PostgREST întoarce
@@ -144,23 +207,28 @@ export interface WallTime {
 
 // Părțile de perete ale instantului `t` (ms) în fusul `timeZone`.
 export function wallTimeInZone(t: number, timeZone: string): WallTime {
-  const parts = wallFormatter(timeZone).formatToParts(new Date(t))
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+  const p = readNumericParts(wallFormatter(timeZone), new Date(t))
+  // `Number(undefined)` = NaN, exact ca `Number(parts.find(...)?.value)` de dinainte.
   return {
-    year: get('year'),
-    month: get('month'),
-    day: get('day'),
-    hour: get('hour'),
-    minute: get('minute'),
-    second: get('second'),
+    year: Number(p.year),
+    month: Number(p.month),
+    day: Number(p.day),
+    hour: Number(p.hour),
+    minute: Number(p.minute),
+    second: Number(p.second),
   }
 }
 
-// Offset-ul fusului (ms) la instantul t — generalizarea lui bucharestOffsetMs.
-function zoneOffsetMs(t: number, timeZone: string): number {
-  const w = wallTimeInZone(t, timeZone)
+function wallOffsetMs(w: WallTime, t: number): number {
   const wall = Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second)
   return wall - Math.floor(t / 1000) * 1000
+}
+
+const wallYmd = (w: WallTime): string => `${w.year}-${pad2(w.month)}-${pad2(w.day)}`
+
+// Offset-ul fusului (ms) la instantul t — generalizarea lui bucharestOffsetMs.
+function zoneOffsetMs(t: number, timeZone: string): number {
+  return wallOffsetMs(wallTimeInZone(t, timeZone), t)
 }
 
 // Instantul (ms) al orei de perete (y, m, d, h, mi) în `timeZone`. Valorile
@@ -249,8 +317,7 @@ const pad2 = (n: number): string => String(n).padStart(2, '0')
 /** Data calendaristică (YYYY-MM-DD) a unui instant în fusul dat (fus invalid →
  *  implicitul platformei, nu RangeError într-o randare). */
 export function toZonedYMD(d: Date, timeZone: string): string {
-  const w = wallTimeInZone(d.getTime(), safeTimeZone(timeZone))
-  return `${w.year}-${pad2(w.month)}-${pad2(w.day)}`
+  return wallYmd(wallTimeInZone(d.getTime(), safeTimeZone(timeZone)))
 }
 
 /** Ziua (în fusul dat) a unui timestamp de la server — instantul CONVERTIT,
@@ -299,23 +366,36 @@ export function zonedDayStartMs(ymd: string, timeZone: string): number {
   const p = parseYmd(ymd)
   if (!p) return Number.NaN
   const guess = Date.UTC(p[0], p[1] - 1, p[2])
+  // Fiecare instant e citit O SINGURĂ dată: reevaluarea ofsetului la `guess − o`
+  // și verificarea „cade în ziua cerută” a candidatului `c = guess − o` sunt
+  // același instant (perf, dec 2026 — 6 citiri de perete pe zi → 5).
+  const walls = new Map<number, WallTime>()
+  const wallAt = (t: number): WallTime => {
+    let w = walls.get(t)
+    if (!w) {
+      w = wallTimeInZone(t, tz)
+      walls.set(t, w)
+    }
+    return w
+  }
+  const offsetAt = (t: number): number => wallOffsetMs(wallAt(t), t)
   const offsets = new Set<number>()
-  for (const probe of [guess - DAY_MS, guess, guess + DAY_MS]) offsets.add(zoneOffsetMs(probe, tz))
-  for (const o of Array.from(offsets)) offsets.add(zoneOffsetMs(guess - o, tz))
+  for (const probe of [guess - DAY_MS, guess, guess + DAY_MS]) offsets.add(offsetAt(probe))
+  for (const o of Array.from(offsets)) offsets.add(offsetAt(guess - o))
   const prev = addDaysYmd(ymd, -1)
   let best = Number.NaN
   let firstInDay = Number.NaN
   for (const o of offsets) {
     const c = guess - o
-    if (toZonedYMD(new Date(c), tz) !== ymd) continue
+    if (wallYmd(wallAt(c)) !== ymd) continue
     if (Number.isNaN(firstInDay) || c < firstInDay) firstInDay = c
-    if (toZonedYMD(new Date(c - 60_000), tz) !== prev) continue
+    if (wallYmd(wallAt(c - 60_000)) !== prev) continue
     if (Number.isNaN(best) || c < best) best = c
   }
   if (!Number.isNaN(best)) return best
   // Tranziție care sare PESTE miezul nopții (ex. 23:30 → 00:30): niciun candidat
   // nu e începutul exact — cel mai mic instant din zi, ca înainte.
-  return Number.isNaN(firstInDay) ? guess - zoneOffsetMs(guess, tz) : firstInDay
+  return Number.isNaN(firstInDay) ? guess - offsetAt(guess) : firstInDay
 }
 
 /**
