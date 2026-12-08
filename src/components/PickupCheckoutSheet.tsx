@@ -594,9 +594,12 @@ export default function PickupCheckoutSheet({
     }
     setError(null)
     setResolvingChanged(itemsChanged)
-    // Ca prima trimitere: închiderea e blocată până la rezultat sau plafon —
-    // altfel oaspetele care închide acum n-ar mai vedea comanda găsită.
-    finalizingRef.current = true
+    // Coș NESCHIMBAT — ca prima trimitere: închiderea e blocată până la
+    // rezultat sau plafon, altfel oaspetele care închide acum n-ar mai vedea
+    // comanda găsită (PKW7). Coș SCHIMBAT — fără capcană (PKW8): comanda
+    // găsită nu confirmă niciodată automat coșul editat, deci blocarea n-ar
+    // apăra nimic; rezultatul rămâne în store și se arată la redeschidere.
+    finalizingRef.current = !itemsChanged
     setPhase('resolving')
     runAttempt(rec, itemsChanged)
   }
