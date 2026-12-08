@@ -648,17 +648,28 @@ export default function DashboardPage({
   useEffect(() => {
     navigateRef.current = navigate
     popHandlerRef.current = (next: Tab) => {
-      if (leavesDirtySettings(next)) {
-        // Browserul a mutat deja URL-ul: îl refacem pe tab-ul curent (Setările
-        // rămân montate), apoi întrebăm — la „Pleacă" mergem unde a cerut Back-ul.
-        navigateRef.current(dashboardPathFor(shownTabRef.current))
-        confirmLeaveSettings(() => commitTab(next))
-        return
-      }
-      if (leavesDirtyFloor(next)) {
-        // Ca la Setări: harta rămâne montată, URL-ul revine pe ea (lotul C5a).
-        navigateRef.current(dashboardPathFor(shownTabRef.current))
-        confirmLeaveSettings(() => commitTab(next), leaveFloorCopy)
+      // Browserul a mutat deja URL-ul pe intrarea cerută de Back/Forward. Cu
+      // modificări nesalvate (Setări sau hartă) o RESCRIEM pe loc
+      // (`replaceUrl`, nu `navigate`) cu tab-ul curent, care rămâne montat, și
+      // întrebăm; la „Pleacă" o rescriem înapoi pe tab-ul cerut. Recenzia
+      // CodeRabbit pe #416: cu `navigate` (pushState) refacerea ȘTERGEA
+      // intrările de Forward și, după acord, mai adăuga una — istoricul nu
+      // mai era al omului. Acum numărul și ordinea intrărilor rămân, iar după
+      // acord intrarea are din nou exact URL-ul ei. Rezidual consemnat: la
+      // „Rămân" intrarea vizitată poartă URL-ul tab-ului curent (duplicat),
+      // fiindcă `popstate` nu spune câți pași a sărit browserul, deci un
+      // `history.go(±n)` de refacere ar ghici.
+      const dirtyCopy = leavesDirtySettings(next)
+        ? leaveSettingsCopy
+        : leavesDirtyFloor(next)
+          ? leaveFloorCopy
+          : null
+      if (dirtyCopy) {
+        replaceUrl(dashboardPathFor(shownTabRef.current))
+        confirmLeaveSettings(() => {
+          setTabState(next)
+          replaceUrl(dashboardPathFor(next))
+        }, dirtyCopy)
         return
       }
       setTabState(next)

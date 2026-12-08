@@ -24,8 +24,14 @@
 //        instanță) NU rescrie ciorna: rămâne nesalvată și salvarea trimite tot
 //        cele 2 etaje ale ciornei. Mutația care pică: un efect care
 //        resincronizează `floors` din `initialLayout`.
+//   C5A-FE7 (recenzia CodeRabbit pe #416) salvat A, trimis B (RPC ținut în
+//        zbor), apoi undo la A → NESALVAT cât RPC-ul e în zbor (panoul trebuie
+//        să întrebe: succesul întârziat scrie B în restaurant) și tot nesalvat
+//        după succes (ciorna A ≠ harta salvată B). Control pozitiv: undo la
+//        harta salvată FĂRĂ salvare în curs → curat. Mutația care pică: `dirty`
+//        comparat doar cu `savedJson` (fără `pendingJson`).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { FloorLayout } from '../../lib/floorPlan'
 
@@ -213,5 +219,52 @@ describe('FloorPlanEditor — modificări nesalvate (lotul C5a)', () => {
     await waitFor(() => expect(m.rpc).toHaveBeenCalledTimes(1))
     expect(sentFloors(0)).toHaveLength(2)
     expect(sentFloors(0)[0].tables).toHaveLength(1)
+  })
+
+  it('C5A-FE7: undo la harta salvată cât salvarea altei hărți e în zbor → tot nesalvat', async () => {
+    const gate: { release?: (v: { data: null; error: null }) => void } = {}
+    m.rpc.mockReturnValue(
+      new Promise<{ data: null; error: null }>((r) => {
+        gate.release = r
+      }),
+    )
+    const onDirty = vi.fn()
+    const onSaved = vi.fn()
+    const view = render(
+      <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={onSaved} onDirtyChange={onDirty} />,
+    )
+    const table = view.container.querySelector('div[style*="left: 100px"][style*="top: 100px"]')
+    expect(table).not.toBeNull()
+    // Selectează masa (fără mutare) și o rotește: ciorna B.
+    fireEvent.mouseDown(table as Element, { clientX: 120, clientY: 120 })
+    fireEvent.mouseUp(table as Element)
+    const rotate = () => fireEvent.keyDown(window, { key: 'r' })
+    const undo = () => screen.getByRole('button', { name: 'Anulează ultima acțiune' })
+    rotate()
+    expect(lastDirty(onDirty)).toBe(true)
+
+    // Control pozitiv: undo la harta salvată, fără salvare în curs → curat.
+    await userEvent.setup().click(undo())
+    expect(lastDirty(onDirty)).toBe(false)
+
+    rotate()
+    expect(lastDirty(onDirty)).toBe(true)
+    act(() => {
+      screen.getByRole('button', { name: 'Salvează' }).click()
+    })
+    expect(m.rpc).toHaveBeenCalledTimes(1)
+    expect(sentFloors(0)[0].tables[0].rotation).toBe(45)
+    // Undo la A cât B e încă în zbor: ieșirea trebuie păzită.
+    act(() => {
+      undo().click()
+    })
+    expect(lastDirty(onDirty)).toBe(true)
+    expect(beforeUnloadBlocked()).toBe(true)
+
+    // Succesul întârziat face din B harta salvată; ciorna A rămâne nesalvată.
+    await act(async () => gate.release?.({ data: null, error: null }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    expect(lastDirty(onDirty)).toBe(true)
+    expect(screen.getByText(UNSAVED)).toBeInTheDocument()
   })
 })

@@ -219,7 +219,15 @@ export default function FloorPlanEditor({
   // rescrie ciorna (inițializatoarele de mai sus rulează doar la montare).
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(floors))
   const draftJson = useMemo(() => JSON.stringify(floors), [floors])
-  const dirty = draftJson !== savedJson
+  // Harta TRIMISĂ cât RPC-ul de salvare e în zbor (null = nicio salvare în
+  // curs). Recenzia CodeRabbit pe #416: salvat A, trimis B, apoi undo la A
+  // înainte de răspuns — comparația doar cu `savedJson` spunea „curat", deci
+  // panoul lăsa omul să plece fără întrebare, iar succesul întârziat scria B
+  // în restaurant. Cât o salvare e în curs, ciorna e curată DOAR dacă e și
+  // harta salvată, și harta trimisă; fără salvare în curs, undo-ul până la
+  // harta salvată rămâne curat.
+  const [pendingJson, setPendingJson] = useState<string | null>(null)
+  const dirty = draftJson !== savedJson || (pendingJson != null && draftJson !== pendingJson)
   const [fi, setFi] = useState(0)
   const [tool, setTool] = useState<ToolType>('select')
   const [shape, setShape] = useState<TableShape>('round')
@@ -541,6 +549,7 @@ export default function FloorPlanEditor({
     // Ce am TRIMIS devine harta salvată: o modificare făcută cât RPC-ul e în
     // zbor rămâne nesalvată (lotul C5a).
     const sentJson = draftJson
+    setPendingJson(sentJson)
     let error: { message?: string } | null
     try {
       const res = await supabase.rpc('save_floor_layout', {
@@ -555,6 +564,7 @@ export default function FloorPlanEditor({
     } finally {
       savingRef.current = false
       setSaving(false)
+      setPendingJson(null)
     }
     if (error) {
       // Nu mai înghițim eroarea în tăcere (audit P2): gate de plan respins, RLS denial sau

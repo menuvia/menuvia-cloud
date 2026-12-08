@@ -1220,6 +1220,13 @@ describe('DashboardPage — selectorul de restaurant cu Setări nesalvate (lotul
 //        `setActive` o dată. Mutația care pică: `hasUnsavedFloor()` scos din
 //        `switchRestaurant` (editorul, cu `key={restaurant.id}`, se remonta
 //        tăcut cu harta celuilalt local).
+//   C5A-DS4 (recenzia CodeRabbit pe #416) Back cu harta modificată NU adaugă
+//        intrări în istoric: refacerea URL-ului și, după „Pleacă", revenirea pe
+//        tab-ul cerut sunt `replaceUrl` (aceeași intrare), deci
+//        `history.length` rămâne neschimbat și Forward-ul nu se pierde.
+//        Control pozitiv: după acord ajungi pe Rapoarte, cu URL-ul cerut.
+//        Mutația care pică: refacerea prin `navigate` (pushState) în
+//        ascultătorul de popstate — ramura comună Setări/hartă.
 describe('DashboardPage — harta sălii cu modificări nesalvate (lotul C5a)', () => {
   const switcher = () => screen.getByRole('combobox', { name: 'Alege restaurantul' })
   const setActiveCalls = (id: string) => ctx.calls.filter((c) => c === `setActive:${id}`).length
@@ -1299,5 +1306,22 @@ describe('DashboardPage — harta sălii cu modificări nesalvate (lotul C5a)', 
     expect(dialog.calls).toBe(2)
     await act(async () => dialog.resolve?.(true))
     await waitFor(() => expect(setActiveCalls('rest-2')).toBe(1))
+  })
+
+  it('C5A-DS4: Back cu harta modificată nu adaugă intrări în istoric', async () => {
+    await openFloor()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    const before = window.history.length
+    act(() => {
+      window.history.replaceState({}, '', '/dashboard?tab=raport')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(dialog.calls).toBe(1)
+    expect(window.location.search).toBe('?tab=arhitectura')
+    expect(window.history.length).toBe(before)
+    await act(async () => dialog.resolve?.(true))
+    expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
+    expect(window.location.search).toBe('?tab=raport')
+    expect(window.history.length).toBe(before)
   })
 })
