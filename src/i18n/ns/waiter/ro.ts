@@ -223,6 +223,17 @@ const ro = {
   board_map: 'Hartă',
   board_tapHint: 'Atinge o masă pe hartă ca să vezi detaliile.',
   map_aria: 'Harta sălii — stadiul meselor',
+  // ── Lotul C2c: rezervările pe masă, mesele în afara listei, etajele hărții ──
+  state_reserved: 'Rezervată',
+  board_reserved: 'Rezervate',
+  board_resvAt: 'Rezervare la {time} · {name}',
+  board_resvLate: 'Rezervare întârziată ({time}) · {name}',
+  board_resvSeated: 'Așezați din rezervare · {name}',
+  board_resvParty: { one: '{n} persoană', few: '{n} persoane', other: '{n} de persoane' },
+  board_offList: 'Masa nu mai e activă în „Mese & QR”. Comenzile ei rămân aici până se încheie.',
+  board_unknownTable: 'Masă necunoscută',
+  board_offMap: 'Nu sunt pe hartă:',
+  board_floorAria: 'Etajul afișat',
 
   // ── Alocarea meselor pe ospătari (WaiterAssignments, în panou) ──
   role_owner: 'Proprietar',
