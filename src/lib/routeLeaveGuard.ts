@@ -208,6 +208,10 @@ function infoOf(e: Event): PopInfo {
     } else {
       // Bara arată acum URL-ul intrării străine, panoul e tot montat: punem
       // la loc URL-ul vederii și ținem minte originalul, pentru „Pleacă".
+      // Se ține minte DOAR ULTIMA aterizare: o intrare străină PĂRĂSITĂ între
+      // timp (3+ traversări cu dialogul deschis, fără index) rămâne cu URL-ul
+      // vederii — a-i pune originalul la loc ar cere o nouă traversare până
+      // la ea. Rezidual consemnat (CLAUDE.md, lotul C5a).
       holding.moved = true
       const here = holding.currentUrl()
       if (here === holding.restoreUrl) {
