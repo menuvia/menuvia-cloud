@@ -24,6 +24,15 @@
 // loc cu `replaceState` pe aceeași intrare (comportamentul de dinainte), iar la
 // „Pleacă" se rescrie înapoi pe URL-ul EXACT cerut (nu reconstruit), doar dacă
 // istoricul nu s-a mișcat între timp (numărat pe evenimente, nu comparat pe URL).
+// O a doua traversare cât dialogul e deschis, care NU se poate întoarce acasă
+// pe index, aterizează pe o intrare străină: URL-ul vederii se pune la loc și
+// pe ea (altfel la „Rămân" bara arăta alt URL decât panoul montat), iar la
+// „Pleacă" intrarea primește înapoi URL-ul ei original și se rutează pe el.
+//
+// Răspunsul dat cât refacerea noastră e încă în drum (Back dublu + răspuns
+// imediat) NU eliberează garda pe loc: dialogul rămâne „ținut" până ajungem
+// acasă, altfel `go`-urile noastre încă în zbor aterizau pe intrări străine
+// clasificate drept traversări ale omului.
 //
 // Modul FĂRĂ importuri (ca `routeEvents.ts`): App îl citește din chunk-ul de
 // entry, deci nu are voie să tragă nimic după el.
@@ -95,8 +104,19 @@ let curIdx: number | null = null
 let expected: { idx: number; kind: 'restore' | 'replay' } | null = null
 /** Re-aplicarea amânată până sosește refacerea (acord dat foarte repede). */
 let afterRestore: (() => void) | null = null
-/** Un dialog e deschis. `home` = intrarea de pe care s-a plecat. */
-let holding: { home: number | null; moved: boolean } | null = null
+/** Un dialog e deschis. */
+interface Holding {
+  /** Intrarea de pe care s-a plecat (`null` = fallback fără index). */
+  home: number | null
+  /** Istoricul s-a mișcat cât dialogul e deschis, fără întoarcere pe index. */
+  moved: boolean
+  /** URL-ul ORIGINAL al ultimei intrări străine pe care am rescris-o. */
+  landed: string | null
+  restoreUrl: string
+  replaceUrl: (url: string) => void
+  currentUrl: () => string
+}
+let holding: Holding | null = null
 const seen = new WeakMap<Event, PopInfo>()
 
 /** Indexul dintr-o stare de istoric (`null` = lipsă / invalid). */
@@ -176,7 +196,8 @@ function infoOf(e: Event): PopInfo {
   } else if (holding) {
     // Omul a mai traversat cât dialogul e deschis: îl întoarcem acasă pe
     // INDEX. Fără index nu putem — ținem minte că istoricul s-a mișcat, ca
-    // fallback-ul să nu rescrie la acord o intrare străină.
+    // fallback-ul să nu scrie la acord URL-ul cerut de PRIMA traversare pe o
+    // intrare străină.
     kind = 'absorbed'
     const home = holding.home
     if (home != null && to != null) {
@@ -185,7 +206,17 @@ function infoOf(e: Event): PopInfo {
         hist().go(home - to)
       }
     } else {
+      // Bara arată acum URL-ul intrării străine, panoul e tot montat: punem
+      // la loc URL-ul vederii și ținem minte originalul, pentru „Pleacă".
       holding.moved = true
+      const here = holding.currentUrl()
+      if (here === holding.restoreUrl) {
+        // Intrare deja rescrisă de noi: originalul ei nu mai e cunoscut.
+        holding.landed = null
+      } else {
+        holding.landed = here
+        holding.replaceUrl(holding.restoreUrl)
+      }
     }
   } else {
     kind = 'user'
@@ -206,7 +237,12 @@ export interface HoldPopOptions {
   replaceUrl: (url: string) => void
   /** Rutează pe URL-ul din bară (fallback / poziție necunoscută). */
   commit: () => void
+  /** URL-ul din bară (implicit `window.location`). */
+  currentUrl?: () => string
 }
+
+const locationUrl = (): string =>
+  window.location.pathname + window.location.search + window.location.hash
 
 /**
  * Ține un `popstate` de tip `'user'` cât omul decide. Cu index: anulare EXACTĂ
@@ -218,42 +254,62 @@ export function holdPop(e: Event, opts: HoldPopOptions): void {
   const { delta, to } = infoOf(e)
   const settle = (fn: (ok: boolean) => void) =>
     void opts.decision.then(fn, () => fn(false))
+  const hold = (home: number | null): Holding => {
+    const h: Holding = {
+      home,
+      moved: false,
+      landed: null,
+      restoreUrl: opts.restoreUrl,
+      replaceUrl: opts.replaceUrl,
+      currentUrl: opts.currentUrl ?? locationUrl,
+    }
+    holding = h
+    return h
+  }
+  const release = (h: Holding) => {
+    if (holding === h) holding = null
+  }
 
   if (delta != null && delta !== 0 && to != null) {
     const home = to - delta
-    holding = { home, moved: false }
+    const h = hold(home)
     expected = { idx: home, kind: 'restore' }
     hist().go(-delta)
     settle((ok) => {
-      holding = null
-      if (!ok) return
-      const replay = () => {
+      const finish = () => {
+        release(h)
+        if (!ok) return
         const target = home + delta
         // Poziția s-a pierdut (intrare fără index) sau suntem deja acolo:
-        // rutăm pe ce e în bară, fără să mai mișcăm istoricul.
+        // rutăm pe ce e în bară, fără să mai mișcăm istoricul. Intrarea
+        // străină rescrisă cât dialogul era deschis primește URL-ul ei înapoi.
         if (curIdx == null || curIdx === target) {
+          if (curIdx == null && h.landed != null) opts.replaceUrl(h.landed)
           opts.commit()
           return
         }
         expected = { idx: target, kind: 'replay' }
         hist().go(target - curIdx)
       }
-      // Refacerea (sau o întoarcere acasă) e încă în drum: re-aplicăm după ea.
-      if (expected?.kind === 'restore') afterRestore = replay
-      else replay()
+      // Refacerea (sau o întoarcere acasă) e încă în drum: dialogul rămâne
+      // ținut — traversările care aterizează între timp sunt tot întoarse
+      // acasă — și decizia se aplică abia după ce ajungem acolo.
+      if (expected?.kind === 'restore') afterRestore = finish
+      else finish()
     })
     return
   }
 
-  holding = { home: null, moved: false }
+  const h = hold(null)
   opts.replaceUrl(opts.restoreUrl)
   settle((ok) => {
-    const moved = holding?.moved ?? false
-    holding = null
+    release(h)
     if (!ok) return
-    // Dacă istoricul s-a mișcat între timp, intrarea curentă NU e a noastră:
-    // n-o rescriem, rutăm pe ce e în bară.
-    if (!moved) opts.replaceUrl(opts.targetUrl)
+    // Dacă istoricul s-a mișcat între timp, intrarea curentă NU e cea cerută
+    // de prima traversare: nu-i scriem `targetUrl`; îi dăm înapoi URL-ul ei
+    // original (dacă l-am rescris noi) și rutăm pe el.
+    if (!h.moved) opts.replaceUrl(opts.targetUrl)
+    else if (h.landed != null) opts.replaceUrl(h.landed)
     opts.commit()
   })
 }
@@ -267,6 +323,8 @@ export interface GuardedPopOptions {
   replaceUrl: (url: string) => void
   /** Rutează pe URL-ul curent (în App: `setState(parsePath())`). */
   commit: () => void
+  /** URL-ul din bară (implicit `window.location`). */
+  currentUrl?: () => string
 }
 
 /**
@@ -289,6 +347,7 @@ export function guardedPop(e: Event, opts: GuardedPopOptions): 'committed' | 'he
     targetUrl: opts.targetUrl,
     replaceUrl: opts.replaceUrl,
     commit: opts.commit,
+    currentUrl: opts.currentUrl,
   })
   return 'held'
 }
