@@ -27,6 +27,7 @@ import { getTheme } from '../../lib/themes'
 import { makeRestaurant, makeCartItem } from './fixtures'
 import type { CreateOrderArgs } from '../../lib/orders'
 import { readableTextOn } from '../../lib/themes'
+import { T } from '../../lib/publicMenuStrings'
 
 // Lotul C8b: după create_order reușit, sheet-ul cere O DATĂ totalul de server
 // (Happy Hour se aplică la COMMIT). Implicit: payload indisponibil → fallback pe
@@ -356,6 +357,14 @@ describe('PickupCheckoutSheet — refuzul de plan spus pe față', () => {
 //        după un eșec, închiderea revine. Mutația care pică: blocarea pusă abia
 //        DUPĂ create_order (sau fără `finalizingRef = false` în catch → al
 //        doilea control). Control pozitiv: înainte de trimitere ambele închid.
+//   PKW5 create_order care nu răspunde NICIODATĂ: la plafon (20 s) foaia arată
+//        eroarea de REȚEA, închiderea revine, cheia NU se rotește, iar un
+//        răspuns întârziat al cererii abandonate nu cheamă onSuccess și nu
+//        rotește. Mutațiile care pică: fără plafon (nicio eroare, foaia
+//        prizonieră), rotație pe depășire (cheia diferă), răspunsul întârziat
+//        propagat (onSuccess), `finalizingRef` nerestabilit (Escape tace).
+//        Control pozitiv: la 1 ms ÎNAINTEA plafonului nu e nicio eroare și
+//        Escape încă nu închide.
 describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenzia #414)', () => {
   interface Deferred<T> {
     promise: Promise<T>
@@ -472,6 +481,57 @@ describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenz
     await screen.findByRole('alert')
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(3)
+  })
+
+  it('PKW5 create_order agățat → eroare de rețea la plafon, închiderea revine, cheia rămâne; răspunsul întârziat e ignorat', async () => {
+    // Ceas fals DE LA randare: plafonul se armează sincron cu create_order.
+    // Completarea cu fireEvent (sincron) — userEvent așteaptă pe timere.
+    vi.useFakeTimers()
+    try {
+      const onClose = vi.fn()
+      const onSuccess = vi.fn()
+      const created = deferred<{ id: string; short_id: string; status: string; total: number }>()
+      createOrderMock.mockReturnValueOnce(created.promise)
+      renderSheet(onSuccess, '#c8102e', onClose)
+      fireEvent.change(screen.getByPlaceholderText('Ion Popescu'), { target: { value: 'Ana Pop' } })
+      fireEvent.change(screen.getByPlaceholderText('07XX XXX XXX'), { target: { value: '0722000111' } })
+      const slot = screen.getAllByRole('button').find((b) => /^\d{1,2}:\d{2}$/.test(b.textContent ?? ''))
+      if (!slot) throw new Error('niciun slot randat')
+      fireEvent.click(slot)
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      expect(createOrderMock).toHaveBeenCalledTimes(1)
+      const sent = sentKey(0)
+      expect(sent).toBeTruthy()
+
+      // Control pozitiv: cu 1 ms înaintea plafonului cererea e încă „în zbor”.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(19_999)
+      })
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(onClose).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(screen.getByRole('alert')).toHaveTextContent(T('ro', 'err_order_not_sent_network'))
+      expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeEnabled()
+      expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(onClose).toHaveBeenCalledTimes(1)
+
+      // Cererea abandonată ajunge totuși: nimic nu se propagă.
+      await act(async () => {
+        created.resolve({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(statusMock).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
+      expect(createOrderMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

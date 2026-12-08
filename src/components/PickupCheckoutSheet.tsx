@@ -59,6 +59,21 @@ export interface PickupCheckoutProps {
 // de create_order, nu ținem oaspetele pe „Se trimite”.
 const SERVER_TOTAL_WAIT_MS = 4000
 
+// Plafonul lui create_order (recenzia #414). supabase-js n-are timeout pe
+// `rpc`, iar din #414 foaia NU se poate închide cât cererea e în zbor — fără
+// plafon, o conexiune agățată (Wi-Fi captiv, tunel QUIC mort) ține oaspetele
+// pe „Se trimite” fără nicio ieșire. 20 s: create_order e sub o secundă pe
+// rețea bună, iar pe 3G slab un singur RTT + COMMIT cu triggerele amânate
+// (Happy Hour 077, tichete 227) rămâne sub câteva secunde; la 20 s cererea e
+// practic pierdută, dar plafonul nu taie o comandă lentă-dar-vie. La depășire
+// eroarea e de clasa REȚEA (aceeași cheie, deci retrimiterea e dedup-uită pe
+// server dacă prima a ajuns totuși), iar un răspuns întârziat e IGNORAT.
+const CREATE_ORDER_CEILING_MS = 20_000
+
+/** Marcajul intern al depășirii plafonului: `network-error` e recunoscut de
+ *  detecția unică (lib/networkError), deci textul oaspetelui e cel de rețea. */
+const CREATE_ORDER_TIMEOUT_MESSAGE = 'network-error: create_order timeout'
+
 /**
  * Totalul de plătit la ridicare, confirmat de server (lotul C8b). Happy Hour
  * se aplică la COMMIT (trigger amânat, mig 077), deci create_order întoarce
@@ -204,8 +219,19 @@ export default function PickupCheckoutSheet({
     setSubmitting(true)
     setError(null)
     finalizingRef.current = true
+    let ceilingTimer: ReturnType<typeof setTimeout> | undefined
     try {
-      const result = await createOrder({
+      // Cursă cu plafonul: la depășire `Promise.race` s-a decis deja, deci un
+      // răspuns întârziat al cererii abandonate nu mai ajunge NICIODATĂ la
+      // rotație/onSuccess (iar o respingere întârziată nu e „unhandled” —
+      // race-ul i-a atașat handler).
+      const ceiling = new Promise<never>((_, reject) => {
+        ceilingTimer = setTimeout(
+          () => reject(new Error(CREATE_ORDER_TIMEOUT_MESSAGE)),
+          CREATE_ORDER_CEILING_MS,
+        )
+      })
+      const created = createOrder({
         restaurant_id: restaurant.id,
         source: 'pickup',
         table_id: null,
@@ -217,6 +243,8 @@ export default function PickupCheckoutSheet({
         customer_name: name.trim(),
         customer_phone: phoneE164,
       })
+      const result = await Promise.race([created, ceiling])
+      clearTimeout(ceilingTimer)
       // Totalul de plătit la ridicare e al SERVERULUI (lotul C8b): create_order
       // întoarce suma DINAINTEA reducerii, Happy Hour se aplică la COMMIT.
       // confirmedOrderTotal nu aruncă: orice eșec/depășire → totalul întors.
@@ -236,6 +264,10 @@ export default function PickupCheckoutSheet({
       finalizingRef.current = false
       onSuccess(result.short_id, pickupTime || null, total)
     } catch (err) {
+      clearTimeout(ceilingTimer)
+      // Fără rotație și pe depășirea plafonului: retrimiterea pleacă cu
+      // ACEEAȘI cheie, deci dacă cererea abandonată a ajuns totuși, serverul
+      // întoarce comanda existentă în loc să creeze una nouă.
       finalizingRef.current = false
       console.error('[PickupCheckout] error:', err)
       // Hint-urile din create_order (mig 191) + gate-ul de plan (mig 290) +
