@@ -36,6 +36,7 @@ const en: Translation<typeof ro> = {
   undo_title: 'Undo (Ctrl+Z)',
   saved: '✓ Saved',
   saving: 'Saving…',
+  unsaved: 'Unsaved changes',
   err_plan: 'The floor plan is available on the Fiscalizare plan.',
   err_tooLarge: 'The layout is too large. Simplify the floor plan and try again.',
   err_generic: 'Something went wrong while saving. Try again.',

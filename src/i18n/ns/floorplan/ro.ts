@@ -53,6 +53,8 @@ const ro = {
   undo_title: 'Anulează (Ctrl+Z)',
   saved: '✓ Salvat',
   saving: 'Se salvează...',
+  // Lotul C5a: harta are modificări care încă nu sunt salvate.
+  unsaved: 'Modificări nesalvate',
   // Salvarea respinsă: trei clase, deduse din mesajul RPC-ului (care NU ajunge
   // pe ecran în nicio limbă). Numele comercial al planului rămâne „Fiscalizare”.
   err_plan: 'Harta sălii e disponibilă pe planul Fiscalizare.',

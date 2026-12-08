@@ -387,12 +387,22 @@ vi.mock('../../components/LocationsTab', async () => {
 // rulează o singură dată per montare, nu la fiecare randare).
 vi.mock('../../components/FloorPlanEditor', async () => {
   const { createElement, useState: useStateReact } = await import('react')
-  function FloorEditorStub(p: { initialLayout?: unknown; onSaved: (layout: unknown) => void }) {
+  function FloorEditorStub(p: {
+    initialLayout?: unknown
+    onSaved: (layout: unknown) => void
+    onDirtyChange?: (dirty: boolean) => void
+  }) {
     useStateReact(() => {
       ctx.floorMounts.push({ initialLayout: p.initialLayout, onSaved: p.onSaved })
       return null
     })
-    return createElement('div', null, 'stub-harta')
+    return createElement(
+      'div',
+      null,
+      'stub-harta',
+      // Simulează o ciornă nesalvată pe hartă (lotul C5a).
+      createElement('button', { onClick: () => p.onDirtyChange?.(true) }, 'stub-harta-modifica'),
+    )
   }
   return { default: FloorEditorStub }
 })
@@ -414,6 +424,14 @@ vi.mock('../../components/_dashboard/HomeTab', async () => {
 })
 
 import DashboardPage from '../DashboardPage'
+import {
+  askRouteLeave,
+  guardedPop,
+  initHistoryNav,
+  replaceHistoryUrl,
+  setHistoryForTests,
+} from '../../lib/routeLeaveGuard'
+import { FakeHistory, settleHistory } from '../../lib/__tests__/fakeHistory'
 import { UiLangScope } from '../../i18n/UiLangContext'
 import { preloadNamespace } from '../../i18n/core'
 import { dashboardNs } from '../../i18n/ns/dashboard'
@@ -538,6 +556,9 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  // Starea gărzii de Back/Forward e la nivel de modul: un dialog lăsat deschis
+  // de un test nu are voie să „absoarbă" traversările următorului.
+  setHistoryForTests(null)
   homeProps.upsell = undefined
   ctx.memberships = [membership('rest-1', 'owner')]
   ctx.founderViewId = null
@@ -1192,5 +1213,257 @@ describe('DashboardPage — selectorul de restaurant cu Setări nesalvate (lotul
     await waitFor(() => expect(title()).toHaveTextContent('Acasă'))
     await settle()
     expect(dialog.calls).toBe(2)
+  })
+})
+
+// Lotul C5a — harta sălii cu modificări nesalvate. Editorul (FloorPlanEditor)
+// raportează ciorna prin `onDirtyChange`; panoul o păzește ca pe Setări.
+//   C5A-DS1 hartă modificată + click pe alt grup → întâi confirmarea, cu textul
+//        HĂRȚII (nu al Setărilor); la „Rămân pe hartă" editorul rămâne montat,
+//        la „Pleacă" ajungi pe Rapoarte. Control pozitiv: fără modificări,
+//        click-ul pleacă direct, fără dialog. Mutația care pică: `onDirtyChange`
+//        netrimis editorului sau garda `leavesDirtyFloor` scoasă din `setTab`.
+//   C5A-DS2 Back (`popstate`) cu harta modificată → dialog, URL-ul refăcut pe
+//        `?tab=arhitectura`, harta rămâne. Mutația care pică: garda scoasă din
+//        ascultătorul de popstate.
+//   C5A-DS3 selectorul de restaurant cu harta modificată → dialogul hărții (cu
+//        numele localului nou), fără `setActive` până la acord; la acord,
+//        `setActive` o dată. Mutația care pică: `hasUnsavedFloor()` scos din
+//        `switchRestaurant` (editorul, cu `key={restaurant.id}`, se remonta
+//        tăcut cu harta celuilalt local).
+//   C5A-DS4 (recenzia CodeRabbit pe #416) FALLBACK — intrare FĂRĂ index de
+//        poziție în `history.state`: Back cu harta modificată NU adaugă
+//        intrări în istoric: refacerea URL-ului și, după „Pleacă", revenirea pe
+//        URL-ul EXACT cerut sunt `replaceUrl` (aceeași intrare), deci
+//        `history.length` rămâne neschimbat și Forward-ul nu se pierde.
+//        Control pozitiv: după acord ajungi pe Rapoarte, cu URL-ul cerut.
+//        Mutația care pică: refacerea prin `navigate` (pushState) în
+//        ascultătorul de popstate — ramura comună Setări/hartă.
+//   C5A-DS5 (recenzia CodeRabbit pe #416) Back/Forward care IESE din
+//        /dashboard (ex. spre /m/:slug) e rutat de AppRouter, care consultă
+//        garda panoului (`askRouteLeave`, lib/routeLeaveGuard.ts) înainte să-l
+//        demonteze. Cu harta modificată garda cere confirmarea HĂRȚII și dă
+//        URL-ul de pus la loc (`?tab=arhitectura`); ascultătorul propriu al
+//        panoului NU deschide un al doilea dialog pe URL-ul străin; la
+//        „Pleacă" decizia e `true`. Control pozitiv: fără modificări garda
+//        întoarce `null` (traversarea trece direct); după demontare, la fel.
+//        Mutația care pică: `setRouteLeaveGuard` neînregistrat în DashboardPage
+//        (App demonta panoul cu ciornă cu tot).
+//   C5A-DS6 (urmarea recenziei pe #416) Back ÎN panou cu index de poziție:
+//        „Rămân" ne întoarce cu `history.go(+1)` pe hartă, iar intrarea
+//        vizitată își PĂSTREAZĂ URL-ul (`?tab=billing`); „Pleacă" re-aplică
+//        traversarea și ajungi pe intrarea cerută, cu URL-ul ei ORIGINAL
+//        (`?tab=billing`, nu reconstruit în `?tab=settings-account`).
+//        Mutația care pică: `holdPop` înlocuit cu refacerea prin `replaceUrl`
+//        (comportamentul vechi: intrarea vizitată primea URL-ul hărții).
+//   C5A-DS7 Forward care IESE din panou (ascultător ca în AppRouter, prin
+//        `guardedPop`): „Rămân" → înapoi pe hartă, nicio rutare, URL-urile
+//        intacte; „Pleacă" → ajungi pe /m/bistro, rutat o singură dată.
+//        Mutația care pică: re-aplicarea scoasă (rămâi pe hartă după acord).
+describe('DashboardPage — harta sălii cu modificări nesalvate (lotul C5a)', () => {
+  const switcher = () => screen.getByRole('combobox', { name: 'Alege restaurantul' })
+  const setActiveCalls = (id: string) => ctx.calls.filter((c) => c === `setActive:${id}`).length
+  const settle = () =>
+    act(async () => {
+      await new Promise<void>((r) => setTimeout(r, 0))
+    })
+  const openFloor = async (restaurantIds?: string[]) => {
+    const view = await renderDashboard('pro', {
+      url: '/dashboard?tab=arhitectura',
+      anchor: false,
+      restaurantIds,
+    })
+    expect(await screen.findByText('stub-harta')).toBeInTheDocument()
+    return view
+  }
+
+  it('C5A-DS1: hartă modificată + alt tab → confirmarea hărții; control: nemodificată pleacă direct', async () => {
+    const user = userEvent.setup()
+    // Control pozitiv: fără modificări, Rapoarte se deschide fără dialog.
+    const first = await openFloor()
+    await user.click(within(nav()).getByRole('button', { name: /Rapoarte/ }))
+    expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
+    expect(dialog.calls).toBe(0)
+    first.unmount()
+
+    await openFloor()
+    await user.click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    await user.click(within(nav()).getByRole('button', { name: /Rapoarte/ }))
+    expect(dialog.calls).toBe(1)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(dialog.last?.cancelLabel).toBe('Rămân pe hartă')
+    await act(async () => dialog.resolve?.(false))
+    await settle()
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    expect(screen.queryByText('stub-vanzari')).toBeNull()
+
+    await user.click(within(nav()).getByRole('button', { name: /Rapoarte/ }))
+    expect(dialog.calls).toBe(2)
+    await act(async () => dialog.resolve?.(true))
+    expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
+  })
+
+  it('C5A-DS2: Back cu harta modificată cere confirmare; URL-ul revine pe hartă', async () => {
+    await openFloor()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    act(() => {
+      window.history.replaceState({}, '', '/dashboard')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(dialog.calls).toBe(1)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    expect(window.location.search).toBe('?tab=arhitectura')
+    await act(async () => dialog.resolve?.(false))
+    await settle()
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+  })
+
+  it('C5A-DS3: harta modificată + alt restaurant → întâi dialogul hărții; la acord comuți o dată', async () => {
+    const user = userEvent.setup()
+    await openFloor(['rest-1', 'rest-2'])
+    await user.click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+
+    await user.selectOptions(switcher(), 'rest-2')
+    expect(dialog.calls).toBe(1)
+    expect(setActiveCalls('rest-2')).toBe(0)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(dialog.last?.description).toContain('Bistro rest-2')
+    expect(dialog.last?.description).toContain('hărții')
+    await act(async () => dialog.resolve?.(false))
+    await settle()
+    expect(setActiveCalls('rest-2')).toBe(0)
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+
+    await user.selectOptions(switcher(), 'rest-2')
+    expect(dialog.calls).toBe(2)
+    await act(async () => dialog.resolve?.(true))
+    await waitFor(() => expect(setActiveCalls('rest-2')).toBe(1))
+  })
+
+  it('C5A-DS4: Back cu harta modificată nu adaugă intrări în istoric', async () => {
+    await openFloor()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    const before = window.history.length
+    act(() => {
+      window.history.replaceState({}, '', '/dashboard?tab=raport')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(dialog.calls).toBe(1)
+    expect(window.location.search).toBe('?tab=arhitectura')
+    expect(window.history.length).toBe(before)
+    await act(async () => dialog.resolve?.(true))
+    expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
+    expect(window.location.search).toBe('?tab=raport')
+    expect(window.history.length).toBe(before)
+  })
+
+  it('C5A-DS5: Back/Forward în afara panoului trece prin garda hărții', async () => {
+    // Control pozitiv: hartă nemodificată → nimic de întrebat.
+    const view = await openFloor()
+    expect(askRouteLeave()).toBeNull()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    // Browserul a mutat URL-ul pe /m/:slug: ascultătorul panoului îl ignoră.
+    act(() => {
+      window.history.replaceState({}, '', '/m/bistro')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(dialog.calls).toBe(0)
+
+    // App consultă garda înainte să ruteze (dialogul e doar un mock: fără act).
+    const held = askRouteLeave()
+    if (!held) throw new Error('garda panoului trebuia să întrebe')
+    expect(held.restoreUrl).toBe('/dashboard?tab=arhitectura')
+    expect(dialog.calls).toBe(1)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    await act(async () => dialog.resolve?.(true))
+    await expect(held.decision).resolves.toBe(true)
+    // După acord ciorna e considerată abandonată: nimic de întrebat.
+    expect(askRouteLeave()).toBeNull()
+
+    view.unmount()
+    expect(askRouteLeave()).toBeNull()
+  })
+
+  const installFakeHistory = (urls: string[], index: number) => {
+    const fake = FakeHistory.indexed(urls, index, true)
+    setHistoryForTests(fake)
+    initHistoryNav()
+    fake.dispatch = (e) => window.dispatchEvent(e)
+    return fake
+  }
+  const settleNav = () => act(async () => settleHistory())
+
+  it('C5A-DS6: Back în panou cu index — anulare și re-aplicare exacte', async () => {
+    await openFloor()
+    const urls = ['/dashboard?tab=billing', '/dashboard?tab=arhitectura']
+    const fake = installFakeHistory(urls, 1)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+
+    act(() => fake.traverse(-1))
+    expect(dialog.calls).toBe(1)
+    await settleNav()
+    expect(fake.index).toBe(1)
+    expect(window.location.search).toBe('?tab=arhitectura')
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    await act(async () => dialog.resolve?.(false))
+    await settleNav()
+    expect(fake.index).toBe(1)
+    expect(fake.urls()).toEqual(urls)
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+
+    act(() => fake.traverse(-1))
+    expect(dialog.calls).toBe(2)
+    await settleNav()
+    await act(async () => dialog.resolve?.(true))
+    await settleNav()
+    expect(fake.index).toBe(0)
+    expect(window.location.search).toBe('?tab=billing')
+    expect(await screen.findByText('stub-setari-account')).toBeInTheDocument()
+    expect(fake.urls()).toEqual(urls)
+    expect(fake.goCalls).toEqual([1, 1, -1])
+  })
+
+  it('C5A-DS7: Forward în afara panoului — „Rămân" fără rutare, „Pleacă" pe /m/bistro', async () => {
+    await openFloor()
+    const urls = ['/dashboard?tab=arhitectura', '/m/bistro']
+    const fake = installFakeHistory(urls, 0)
+    const commits: string[] = []
+    // Ascultătorul din AppRouter, cu rutarea înlocuită de o consemnare.
+    const appPop = (e: Event) =>
+      guardedPop(e, {
+        leaving: window.location.pathname !== '/dashboard',
+        targetUrl: window.location.pathname + window.location.search,
+        replaceUrl: replaceHistoryUrl,
+        commit: () => commits.push(window.location.pathname + window.location.search),
+      })
+    window.addEventListener('popstate', appPop)
+    try {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+      act(() => fake.traverse(1))
+      expect(dialog.calls).toBe(1)
+      expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+      await settleNav()
+      expect(fake.index).toBe(0)
+      expect(window.location.search).toBe('?tab=arhitectura')
+      await act(async () => dialog.resolve?.(false))
+      await settleNav()
+      expect(commits).toEqual([])
+      expect(fake.urls()).toEqual(urls)
+      expect(screen.getByText('stub-harta')).toBeInTheDocument()
+
+      act(() => fake.traverse(1))
+      expect(dialog.calls).toBe(2)
+      await settleNav()
+      await act(async () => dialog.resolve?.(true))
+      await settleNav()
+      expect(fake.index).toBe(1)
+      expect(commits).toEqual(['/m/bistro'])
+      expect(fake.urls()).toEqual(urls)
+    } finally {
+      window.removeEventListener('popstate', appPop)
+    }
   })
 })

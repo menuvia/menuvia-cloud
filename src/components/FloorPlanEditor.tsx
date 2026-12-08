@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react'
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { D } from '../lib/constants'
 import { supabase } from '../lib/supabase'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -191,6 +191,10 @@ interface FloorPlanEditorProps {
   // Limba de BAZĂ a meniului (`menuBaseLang(restaurant.language)`): numele
   // propuse pentru etajele și zonele noi sunt date văzute de oaspete.
   baseLang?: string
+  // Lotul C5a: harta are modificări nesalvate (ciornă ≠ ultima hartă salvată).
+  // Panoul o folosește ca să ceară confirmare înainte de a demonta editorul
+  // (alt tab, alt restaurant, Back) — același tipar ca Setările.
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 export default function FloorPlanEditor({
@@ -199,6 +203,7 @@ export default function FloorPlanEditor({
   onSaved,
   timeZone = DEFAULT_RESTAURANT_TZ,
   baseLang = 'ro',
+  onDirtyChange,
 }: FloorPlanEditorProps) {
   // Sus, înaintea oricărui return: ambele namespace-uri ale editorului.
   const ft = useT(floorplanNs)
@@ -207,6 +212,22 @@ export default function FloorPlanEditor({
   const [floors, setFloors] = useState<Floor[]>(
     () => initialLayout?.floors ?? [emptyFloor(names.ground)],
   )
+  // Lotul C5a: ultima hartă CONFIRMATĂ de server (sau cea de la montare),
+  // serializată. „Nesalvat" = ciorna diferă de ea; o anulare (undo) până la
+  // starea salvată nu mai e nesalvată. NU se resincronizează din
+  // `initialLayout`: o reîncărcare a listei de restaurante nu are voie să
+  // rescrie ciorna (inițializatoarele de mai sus rulează doar la montare).
+  const [savedJson, setSavedJson] = useState(() => JSON.stringify(floors))
+  const draftJson = useMemo(() => JSON.stringify(floors), [floors])
+  // Harta TRIMISĂ cât RPC-ul de salvare e în zbor (null = nicio salvare în
+  // curs). Recenzia CodeRabbit pe #416: salvat A, trimis B, apoi undo la A
+  // înainte de răspuns — comparația doar cu `savedJson` spunea „curat", deci
+  // panoul lăsa omul să plece fără întrebare, iar succesul întârziat scria B
+  // în restaurant. Cât o salvare e în curs, ciorna e curată DOAR dacă e și
+  // harta salvată, și harta trimisă; fără salvare în curs, undo-ul până la
+  // harta salvată rămâne curat.
+  const [pendingJson, setPendingJson] = useState<string | null>(null)
+  const dirty = draftJson !== savedJson || (pendingJson != null && draftJson !== pendingJson)
   const [fi, setFi] = useState(0)
   const [tool, setTool] = useState<ToolType>('select')
   const [shape, setShape] = useState<TableShape>('round')
@@ -243,6 +264,9 @@ export default function FloorPlanEditor({
   const [realTables, setRealTables] = useState<{ id: string; name: string }[]>([])
   const [liveStatus, setLiveStatus] = useState<Record<string, TableStatus>>({})
   const [saving, setSaving] = useState(false)
+  // Gardă SINCRONĂ contra dublului click: `disabled={saving}` intră abia la
+  // randarea următoare (lotul C5a).
+  const savingRef = useRef(false)
   const [savedOk, setSavedOk] = useState(false)
   // Eroarea de salvare afișată inline în header (fostul window.alert) — se
   // șterge la următorul save reușit sau la reîncercare.
@@ -486,6 +510,12 @@ export default function FloorPlanEditor({
       ) {
         return
       }
+      // Nici cât e deschis un dialog modal (ex. „Ai modificări nesalvate pe
+      // harta sălii"): dialogul lasă editorul montat dedesubt, iar Delete
+      // ștergea masa selectată din spatele lui, Ctrl+Z schimba ciorna pe care
+      // omul tocmai decidea s-o păstreze (recenzia CodeRabbit pe #416). Orice
+      // `aria-modal` deschis înseamnă că tastatura aparține dialogului.
+      if (document.querySelector('[aria-modal="true"]')) return
       if (e.key === 'Delete' || e.key === 'Backspace') delSel()
       if (e.key === 'r' && sel) rotateSel()
       if ((e.metaKey || e.ctrlKey) && e.key === 'z') {
@@ -497,16 +527,51 @@ export default function FloorPlanEditor({
     return () => window.removeEventListener('keydown', handler)
   }, [delSel, rotateSel, undo, sel])
 
+  // Starea „nesalvat" urcă spre panou; la demontare editorul nu mai are nimic
+  // de pierdut (oglinda SettingsTab).
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
+  // Reîncărcarea / închiderea paginii cu harta modificată cere confirmarea
+  // browserului — singura ieșire pe care panoul n-o vede (lotul C5a).
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
+
   const handleSave = async () => {
+    if (savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     // Curăță eroarea anterioară la fiecare reîncercare.
     setSaveError(null)
     const payload: FloorLayout = { floors, version: 1, savedAt: new Date().toISOString() }
-    const { error } = await supabase.rpc('save_floor_layout', {
-      p_restaurant_id: restaurantId,
-      p_layout: payload,
-    })
-    setSaving(false)
+    // Ce am TRIMIS devine harta salvată: o modificare făcută cât RPC-ul e în
+    // zbor rămâne nesalvată (lotul C5a).
+    const sentJson = draftJson
+    setPendingJson(sentJson)
+    let error: { message?: string } | null
+    try {
+      const res = await supabase.rpc('save_floor_layout', {
+        p_restaurant_id: restaurantId,
+        p_layout: payload,
+      })
+      error = res.error
+    } catch (e) {
+      // O respingere de transport NU are voie să lase butonul blocat pe
+      // „Se salvează…"; ciorna rămâne neatinsă, ca la orice eșec.
+      error = { message: e instanceof Error ? e.message : '' }
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+      setPendingJson(null)
+    }
     if (error) {
       // Nu mai înghițim eroarea în tăcere (audit P2): gate de plan respins, RLS denial sau
       // layout prea mare trebuie să fie vizibile, altfel userul crede că a salvat.
@@ -523,7 +588,9 @@ export default function FloorPlanEditor({
       setSaveError(kind)
       return
     }
-    // Doar pe succes: o salvare respinsă NU are voie să schimbe harta din listă.
+    // Doar pe succes: o salvare respinsă NU are voie să schimbe harta din listă
+    // și nici să marcheze ciorna drept salvată.
+    setSavedJson(sentJson)
     onSaved(payload)
     setSavedOk(true)
     setSaveError(null)
@@ -674,6 +741,11 @@ export default function FloorPlanEditor({
         <div style={{ minWidth: 0, flex: '1 1 auto' }}>
           <p style={{ color: D.t3, fontSize: '0.72rem', marginTop: 2 }}>
             {ft.tp('stats_tables', totalTables)} · {ft.tp('stats_seats', totalSeats)}
+            {/* Lotul C5a: ciorna diferă de harta salvată (pe rândul cifrelor, ca
+                bara de acțiuni să nu se lățească pe mobil). */}
+            {dirty && !saving ? (
+              <span style={{ color: D.gold }}> · {ft.t('unsaved')}</span>
+            ) : null}
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
@@ -712,7 +784,7 @@ export default function FloorPlanEditor({
             <Icon name="history" size={16} />
           </button>
           <button
-            onClick={handleSave}
+            onClick={() => void handleSave()}
             disabled={saving}
             // minWidth fix ca butonul să nu-și schimbe lățimea între „Salvează" și „Se salvează...".
             style={btn({ background: D.gold, color: '#000', opacity: saving ? 0.7 : 1, minWidth: 104 })}
