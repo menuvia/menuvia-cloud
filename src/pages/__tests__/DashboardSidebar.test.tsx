@@ -424,6 +424,7 @@ vi.mock('../../components/_dashboard/HomeTab', async () => {
 })
 
 import DashboardPage from '../DashboardPage'
+import { askRouteLeave } from '../../lib/routeLeaveGuard'
 import { UiLangScope } from '../../i18n/UiLangContext'
 import { preloadNamespace } from '../../i18n/core'
 import { dashboardNs } from '../../i18n/ns/dashboard'
@@ -1227,6 +1228,16 @@ describe('DashboardPage — selectorul de restaurant cu Setări nesalvate (lotul
 //        Control pozitiv: după acord ajungi pe Rapoarte, cu URL-ul cerut.
 //        Mutația care pică: refacerea prin `navigate` (pushState) în
 //        ascultătorul de popstate — ramura comună Setări/hartă.
+//   C5A-DS5 (recenzia CodeRabbit pe #416) Back/Forward care IESE din
+//        /dashboard (ex. spre /m/:slug) e rutat de AppRouter, care consultă
+//        garda panoului (`askRouteLeave`, lib/routeLeaveGuard.ts) înainte să-l
+//        demonteze. Cu harta modificată garda cere confirmarea HĂRȚII și dă
+//        URL-ul de pus la loc (`?tab=arhitectura`); ascultătorul propriu al
+//        panoului NU deschide un al doilea dialog pe URL-ul străin; la
+//        „Pleacă" decizia e `true`. Control pozitiv: fără modificări garda
+//        întoarce `null` (traversarea trece direct); după demontare, la fel.
+//        Mutația care pică: `setRouteLeaveGuard` neînregistrat în DashboardPage
+//        (App demonta panoul cu ciornă cu tot).
 describe('DashboardPage — harta sălii cu modificări nesalvate (lotul C5a)', () => {
   const switcher = () => screen.getByRole('combobox', { name: 'Alege restaurantul' })
   const setActiveCalls = (id: string) => ctx.calls.filter((c) => c === `setActive:${id}`).length
@@ -1323,5 +1334,34 @@ describe('DashboardPage — harta sălii cu modificări nesalvate (lotul C5a)', 
     expect(await screen.findByText('stub-vanzari')).toBeInTheDocument()
     expect(window.location.search).toBe('?tab=raport')
     expect(window.history.length).toBe(before)
+  })
+
+  it('C5A-DS5: Back/Forward în afara panoului trece prin garda hărții', async () => {
+    // Control pozitiv: hartă nemodificată → nimic de întrebat.
+    const view = await openFloor()
+    expect(askRouteLeave()).toBeNull()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-harta-modifica' }))
+    // Browserul a mutat URL-ul pe /m/:slug: ascultătorul panoului îl ignoră.
+    act(() => {
+      window.history.replaceState({}, '', '/m/bistro')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(dialog.calls).toBe(0)
+
+    // App consultă garda înainte să ruteze (dialogul e doar un mock: fără act).
+    const held = askRouteLeave()
+    if (!held) throw new Error('garda panoului trebuia să întrebe')
+    expect(held.restoreUrl).toBe('/dashboard?tab=arhitectura')
+    expect(dialog.calls).toBe(1)
+    expect(dialog.last?.title).toBe('Ai modificări nesalvate pe harta sălii')
+    expect(screen.getByText('stub-harta')).toBeInTheDocument()
+    await act(async () => dialog.resolve?.(true))
+    await expect(held.decision).resolves.toBe(true)
+    // După acord ciorna e considerată abandonată: nimic de întrebat.
+    expect(askRouteLeave()).toBeNull()
+
+    view.unmount()
+    expect(askRouteLeave()).toBeNull()
   })
 })

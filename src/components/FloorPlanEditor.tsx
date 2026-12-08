@@ -510,6 +510,12 @@ export default function FloorPlanEditor({
       ) {
         return
       }
+      // Nici cât e deschis un dialog modal (ex. „Ai modificări nesalvate pe
+      // harta sălii"): dialogul lasă editorul montat dedesubt, iar Delete
+      // ștergea masa selectată din spatele lui, Ctrl+Z schimba ciorna pe care
+      // omul tocmai decidea s-o păstreze (recenzia CodeRabbit pe #416). Orice
+      // `aria-modal` deschis înseamnă că tastatura aparține dialogului.
+      if (document.querySelector('[aria-modal="true"]')) return
       if (e.key === 'Delete' || e.key === 'Backspace') delSel()
       if (e.key === 'r' && sel) rotateSel()
       if ((e.metaKey || e.ctrlKey) && e.key === 'z') {

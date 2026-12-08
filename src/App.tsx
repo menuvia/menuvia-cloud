@@ -9,6 +9,7 @@ import { browserChromeLang, chromeT } from './i18n/chrome'
 import { useDocumentLang } from './hooks/useDocumentLang'
 import { supabase, SUPABASE_CONFIGURED } from './lib/supabase'
 import { ROUTE_CHANGE_EVENT } from './lib/routeEvents'
+import { guardedPop } from './lib/routeLeaveGuard'
 import { CheckoutError, describeCheckoutFailure, readCheckoutUrl } from './lib/checkout'
 import { getStoredReferral, getVisitorId, resolvePendingReferral } from './lib/affiliate'
 import { useRestaurants } from './hooks/useData'
@@ -416,7 +417,19 @@ function AppRouter() {
   }
 
   useEffect(() => {
-    const h = () => setState(parsePath())
+    // Back/Forward care iese din panou trece întâi prin garda panoului
+    // (lib/routeLeaveGuard.ts, lotul C5a): cu harta sălii / Setările
+    // nesalvate, URL-ul se pune la loc, panoul rămâne montat și omul e
+    // întrebat; la „Pleacă" traversarea continuă. Butoanele explicite
+    // („Vezi meniul" etc.) trec prin `navigate`, NU pe aici — nu se păzesc.
+    const h = () =>
+      guardedPop({
+        leaving: window.location.pathname !== '/dashboard',
+        targetUrl: window.location.pathname + window.location.search + window.location.hash,
+        currentUrl: () => window.location.pathname + window.location.search + window.location.hash,
+        replaceUrl: (url) => window.history.replaceState({}, '', url),
+        commit: () => setState(parsePath()),
+      })
     window.addEventListener('popstate', h)
     return () => window.removeEventListener('popstate', h)
   }, [])

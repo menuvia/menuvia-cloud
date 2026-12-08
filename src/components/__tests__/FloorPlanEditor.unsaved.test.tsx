@@ -30,8 +30,14 @@
 //        după succes (ciorna A ≠ harta salvată B). Control pozitiv: undo la
 //        harta salvată FĂRĂ salvare în curs → curat. Mutația care pică: `dirty`
 //        comparat doar cu `savedJson` (fără `pendingJson`).
+//   C5A-FE8 (recenzia CodeRabbit pe #416) cât dialogul de confirmare e
+//        deschis (editorul rămâne montat dedesubt), Delete / Ctrl+Z / „r" NU
+//        ating ciorna: masa selectată rămâne, ciorna rămâne nesalvată. Control
+//        pozitiv: după închiderea dialogului, Ctrl+Z anulează și Delete șterge
+//        masa. Mutația care pică: garda `[aria-modal="true"]` scoasă din
+//        ascultătorul de tastatură.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { FloorLayout } from '../../lib/floorPlan'
 
@@ -54,6 +60,8 @@ vi.mock('../../lib/supabase', () => {
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }))
 
 import FloorPlanEditor from '../FloorPlanEditor'
+import { ConfirmRoot } from '../ui/ConfirmDialog'
+import { confirm as confirmDialog } from '../ui/confirm'
 
 const LAYOUT: FloorLayout = {
   floors: [
@@ -266,5 +274,48 @@ describe('FloorPlanEditor — modificări nesalvate (lotul C5a)', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(lastDirty(onDirty)).toBe(true)
     expect(screen.getByText(UNSAVED)).toBeInTheDocument()
+  })
+
+  it('C5A-FE8: cu dialogul de confirmare deschis, scurtăturile nu ating ciorna', async () => {
+    const onDirty = vi.fn()
+    const view = render(
+      <>
+        <ConfirmRoot />
+        <FloorPlanEditor restaurantId="r1" initialLayout={LAYOUT} onSaved={vi.fn()} onDirtyChange={onDirty} />
+      </>,
+    )
+    const tableEl = () => view.container.querySelector('div[style*="left: 100px"][style*="top: 100px"]')
+    expect(tableEl()).not.toBeNull()
+    fireEvent.mouseDown(tableEl() as Element, { clientX: 120, clientY: 120 })
+    fireEvent.mouseUp(tableEl() as Element)
+    fireEvent.keyDown(window, { key: 'r' })
+    expect(lastDirty(onDirty)).toBe(true)
+
+    let answer: boolean | undefined
+    act(() => {
+      void confirmDialog({ title: 'Ai modificări nesalvate pe harta sălii' }).then((v) => {
+        answer = v
+      })
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Ai modificări nesalvate pe harta sălii' })
+    const inDialog = within(dialog).getAllByRole('button')[0]
+    fireEvent.keyDown(inDialog, { key: 'Delete' })
+    fireEvent.keyDown(inDialog, { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    // Masa e tot acolo, iar undo-ul nu a readus harta salvată.
+    expect(tableEl()).not.toBeNull()
+    expect(lastDirty(onDirty)).toBe(true)
+
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Anulează' }))
+    await waitFor(() => expect(answer).toBe(false))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // Control pozitiv: fără dialog, scurtăturile lucrează.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(lastDirty(onDirty)).toBe(false)
+    fireEvent.keyDown(window, { key: 'Delete' })
+    expect(tableEl()).toBeNull()
+    expect(lastDirty(onDirty)).toBe(true)
   })
 })

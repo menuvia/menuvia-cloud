@@ -94,6 +94,7 @@ import { commonNs } from '../i18n/ns/common'
 import { navGroupLabelKey, navLabelKey } from '../i18n/navLabels'
 import { staffLocale } from '../i18n/format'
 import { useUiLang } from '../i18n/UiLangContext'
+import { setRouteLeaveGuard, type RouteLeaveGuard } from '../lib/routeLeaveGuard'
 
 interface ProductLimitReason {
   plan: string
@@ -645,6 +646,7 @@ export default function DashboardPage({
   }
   // Ascultătorul de `popstate` citește ultima variantă a funcțiilor de mai sus.
   const popHandlerRef = useRef<(next: Tab) => void>(() => {})
+  const leaveGuardRef = useRef<RouteLeaveGuard>(() => null)
   useEffect(() => {
     navigateRef.current = navigate
     popHandlerRef.current = (next: Tab) => {
@@ -674,10 +676,33 @@ export default function DashboardPage({
       }
       setTabState(next)
     }
+    // Back/Forward care iese din /dashboard (ex. Forward spre /m/:slug după
+    // „Vezi meniul" + Back) îl rutează AppRouter, care ar demonta panoul cu
+    // ciornă cu tot: App consultă garda asta înainte (lib/routeLeaveGuard.ts,
+    // recenzia CodeRabbit pe #416). Același dialog ca la ieșirea din tab.
+    leaveGuardRef.current = () => {
+      const copy = hasUnsavedSettings()
+        ? leaveSettingsCopy
+        : hasUnsavedFloor()
+          ? leaveFloorCopy
+          : null
+      if (!copy) return null
+      return {
+        restoreUrl: dashboardPathFor(shownTabRef.current),
+        decision: askDiscardSettings(copy).then((ok) => {
+          if (ok) {
+            settingsDirtyRef.current = false
+            floorDirtyRef.current = false
+          }
+          return ok
+        }),
+      }
+    }
   })
+  useEffect(() => setRouteLeaveGuard(() => leaveGuardRef.current()), [])
 
   // Back/Forward: tab-ul urmează URL-ul. Doar cât suntem pe /dashboard — la
-  // ieșirea din panou App demontează pagina oricum.
+  // ieșirea din panou garda de mai sus întreabă înainte ca App să demonteze.
   useEffect(() => {
     const onPop = () => {
       if (window.location.pathname !== '/dashboard') return
