@@ -1744,9 +1744,11 @@ interface WaiterReservationsSectionProps {
   onSeat: (r: Reservation, tableId: string) => void
   onNoShow: (r: Reservation) => void
   onFinish: (r: Reservation) => void
-  /** Rezervările cu „Așezat” încă în aer: „Finalizează” e blocat pe ele. */
-  seatingIds: ReadonlySet<string>
   tablesLoadError: { err: unknown } | null
+  /** Rezervările cu „Așezat” încă în aer: „Finalizează” e blocat pe ele.
+   *  Stă ULTIMUL: un `ReadonlySet<string>` urmat de `nume: {` e citit de
+   *  scanerul SK5 ca text JSX (fals pozitiv). */
+  seatingIds: ReadonlySet<string>
 }
 
 function WaiterReservationsSection({

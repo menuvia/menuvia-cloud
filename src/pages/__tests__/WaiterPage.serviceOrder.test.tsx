@@ -347,6 +347,9 @@ describe('WaiterPage — rezervările zilei pliate pe următoarele 2 ore (lotul 
     // așezarea reușește → „Finalizează” pe LATE se deblochează
     pending.ok?.()
     await vi.waitFor(() => expect(finish).not.toBeDisabled())
+    // click-ul pe SEATED a deschis fereastra de dublu-tap pe listă (ceasul e
+    // înghețat): o trecem din nou, ca doar garda de așezare să fie în joc
+    vi.setSystemTime(new Date(NOW + 2 * STAFF_TAP_GUARD_MS + 200))
     fireEvent.click(finish)
     expect(updateStatus).toHaveBeenCalledWith('LATE', 'completed')
     expect(h.toast.error).not.toHaveBeenCalled()
