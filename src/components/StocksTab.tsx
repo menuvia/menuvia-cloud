@@ -578,7 +578,13 @@ function IngredientsSection({
           {prefs.filter !== 'low' && (
             <button
               type="button"
-              onClick={() => updatePrefs({ filter: 'low' })}
+              onClick={() => {
+                // Bannerul promite EXACT ingredientele numărate în el: o căutare
+                // activă ar ascunde o parte din ele (sau pe toate), deci aici se
+                // golește. Butoanele de filtru obișnuite rămân cumulative cu ea.
+                setQuery('')
+                updatePrefs({ filter: 'low' })
+              }}
               style={btn({
                 background: 'transparent',
                 color: D.amber,

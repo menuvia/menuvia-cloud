@@ -11,6 +11,11 @@
 //         ar porni filtrat).
 //   C4F9  „Arată toate” din starea goală resetează căutarea ȘI filtrul.
 //         Mutația care pică: butonul golește doar căutarea.
+//   C4F10 cu o căutare activă („faina”), „Arată doar acestea” din bannerul de
+//         prag arată TOATE ingredientele numărate în el (Lapte) și golește
+//         căutarea. Mutația care pică: onClick-ul bannerului fără `setQuery('')`
+//         (lista rămâne goală). Control pozitiv: înainte de click, căutarea
+//         chiar ascunde Laptele; după, filtrul „sub minim” e cel activ.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -123,5 +128,25 @@ describe('StocksTab — lista de ingrediente (C4f)', () => {
     expect(screen.getByText('Zahăr')).toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Caută în ingrediente' })).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Toate' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('C4F10 bannerul de prag golește căutarea ca să arate toate ingredientele numărate', async () => {
+    const user = userEvent.setup()
+    render(<StocksTab restaurantId="r1" showVat={false} />)
+    expect(await screen.findByText('Făină')).toBeInTheDocument()
+    const search = screen.getByRole('searchbox', { name: 'Caută în ingrediente' })
+    await user.type(search, 'faina')
+    // Control pozitiv: căutarea chiar ascunde cardul ingredientului sub prag.
+    // Bannerul îl numește și el („Lapte” exact, fiind singurul), deci numărăm
+    // relativ la ce rămâne vizibil acum — doar bannerul.
+    expect(card('Făină')).toHaveLength(1)
+    const bannerOnly = card('Lapte').length
+
+    await user.click(screen.getByRole('button', { name: 'Arată doar acestea' }))
+    expect(card('Lapte')).toHaveLength(bannerOnly + 1)
+    expect(card('Făină')).toHaveLength(0)
+    expect(card('Zahăr')).toHaveLength(0)
+    expect(screen.getByRole('searchbox', { name: 'Caută în ingrediente' })).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Sub minim (1)' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
