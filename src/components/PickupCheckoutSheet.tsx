@@ -123,14 +123,18 @@ export default function PickupCheckoutSheet({
   const idemScope = String(restaurant.slug ?? restaurant.id ?? 'pickup')
   const idempotencyKeyRef = useRef<string>(getPickupIdempotencyKey(idemScope))
 
-  // Comanda E creată și așteptăm totalul de server (≤ SERVER_TOTAL_WAIT_MS):
-  // foaia NU se poate închide (recenzia CodeRabbit pe #414). Închisă acum,
-  // oaspetele ar putea umple alt coș, iar confirmarea întârziată l-ar goli pe
-  // acela. Fereastra e plafonată, deci blocarea nu poate ține oaspetele captiv.
+  // De la „Trimite” până la onSuccess (create_order în zbor + citirea totalului
+  // de server, ≤ SERVER_TOTAL_WAIT_MS) foaia NU se poate închide (recenzia
+  // CodeRabbit pe #414). Închisă cât create_order e în zbor, comanda ar exista
+  // pe server fără nicio confirmare, cu coșul încă plin — iar o retrimitere cu
+  // coșul EDITAT ar fi dedup-uită pe comanda veche (aceeași cheie), pierzând
+  // tăcut modificarea. Închisă în timpul citirii, confirmarea întârziată ar
+  // goli alt coș. Eșecul redeschide închiderea (catch).
   const finalizingRef = useRef(false)
-  // Foaia demontată (închisă cât create_order era în zbor, sau părintele a
-  // plecat): continuarea NU mai propagă succesul și NU rotește cheia — coșul
-  // e încă salvat, iar o retrimitere cu ACEEAȘI cheie e dedup-uită de server.
+  // Foaia demontată de PĂRINTE după ce serverul a acceptat comanda (ex.
+  // refreshMenu care stinge ridicarea): succesul SE PROPAGĂ oricum — comanda
+  // există, deci părintele trebuie să arate confirmarea și să golească coșul.
+  // Sărim doar citirea totalului (cade pe totalul întors de create_order).
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
@@ -199,6 +203,7 @@ export default function PickupCheckoutSheet({
 
     setSubmitting(true)
     setError(null)
+    finalizingRef.current = true
     try {
       const result = await createOrder({
         restaurant_id: restaurant.id,
@@ -212,13 +217,14 @@ export default function PickupCheckoutSheet({
         customer_name: name.trim(),
         customer_phone: phoneE164,
       })
-      if (!mountedRef.current) return
-      finalizingRef.current = true
       // Totalul de plătit la ridicare e al SERVERULUI (lotul C8b): create_order
       // întoarce suma DINAINTEA reducerii, Happy Hour se aplică la COMMIT.
       // confirmedOrderTotal nu aruncă: orice eșec/depășire → totalul întors.
-      const total = await confirmedOrderTotal(result.id, Number(result.total))
-      if (!mountedRef.current) return
+      // Demontată între timp → fără citire, dar NICIODATĂ fără onSuccess:
+      // serverul a acceptat comanda.
+      const total = mountedRef.current
+        ? await confirmedOrderTotal(result.id, Number(result.total))
+        : Number(result.total)
       // Rotația stă IMEDIAT înaintea lui onSuccess (care golește coșul salvat,
       // #396), sincron, fără niciun await între ele (recenzia CodeRabbit pe
       // #414): o reîncărcare în timpul citirii de mai sus reînvie coșul cu
@@ -230,6 +236,7 @@ export default function PickupCheckoutSheet({
       finalizingRef.current = false
       onSuccess(result.short_id, pickupTime || null, total)
     } catch (err) {
+      finalizingRef.current = false
       console.error('[PickupCheckout] error:', err)
       // Hint-urile din create_order (mig 191) + gate-ul de plan (mig 290) +
       // mesajele brute → text în limba oaspetelui (lib/guestErrors); niciodată

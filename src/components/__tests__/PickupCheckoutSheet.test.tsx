@@ -345,10 +345,17 @@ describe('PickupCheckoutSheet — refuzul de plan spus pe față', () => {
 //   PKW2 în timpul citirii, Escape și fundalul NU închid foaia. Mutația care
 //        pică: `onClick={onClose}` / Escape necondiționat. Control pozitiv:
 //        înainte de trimitere Escape și fundalul închid.
-//   PKW3 foaia demontată cât create_order e în zbor: răspunsul întârziat nu
-//        mai cheamă onSuccess (nu golește coșul altei foi) și NU rotește cheia
-//        (coșul salvat + aceeași cheie = retrimitere dedup-uită). Mutația care
-//        pică: continuarea fără garda `mountedRef`.
+//   PKW3 foaia demontată de PĂRINTE cât create_order e în zbor: serverul a
+//        acceptat comanda, deci succesul SE PROPAGĂ (onSuccess o dată, cu
+//        totalul întors, fără citirea de server) și cheia se rotește. Mutația
+//        care pică: `if (!mountedRef.current) return` după create_order
+//        (confirmare pierdută tăcut, iar retrimiterea cu coșul editat era
+//        dedup-uită pe comanda veche). Control pozitiv: înaintea răspunsului
+//        onSuccess nu a venit.
+//   PKW4 cât create_order e în zbor, Escape și fundalul NU închid foaia;
+//        după un eșec, închiderea revine. Mutația care pică: blocarea pusă abia
+//        DUPĂ create_order (sau fără `finalizingRef = false` în catch → al
+//        doilea control). Control pozitiv: înainte de trimitere ambele închid.
 describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenzia #414)', () => {
   interface Deferred<T> {
     promise: Promise<T>
@@ -413,7 +420,7 @@ describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenz
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
   })
 
-  it('PKW3 foaia demontată cât create_order e în zbor → fără onSuccess, cheia neschimbată', async () => {
+  it('PKW3 foaia demontată de părinte cât create_order e în zbor → onSuccess tot vine, cheia se rotește', async () => {
     const created = deferred<{ id: string; short_id: string; status: string; total: number }>()
     createOrderMock.mockReturnValueOnce(created.promise)
     const onSuccess = vi.fn()
@@ -423,16 +430,48 @@ describe('PickupCheckoutSheet — fereastra dintre creare și confirmare (recenz
     const sent = sentKey(0)
     expect(sent).toBeTruthy()
     view.unmount()
+    expect(onSuccess).not.toHaveBeenCalled()
 
     await act(async () => {
       created.resolve({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
-      // Un macrotask: toate microtask-urile continuării au rulat (fără el,
-      // aserțiile negative de mai jos ar trece și pe codul vechi).
+      // Un macrotask: toate microtask-urile continuării au rulat.
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+    expect(onSuccess.mock.calls[0]?.[0]).toBe('ABC123')
+    expect(onSuccess.mock.calls[0]?.[2]).toBe(30)
+    // Demontată: fără citirea totalului de server.
     expect(statusMock).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sent)
+    const after = sessionStorage.getItem(STORAGE_KEY)
+    expect(after).toBeTruthy()
+    expect(after).not.toBe(sent)
+  })
+
+  it('PKW4 cât create_order e în zbor foaia nu se închide; după eșec, da', async () => {
+    const onClose = vi.fn()
+    renderSheet(vi.fn(), '#c8102e', onClose)
+    const backdrop = screen.getByRole('dialog').parentElement
+    if (!backdrop) throw new Error('fără fundal')
+    // Control pozitiv: înainte de trimitere, ambele căi închid.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(backdrop)
+    expect(onClose).toHaveBeenCalledTimes(2)
+
+    const created = deferred<{ id: string; short_id: string; status: string; total: number }>()
+    createOrderMock.mockReturnValueOnce(created.promise.then(() => Promise.reject(new Error('network down'))))
+    await fillAndSubmit()
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(1))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(backdrop)
+    expect(onClose).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      created.resolve({ id: 'o1', short_id: 'ABC123', status: 'new', total: 30 })
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    await screen.findByRole('alert')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(3)
   })
 })
 
