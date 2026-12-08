@@ -78,6 +78,13 @@
 //        funcționa" și nu cheamă RPC-ul; restul formularului se salvează.
 //        Mutația care pică: comparația pe textul brut (de dinainte). Controlul
 //        pozitiv e SJ1/SJ2 (slug cu adevărat nou → confirmare + RPC).
+//   SJ20 închiderea veche „24:30” (recenzia CodeRabbit pe #415): câmpul
+//        `type="time"` o arată „00:30”, dar `buildPickupSlots` n-o tratează ca
+//        „00:30” (SY9), deci sub câmp apare „Salvat ca 24:30”, legat prin
+//        `aria-describedby`, iar un „Salvează” fără atingere o trimite brută.
+//        Mutația care pică: nota scoasă (sau `pickupLegacyNextDay` care
+//        întoarce mereu `null`) — „24:30” și „00:30” arătau identic. Control
+//        pozitiv: o închidere „00:30” reală nu primește nota.
 // Recenzia lotului C7c (a treia rundă; VK1–VK4 și VJ1–VJ3, pe editorul real,
 // sunt în VatRatesEditor.reload.test.tsx):
 //   VK5  alt restaurant (schimbat și de pe o secțiune unde editorul de cote e
@@ -473,6 +480,37 @@ describe('SettingsTab — orele vechi de ridicare (recenzia lotului C7c)', () =>
       start: '9:00',
       end: '24:00',
     })
+  })
+
+  it('SJ20: închiderea veche „24:30” se deosebește de „00:30” și nu se rescrie', async () => {
+    const onUpdate = onUpdateOk()
+    const legacy = makeRestaurant({
+      pickup_settings: { ...PICKUP_ON, open_hours: { start: '08:00', end: '24:30' } },
+    })
+    const { unmount } = render(tab('orders', { restaurant: legacy, onUpdate }))
+    const close = screen.getByLabelText('Închidere ridicare')
+    expect(close).toHaveValue('00:30')
+    const note = screen.getByText(/Salvat ca 24:30/)
+    expect(close).toHaveAttribute('aria-describedby', note.id)
+    expect(close).not.toHaveAttribute('aria-invalid')
+    await userEvent.setup().click(topSave())
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1))
+    expect(onUpdate.mock.calls[0]![1].pickup_settings?.open_hours).toEqual({
+      start: '08:00',
+      end: '24:30',
+    })
+    unmount()
+
+    // Control pozitiv: „00:30” (program peste miezul nopții) — fără notă.
+    render(
+      tab('orders', {
+        restaurant: makeRestaurant({
+          pickup_settings: { ...PICKUP_ON, open_hours: { start: '08:00', end: '00:30' } },
+        }),
+      }),
+    )
+    expect(screen.getByLabelText('Închidere ridicare')).toHaveValue('00:30')
+    expect(screen.queryByText(/Salvat ca 24:/)).not.toBeInTheDocument()
   })
 
   it('SJ15: o oră veche ilizibilă, neatinsă, nu blochează altă secțiune', async () => {

@@ -74,6 +74,13 @@ export function useLoyaltyProgramForm(
     baseLangRef.current = baseLang
     restaurantIdRef.current = restaurantId
   }, [baseLang, restaurantId])
+  // Recitirea de după crearea pe valorile implicite: valorile TRIMISE și
+  // restaurantul lor. Câmpurile rămân editabile cât așteaptă upsert-ul, deci
+  // recitirea înlocuiește valorile curente DOAR dacă omul nu le-a schimbat de la
+  // trimitere; altfel ar fi șters editarea și ar fi ascuns-o de paza de
+  // modificări nesalvate (recenzia CodeRabbit pe #415). Baza „salvat” se
+  // actualizează mereu.
+  const submittedRef = useRef<{ forId: string; values: LoyaltyValues } | null>(null)
 
   useEffect(() => {
     if (!enabled) return
@@ -100,7 +107,13 @@ export function useLoyaltyProgramForm(
               reward: row.reward_description,
             }
           : loyaltyDefaults(baseLangRef.current)
-        setValues(next)
+        const submitted = submittedRef.current
+        submittedRef.current = null
+        if (submitted && submitted.forId === restaurantId) {
+          setValues((cur) => (loyaltyValuesEqual(cur, submitted.values) ? next : cur))
+        } else {
+          setValues(next)
+        }
         setSaved(next)
         setExists(row != null)
         setLoadState('ready')
@@ -165,6 +178,7 @@ export function useLoyaltyProgramForm(
       // și ar fi ascuns nota „Programul nu e salvat încă” (recenzia C7c).
       if (restaurantIdRef.current !== forId) return { error: null }
       if (createOnly) {
+        submittedRef.current = { forId, values: written }
         setReloadKey((k) => k + 1)
         return { error: null }
       }

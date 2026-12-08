@@ -33,6 +33,16 @@
 //   VJ3  ce se tastează în rând CÂT durează salvarea rămâne, nesalvat și în
 //        pază; salvarea următoare trimite textul nou. Mutația care pică: rândul
 //        înlocuit necondiționat cu cel stocat (textul nou dispărea).
+//   VJ4  presetul și salvările pe rând se exclud (recenzia CodeRabbit pe #415):
+//        cât o salvare e în drum, „Aplică cotele legale” e dezactivat (altfel
+//        recitirea presetului arăta 11, iar salvarea întârziată scria 9 — și
+//        garda de generație îi arunca rezultatul, fără „nesalvat”); din
+//        momentul în care presetul a pornit (inclusiv cu dialogul deschis),
+//        „Salvează” pe rând nu mai trimite nimic. Mutațiile care pică: butonul
+//        presetului activ cu o salvare în drum, sau garda `presetRef` scoasă
+//        din `save` (rândul pleca peste preset). Control pozitiv: după
+//        răspunsul salvării presetul redevine activ, iar după preset rândurile
+//        arată cotele recitite și nimic n-a plecat pe rând.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -293,5 +303,55 @@ describe('VatRatesEditor — salvarea pe rând (recenzia lotului C7c)', () => {
     })
     await waitFor(() => expect(screen.queryByText('Modificări nesalvate')).not.toBeInTheDocument())
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+})
+
+describe('VatRatesEditor — presetul și salvările pe rând (recenzia CodeRabbit pe #415)', () => {
+  it('VJ4: presetul nu pornește peste o salvare în drum, iar rândurile nu se salvează peste preset', async () => {
+    h.fetchVatRates.mockResolvedValue(ALFA)
+    const rowSave = deferred<VatRate>()
+    h.updateVatRate.mockReturnValueOnce(rowSave.promise)
+    const user = userEvent.setup()
+    render(withToast(<VatRatesEditor restaurantId="r1" />))
+    await screen.findByDisplayValue('Alfa 1')
+    const presetBtn = () => screen.getByRole('button', { name: 'Aplică cotele legale' })
+
+    fireEvent.change(rateInput(1), { target: { value: '9' } })
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    expect(presetBtn()).toBeDisabled()
+    expect(h.confirm).not.toHaveBeenCalled()
+
+    // Control pozitiv: răspunsul salvării reactivează presetul.
+    await act(async () => {
+      rowSave.resolve(row('r1', 1, { rate_percent: 9 }))
+    })
+    expect(presetBtn()).toBeEnabled()
+
+    // Presetul pornit: cu dialogul încă deschis, un rând modificat nu pleacă.
+    const dialog = deferred<boolean>()
+    h.confirm.mockReturnValueOnce(dialog.promise)
+    const rpc = deferred<{ data: unknown; error: null }>()
+    h.rpc.mockReturnValueOnce(rpc.promise)
+    await user.click(presetBtn())
+    fireEvent.change(rateInput(2), { target: { value: '19' } })
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    expect(h.updateVatRate).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      dialog.resolve(true)
+    })
+    // Presetul în lucru: „Salvează” pe rând e și dezactivat.
+    expect(screen.getByRole('button', { name: 'Salvează' })).toBeDisabled()
+
+    await act(async () => {
+      rpc.resolve({
+        data: { status: 'success', preset: 'ro_l141_2025', rates_applied: 4 },
+        error: null,
+      })
+    })
+    await waitFor(() => expect(h.fetchVatRates).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(rateInput(1)).toHaveValue(11))
+    expect(h.updateVatRate).toHaveBeenCalledTimes(1)
+    expect(presetBtn()).toBeEnabled()
   })
 })

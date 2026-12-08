@@ -16,6 +16,7 @@ import {
   isPickupTime,
   parseMinutes,
   pickupTimeInputValue,
+  pickupLegacyNextDay,
   sectionHasFormFields,
   normalizeSlugLikeServer,
   slugChangeNeedsConfirm,
@@ -470,6 +471,7 @@ export default function SettingsTab({
   const pickupFieldsShown = surface?.pickup === true && form.pickup_settings?.enabled === true
   const pickupOpen = form.pickup_settings?.open_hours?.start ?? '09:00'
   const pickupClose = form.pickup_settings?.open_hours?.end ?? '21:00'
+  const pickupCloseLegacy = pickupLegacyNextDay(pickupClose)
   const pickupInvalid = {
     lead: parseMinutes(leadDraft, PICKUP_LEAD_RANGE) == null,
     slot: parseMinutes(slotDraft, PICKUP_SLOT_RANGE) == null,
@@ -2121,8 +2123,22 @@ export default function SettingsTab({
                         value={pickupTimeInputValue(pickupClose)}
                         onChange={(v) => updPickup({ open_hours: { start: pickupOpen, end: v } })}
                         invalid={pickupError.close}
-                        describedBy={pickupError.close ? `${pickupErrId}-close` : undefined}
+                        describedBy={
+                          pickupError.close
+                            ? `${pickupErrId}-close`
+                            : pickupCloseLegacy
+                              ? `${pickupErrId}-close-legacy`
+                              : undefined
+                        }
                       />
+                      {/* „24:30” salvat din câmpul vechi: câmpul arată 00:30,
+                          dar fereastra de ridicare nu e aceeași — se spune
+                          explicit, ca cele două să se poată deosebi. */}
+                      {pickupCloseLegacy && !pickupError.close && (
+                        <div id={`${pickupErrId}-close-legacy`} style={FIELD_HINT}>
+                          {st.t('pickup_closeLegacy', { time: pickupCloseLegacy })}
+                        </div>
+                      )}
                       {pickupError.close && (
                         <div id={`${pickupErrId}-close`} style={FIELD_ERROR}>
                           {st.t('pickup_errTime')}

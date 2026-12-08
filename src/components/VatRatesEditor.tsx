@@ -67,6 +67,17 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
   // apăreau sub B, iar „Salvează” scria eticheta lui A în `vat_rates` al lui B
   // (recenzia lotului C7c).
   const generationRef = useRef(0)
+  // Excludere SINCRONĂ între „Aplică cotele legale” și salvările pe rând
+  // (recenzia CodeRabbit pe #415): o salvare de rând încă în drum, depășită de
+  // recitirea presetului, era aruncată de garda de generație — ecranul arăta
+  // 11, iar `vat_rates` primea apoi 9, fără nicio modificare nesalvată. Acum
+  // presetul nu pornește cât o salvare e în drum, iar rândurile nu se salvează
+  // din momentul în care presetul a început (inclusiv cât e deschis dialogul
+  // de confirmare). Refuri, nu stare: verificarea se face în aceeași tură cu
+  // clicul, înainte de orice randare. Rândurile DIFERITE se salvează în
+  // continuare în paralel.
+  const savingRef = useRef<Set<number>>(new Set())
+  const presetRef = useRef(false)
 
   const load = useCallback(async () => {
     generationRef.current += 1
@@ -148,7 +159,9 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
       toast.error('Eticheta nu poate fi goală')
       return
     }
+    if (presetRef.current || savingRef.current.has(group)) return
     const generation = generationRef.current
+    savingRef.current.add(group)
     setSavingGroups((prev) => new Set(prev).add(group))
     try {
       const saved = await updateVatRate(restaurantId, group, {
@@ -173,6 +186,7 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
     } catch (err) {
       toast.error(toUserMessage(err, 'Eroare la salvare.'))
     } finally {
+      savingRef.current.delete(group)
       setSavingGroups((prev) => {
         const next = new Set(prev)
         next.delete(group)
@@ -183,34 +197,46 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
 
   /** Readuce cele 4 grupe la cotele legale (apply_vat_preset), după confirmare. */
   async function applyLegalRates() {
-    // Generația de pe ecran la apăsare: dacă între timp s-a schimbat
-    // restaurantul, recitirea de la final ar aduce cotele LUI peste ecranul
-    // celuilalt — acolo citirea o face deja instanța/restaurantul nou.
-    const generation = generationRef.current
-    const ok = await confirmDialog({
-      title: 'Aplici cotele legale?',
-      description:
-        `Grupele primesc cotele din Legea 141/2025 (${LEGAL_RATES_TEXT}) și etichetele ` +
-        'implicite. Produsele își păstrează grupa, iar maparea pe casa de marcat rămâne neatinsă.',
-      confirmLabel: 'Aplică cotele legale',
-      ...FISCAL_CONFIRM,
-    })
-    if (!ok) return
-    setApplyingPreset(true)
+    // O salvare de rând în drum: presetul așteaptă (butonul e și dezactivat).
+    if (presetRef.current || savingRef.current.size > 0) return
+    presetRef.current = true
     try {
-      const r = await applyVatPreset(restaurantId, LEGAL_PRESET.id)
-      toast.success(`Cotele legale au fost aplicate pe ${r.rates_applied} grupe TVA.`)
-    } catch (e) {
-      toast.error(describeVatPresetError(e))
-      return
+      // Generația de pe ecran la apăsare: dacă între timp s-a schimbat
+      // restaurantul, recitirea de la final ar aduce cotele LUI peste ecranul
+      // celuilalt — acolo citirea o face deja instanța/restaurantul nou.
+      const generation = generationRef.current
+      const ok = await confirmDialog({
+        title: 'Aplici cotele legale?',
+        description:
+          `Grupele primesc cotele din Legea 141/2025 (${LEGAL_RATES_TEXT}) și etichetele ` +
+          'implicite. Produsele își păstrează grupa, iar maparea pe casa de marcat rămâne neatinsă.',
+        confirmLabel: 'Aplică cotele legale',
+        ...FISCAL_CONFIRM,
+      })
+      if (!ok) return
+      setApplyingPreset(true)
+      try {
+        const r = await applyVatPreset(restaurantId, LEGAL_PRESET.id)
+        toast.success(`Cotele legale au fost aplicate pe ${r.rates_applied} grupe TVA.`)
+      } catch (e) {
+        toast.error(describeVatPresetError(e))
+        return
+      } finally {
+        setApplyingPreset(false)
+      }
+      if (generation !== generationRef.current) return
+      // O recitire picată arată eroarea (cu „Reîncearcă”) ÎN LOCUL rândurilor,
+      // nu cotele de dinaintea presetului, ca și cum ar fi cele salvate.
+      await load()
     } finally {
-      setApplyingPreset(false)
+      // Abia după recitire: până atunci rândurile de pe ecran sunt cele de
+      // dinaintea presetului, iar o salvare a lor ar rescrie cota legală.
+      presetRef.current = false
     }
-    if (generation !== generationRef.current) return
-    // O recitire picată arată eroarea (cu „Reîncearcă”) ÎN LOCUL rândurilor,
-    // nu cotele de dinaintea presetului, ca și cum ar fi cele salvate.
-    await load()
   }
+
+  // O salvare de rând în drum: presetul nu pornește (vezi `savingRef`).
+  const presetBlocked = applyingPreset || savingGroups.size > 0
 
   if (loading) {
     return <div style={{ fontSize: '0.82rem', color: D.t3, padding: 14 }}>Se încarcă cotele...</div>
@@ -262,7 +288,7 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
           <div style={{ color: D.t3, marginTop: 2 }}>{LEGAL_PRESET.description}</div>
         </div>
         <button
-          disabled={applyingPreset}
+          disabled={presetBlocked}
           onClick={() => void applyLegalRates()}
           style={{
             padding: '8px 14px',
@@ -273,8 +299,8 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
             borderRadius: 8,
             fontSize: '0.8rem',
             fontWeight: 600,
-            cursor: applyingPreset ? 'wait' : 'pointer',
-            opacity: applyingPreset ? 0.6 : 1,
+            cursor: applyingPreset ? 'wait' : presetBlocked ? 'not-allowed' : 'pointer',
+            opacity: presetBlocked ? 0.6 : 1,
             fontFamily: 'DM Sans, sans-serif',
           }}
         >
@@ -407,7 +433,7 @@ export default function VatRatesEditor({ restaurantId, onDirtyChange }: Props) {
                     Anulează
                   </button>
                   <button
-                    disabled={saving}
+                    disabled={saving || applyingPreset}
                     onClick={() => void save(group)}
                     style={{
                       padding: '6px 14px',

@@ -20,6 +20,14 @@
 //        deși oaspeții comandă cu el. Mutația care pică: garda veche
 //        `hour === 24 && minute !== 0`. Control pozitiv: „25:00" rămâne
 //        respins (mai strict decât `buildPickupSlots`, deliberat).
+//   SY9  „24:MM” NU e aceeași fereastră ca „00:MM” (recenzia CodeRabbit pe
+//        #415): la 00:10 cu deschiderea 08:00, `buildPickupSlots` dă pe
+//        „24:30” sloturile de azi de la 08:00, iar pe „00:30” doar restul
+//        serii de ieri — de aceea `pickupLegacyNextDay` semnalează valoarea
+//        veche lângă câmpul `type="time"` (care le arată pe amândouă „00:30”).
+//        Mutația care pică: `pickupLegacyNextDay` care întoarce mereu `null`
+//        (sau și pentru „24:00”/„00:30”). Control pozitiv: „24:00” dă exact
+//        fereastra lui „00:00”, deci nu e semnalat.
 //   SY8  slug-ul se compară NORMALIZAT ca în RPC (mig 148): „bistro-test-",
 //        „Bistro--Test" = slug-ul salvat → fără RPC și fără confirmare;
 //        normalizarea dă adresa din titlu („pizza--roma" → „pizza-roma").
@@ -46,6 +54,7 @@ import {
   isPickupTime,
   parseMinutes,
   pickupTimeInputValue,
+  pickupLegacyNextDay,
   normalizeSlugLikeServer,
   sectionHasFormFields,
   slugChangeNeedsConfirm,
@@ -113,6 +122,30 @@ describe('settingsForm — ridicarea', () => {
     // Control pozitiv: fără sens rămâne respins.
     expect(isPickupTime('25:00')).toBe(false)
     expect(isPickupTime('12:30:15.2500')).toBe(false)
+  })
+
+  it('SY9: închiderea veche „24:MM” e semnalată, fiindcă nu e „00:MM”', () => {
+    // 00:10 la București (29 nov.), deschiderea 08:00.
+    const now = new Date('2026-11-28T22:10:00Z')
+    const slots = (end: string) =>
+      buildPickupSlots(
+        {
+          min_lead_time_minutes: 0,
+          slot_interval_minutes: 15,
+          open_hours: { start: '08:00', end },
+        },
+        now,
+        'Europe/Bucharest',
+      )
+    expect(slots('24:30')).not.toEqual(slots('00:30'))
+    expect(slots('24:30').length).toBeGreaterThan(slots('00:30').length)
+    expect(pickupLegacyNextDay('24:30')).toBe('24:30')
+    expect(pickupLegacyNextDay('24:5')).toBe('24:05')
+    expect(pickupLegacyNextDay(' 24:59:00')).toBe('24:59')
+    // Control pozitiv: „24:00” = „00:00” (aceleași sloturi), deci nesemnalat.
+    expect(slots('24:00')).toEqual(slots('00:00'))
+    for (const plain of ['24:00', '00:30', '09:00', '9', '25:30', '', null, undefined])
+      expect(pickupLegacyNextDay(plain), String(plain)).toBeNull()
   })
 
   it('SY2: minutele intră în formular doar ca întreg în plajă', () => {

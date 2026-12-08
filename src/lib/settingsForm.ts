@@ -40,8 +40,11 @@ export const PICKUP_SLOT_RANGE: MinutesRange = { min: 5, max: 60 }
 // 09:05), secundele sunt opționale (le poate întoarce un <input type="time">
 // cu `step`; `buildPickupSlots` le ignoră). „24:00" e miezul nopții de la
 // capătul zilei (Date.UTC trece ora 24 în ziua următoare, ca „00:00" pe
-// ramura peste miezul nopții, mig 201); la fel „24:30" = 00:30 a doua zi,
-// aceeași fereastră ca „00:30". Secundele pot avea fracții („12:30:15.250",
+// ramura peste miezul nopții, mig 201). „24:30" = 00:30 a doua zi, dar NU e
+// aceeași fereastră ca „00:30": închiderea „24:MM" nu intră niciodată pe
+// ramura peste miezul nopții, deci între 00:00 și 00:MM `buildPickupSlots`
+// oferă sloturile de AZI de la deschidere, nu restul serii de ieri (recenzia
+// CodeRabbit pe #415) — vezi `pickupLegacyNextDay`. Secundele pot avea fracții („12:30:15.250",
 // `step` sub o secundă). Recenzia lotului C7c: varianta strictă
 // (doar HH:MM, 00–23) respingea valori salvate cu care oaspeții COMANDĂ, iar
 // câmpul `type="time"` le afișa goale, cu eroare. Respinse rămân formele care
@@ -71,14 +74,29 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
  * Valoarea dată unui `<input type="time">`: acesta acceptă DOAR „HH:MM" și
  * golește orice altceva (sanitizarea browserului), deci o oră salvată „9:00"
  * apărea ca un câmp gol. Se completează cu zero („9:00" → „09:00", „9:5" →
- * „09:05"), „24:MM" se arată „00:MM" (aceeași fereastră pe ramura peste
- * miezul nopții), iar o oră ilizibilă dă „" — câmpul gol cu eroarea de sub el.
- * Doar afișare: formularul păstrează valoarea salvată până o schimbă omul.
+ * „09:05"), „24:MM" se arată „00:MM" (câmpul nu poate arăta ora 24 — de aceea
+ * `pickupLegacyNextDay` pune lângă el valoarea salvată), iar o oră ilizibilă
+ * dă „" — câmpul gol cu eroarea de sub el. Doar afișare: formularul păstrează
+ * valoarea salvată până o schimbă omul.
  */
 export function pickupTimeInputValue(value: unknown): string {
   const t = parsePickupTime(value)
   if (!t) return ''
   return `${pad2(t.hour === 24 ? 0 : t.hour)}:${pad2(t.minute)}`
+}
+
+/**
+ * Închiderea veche „24:MM" (MM > 0), normalizată („24:5" → „24:05"), sau
+ * `null`. Câmpul `type="time"` o arată „00:MM", dar `buildPickupSlots` n-o
+ * tratează ca „00:MM" (vezi `PICKUP_TIME`), deci editorul o spune explicit:
+ * fără asta cele două erau imposibil de deosebit (recenzia CodeRabbit pe
+ * #415). „24:00" nu intră: dă exact fereastra lui „00:00". O salvare fără
+ * atingerea câmpului păstrează valoarea brută (formularul nu o rescrie).
+ */
+export function pickupLegacyNextDay(value: unknown): string | null {
+  const t = parsePickupTime(value)
+  if (!t || t.hour !== 24 || t.minute === 0) return null
+  return `24:${pad2(t.minute)}`
 }
 
 /** Numărul întreg de minute din câmp, DOAR dacă e în plajă; altfel `null`. */

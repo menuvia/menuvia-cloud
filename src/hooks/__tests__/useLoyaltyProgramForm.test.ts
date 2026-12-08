@@ -17,6 +17,14 @@
 //        `restaurantIdRef.current !== forId` scoasă (B devine `exists` și
 //        `dirty`). Control pozitiv: fără schimbare, aceeași salvare marchează
 //        programul ca existent și curat.
+//   QL4  crearea pe valorile implicite (program fără rând, neatins): o
+//        editare făcută CÂT așteaptă upsert-ul (câmpurile rămân editabile)
+//        supraviețuiește recitirii — baza „salvat” devine rândul recitit, deci
+//        formularul rămâne `dirty` și paza de ieșire vede editarea. Mutația care
+//        pică: recitirea care face `setValues(next)` necondiționat (varianta de
+//        dinainte — pragul revenea la 100, `dirty=false`). Control pozitiv: fără
+//        editare, recitirea aduce rândul stocat (alt dispozitiv l-a salvat
+//        între timp) și formularul e curat.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 
@@ -136,5 +144,54 @@ describe('useLoyaltyProgramForm — salvarea după schimbarea restaurantului', (
     expect(result.current.dirty).toBe(false)
     expect(result.current.exists).toBe(true)
     expect(result.current.values.threshold).toBe('300')
+  })
+})
+
+describe('useLoyaltyProgramForm — crearea pe valorile implicite', () => {
+  const STORED_DEFAULTS: LoadResult = {
+    data: {
+      points_per_leu: 1,
+      reward_threshold: 100,
+      reward_description: 'Un desert din partea casei',
+    },
+    error: null,
+  }
+
+  it('QL4: editarea din timpul creării nu e ștearsă de recitire', async () => {
+    h.maybeSingle.mockResolvedValueOnce(NO_ROW).mockResolvedValueOnce(STORED_DEFAULTS)
+    let finishUpsert: ((v: { error: null }) => void) | undefined
+    h.upsert.mockImplementationOnce(
+      () => new Promise<{ error: null }>((resolve) => (finishUpsert = resolve)),
+    )
+    const { result } = mount({ id: 'rest-1', lang: 'ro' })
+    await waitFor(() => expect(result.current.loadState).toBe('ready'))
+    expect(result.current.dirty).toBe(false)
+
+    let pending: Promise<{ error: unknown }> | undefined
+    act(() => {
+      pending = result.current.save()
+    })
+    act(() => result.current.setField('threshold', '300'))
+    await act(async () => {
+      finishUpsert?.({ error: null })
+      await pending
+    })
+    await waitFor(() => expect(result.current.exists).toBe(true))
+    expect(result.current.loadState).toBe('ready')
+    expect(result.current.values.threshold).toBe('300')
+    expect(result.current.dirty).toBe(true)
+  })
+
+  it('QL4 control: fără editare, recitirea aduce rândul stocat și formularul e curat', async () => {
+    h.maybeSingle.mockResolvedValueOnce(NO_ROW).mockResolvedValueOnce(SAVED)
+    const { result } = mount({ id: 'rest-1', lang: 'ro' })
+    await waitFor(() => expect(result.current.loadState).toBe('ready'))
+    await act(async () => {
+      await result.current.save()
+    })
+    await waitFor(() => expect(result.current.exists).toBe(true))
+    expect(result.current.values.threshold).toBe('250')
+    expect(result.current.values.reward).toBe('O cafea gratuită')
+    expect(result.current.dirty).toBe(false)
   })
 })

@@ -231,6 +231,8 @@ const en: Translation<typeof ro> = {
   pickup_close: 'Closing',
   pickup_closeAria: 'Pickup closing time',
   pickup_errTime: 'Choose a full time (e.g. 09:00).',
+  pickup_closeLegacy:
+    'Saved as {time} (after midnight, the next day). If you change the time, it is saved as a regular time — 00:30 = hours past midnight.',
   pickup_errMinutes: 'Enter a number of minutes between {min} and {max}.',
   pickup_errSave: 'Check the times and minutes under “{card}” before saving.',
   pickup_instr: 'Instructions for guests (optional)',

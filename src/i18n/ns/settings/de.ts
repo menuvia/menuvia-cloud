@@ -242,6 +242,8 @@ const de: Translation<typeof ro> = {
   pickup_close: 'Ende',
   pickup_closeAria: 'Ende der Abholung',
   pickup_errTime: 'Wählen Sie eine vollständige Uhrzeit (z. B. 09:00).',
+  pickup_closeLegacy:
+    'Gespeichert als {time} (nach Mitternacht, am Folgetag). Wenn Sie die Uhrzeit ändern, wird sie als normale Uhrzeit gespeichert — 00:30 = Öffnungszeit über Mitternacht.',
   pickup_errMinutes: 'Geben Sie eine Minutenzahl zwischen {min} und {max} ein.',
   pickup_errSave: 'Prüfen Sie die Zeiten und Minuten unter „{card}“, bevor Sie speichern.',
   pickup_instr: 'Hinweise für Gäste (optional)',
