@@ -432,7 +432,7 @@ describe('readNumericParts — căderea pe formatToParts (DZ12–DZ13)', () => {
 
   // Mută primul literal dintre câmpuri DUPĂ a doua rulare de cifre: concatenarea
   // literalelor rămâne identică, dar primele două rulări se lipesc într-una
-  // („09/05/2026, 03:00:07” → „0905/2026/, 03:00:07”). Derivat din ieșirea
+  // („09/05/2026, 03:00:07” → „0905//2026, 03:00:07”). Derivat din ieșirea
   // reală a lui `format`, nu dintr-un șir ICU fixat. Doar garda pe NUMĂRUL de
   // rulări îl prinde — verificarea literalelor trece.
   const mergeFirstRuns = (s: string) => s.replace(/^(\D*)(\d+)(\D+)(\d+)/, '$1$2$4$3')
