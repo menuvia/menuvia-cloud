@@ -1,51 +1,63 @@
-// Garda de ieșire din panou pe Back/Forward între rute (lotul C5a, recenzia
-// CodeRabbit pe #416): AppRouter rutează un `popstate` prin `guardedPop`.
-//   C5A-RL1 control pozitiv: fără gardă înregistrată, sau cu una care n-are
-//        nimic nesalvat (`null`), traversarea se rutează IMEDIAT și URL-ul nu
-//        se atinge. Mutația care pică: `guardedPop` care ține traversarea și
-//        fără ceva de pierdut (Back mort pe tot site-ul).
-//   C5A-RL2 cu ceva nesalvat: URL-ul vederii curente se pune la loc
-//        (replace, nu push), vederea NU se schimbă cât omul decide; la „Rămân"
-//        rămâne așa. Mutația care pică: `commit()` chemat înainte de decizie
-//        (App demonta panoul cu ciornă cu tot — defectul raportat).
-//   C5A-RL3 la „Pleacă": intrarea se rescrie înapoi pe URL-ul cerut, apoi
-//        se rutează. Mutația care pică: commit fără `replaceUrl(targetUrl)`
-//        (vederea nouă pe URL-ul panoului).
-//   C5A-RL4 o traversare ÎN vederea păzită (`leaving: false`, ex. între
-//        tab-uri — le păzește DashboardPage) nu consultă garda. Mutația care
-//        pică: garda consultată necondiționat (dialog dublu la Back între tab-uri).
-//   C5A-RL5 dezînregistrarea unei gărzi vechi nu o șterge pe cea nouă
-//        (remontare / StrictMode). Mutația care pică: `active = null`
-//        necondiționat în funcția de dezînregistrare.
+// Garda de ieșire pe Back/Forward (lotul C5a, recenzia CodeRabbit pe #416):
+// AppRouter rutează un `popstate` prin `guardedPop`; cu index de poziție în
+// `history.state` traversarea se anulează EXACT (`history.go(-delta)`) și se
+// re-aplică la „Pleacă" — nicio intrare nu-și pierde URL-ul.
+//   C5A-RL1 control pozitiv: fără gardă, sau cu una care n-are nimic nesalvat
+//        (`null`), traversarea se rutează IMEDIAT, fără `go` și fără rescrieri.
+//        Mutația care pică: `guardedPop` care ține traversarea și fără ceva de
+//        pierdut (Back mort pe tot site-ul).
+//   C5A-RL2 cu ceva nesalvat + „Rămân": ne întoarcem pe intrarea de plecare cu
+//        `go(-delta)`, vederea nu se rutează, iar URL-urile TUTUROR intrărilor
+//        rămân cele originale. Mutația care pică: refacerea prin `replaceUrl`
+//        pe intrarea vizitată (comportamentul vechi — intrarea pierdea URL-ul).
+//   C5A-RL3 „Pleacă": traversarea se re-aplică și ajungem pe intrarea CERUTĂ,
+//        rutată o singură dată, cu URL-urile neatinse. Mutația care pică:
+//        `commit()` fără re-aplicare (vederea nouă pe intrarea panoului).
+//   C5A-RL4 o traversare ÎN vederea păzită (`leaving: false`) nu consultă
+//        garda. Mutația care pică: garda consultată necondiționat.
+//   C5A-RL5 dezînregistrarea unei gărzi vechi nu o șterge pe cea nouă.
+//        Mutația care pică: `active = null` necondiționat.
+//   C5A-RL6 al doilea Back cu dialogul DESCHIS e întors acasă (pe index), fără
+//        al doilea dialog și fără să rescrie intrarea străină
+//        (`/dashboard?tab=home`); la „Pleacă" ajungi pe intrarea cerută de
+//        PRIMUL Back. Mutația care pică: fără ramura `holding` din
+//        clasificare (al doilea Back e tratat ca traversare nouă).
+//   C5A-RL7 fallback FĂRĂ index: URL-ul se pune la loc pe aceeași intrare;
+//        dacă omul mai traversează cât dialogul e deschis, la „Pleacă" NU se
+//        rescrie intrarea pe care a ajuns (detectat pe EVENIMENTE, nu pe URL —
+//        constatarea de verificare pe #416: ambele intrări purtau restoreUrl).
+//        Control pozitiv: fără a doua traversare, „Pleacă" rescrie intrarea
+//        înapoi pe URL-ul EXACT cerut. Mutația care pică: verificarea pe
+//        `currentUrl() === restoreUrl` / fără `moved`.
+//   C5A-RL8 acordul dat ÎNAINTE să sosească refacerea (decizie deja rezolvată)
+//        tot ajunge pe intrarea cerută, nu rămâne acasă cu vederea nouă.
+//        Mutația care pică: re-aplicarea imediată, fără `afterRestore`.
+//   C5A-RL9 `pushHistoryUrl`/`replaceHistoryUrl`/`initHistoryNav` scriu
+//        indexul de poziție și PĂSTREAZĂ celelalte chei din `history.state`;
+//        după Back + push, noua intrare ia poziția (nu un contor global).
+//        Mutația care pică: `pushState({}, …)` (fără index) sau un contor
+//        monoton (delta greșită după Back + push).
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { askRouteLeave, guardedPop, setRouteLeaveGuard } from '../routeLeaveGuard'
+import {
+  askRouteLeave,
+  classifyPop,
+  guardedPop,
+  initHistoryNav,
+  pushHistoryUrl,
+  readHistoryIdx,
+  replaceHistoryUrl,
+  setHistoryForTests,
+  setRouteLeaveGuard,
+  type RouteLeaveAsk,
+} from '../routeLeaveGuard'
+import { FakeHistory, settleHistory } from './fakeHistory'
 
 let cleanup: (() => void) | null = null
 afterEach(() => {
   cleanup?.()
   cleanup = null
+  setHistoryForTests(null)
 })
-
-function harness(start: string, target: string) {
-  let url = target
-  const commit = vi.fn(() => url)
-  const replaceUrl = vi.fn((u: string) => {
-    url = u
-  })
-  return {
-    commit,
-    replaceUrl,
-    url: () => url,
-    opts: (leaving: boolean) => ({
-      leaving,
-      targetUrl: target,
-      currentUrl: () => url,
-      replaceUrl,
-      commit,
-    }),
-    start,
-  }
-}
 
 function deferred() {
   let resolve: (v: boolean) => void = () => {}
@@ -55,56 +67,96 @@ function deferred() {
   return { promise, resolve }
 }
 
-const flush = () => new Promise<void>((r) => setTimeout(r, 0))
+/** Leagă istoricul fals de un ascultător ca cel din AppRouter. */
+function wire(fake: FakeHistory) {
+  setHistoryForTests(fake)
+  initHistoryNav()
+  const commits: string[] = []
+  const results: string[] = []
+  fake.dispatch = (e) => {
+    results.push(
+      guardedPop(e, {
+        leaving: !fake.url().startsWith('/dashboard'),
+        targetUrl: fake.url(),
+        replaceUrl: replaceHistoryUrl,
+        commit: () => commits.push(fake.url()),
+      }),
+    )
+  }
+  return { commits, results }
+}
+
+function guardWith(decision: Promise<boolean>) {
+  const ask = vi.fn(
+    (): RouteLeaveAsk => ({ restoreUrl: '/dashboard?tab=arhitectura', decision }),
+  )
+  cleanup = setRouteLeaveGuard(ask)
+  return ask
+}
+
+const ORIGINAL = ['/m/bistro', '/dashboard?tab=arhitectura', '/dashboard?tab=raport']
 
 describe('routeLeaveGuard — Back/Forward care iese din panou', () => {
   it('C5A-RL1: fără gardă sau fără ceva nesalvat → rutează imediat', () => {
-    const h = harness('/dashboard?tab=arhitectura', '/m/bistro')
-    expect(guardedPop(h.opts(true))).toBe('committed')
-    expect(h.commit).toHaveBeenCalledTimes(1)
-    expect(h.replaceUrl).not.toHaveBeenCalled()
+    const fake = FakeHistory.indexed(ORIGINAL, 1)
+    const w = wire(fake)
+    fake.traverse(-1)
+    expect(w.results).toEqual(['committed'])
+    expect(w.commits).toEqual(['/m/bistro'])
 
     cleanup = setRouteLeaveGuard(() => null)
-    const h2 = harness('/dashboard?tab=arhitectura', '/m/bistro')
-    expect(guardedPop(h2.opts(true))).toBe('committed')
-    expect(h2.commit).toHaveBeenCalledTimes(1)
-    expect(h2.url()).toBe('/m/bistro')
+    fake.traverse(1)
+    fake.traverse(-1)
+    expect(w.results).toEqual(['committed', 'committed', 'committed'])
+    expect(fake.goCalls).toEqual([])
+    expect(fake.urls()).toEqual(ORIGINAL)
   })
 
-  it('C5A-RL2: cu ciornă nesalvată → URL-ul pus la loc, vederea rămâne; la „Rămân" nimic', async () => {
+  it('C5A-RL2: „Rămân" → înapoi pe intrarea de plecare, URL-urile originale intacte', async () => {
     const d = deferred()
-    cleanup = setRouteLeaveGuard(() => ({ restoreUrl: '/dashboard?tab=arhitectura', decision: d.promise }))
-    const h = harness('/dashboard?tab=arhitectura', '/m/bistro')
-    expect(guardedPop(h.opts(true))).toBe('held')
-    expect(h.url()).toBe('/dashboard?tab=arhitectura')
-    expect(h.commit).not.toHaveBeenCalled()
+    const ask = guardWith(d.promise)
+    const fake = FakeHistory.indexed(ORIGINAL, 1)
+    const w = wire(fake)
+    fake.traverse(-1)
+    expect(w.results).toEqual(['held'])
+    expect(fake.goCalls).toEqual([1])
+    await settleHistory()
+    // Refacerea a sosit și e ignorată: vederea nu s-a rutat deloc.
+    expect(fake.index).toBe(1)
+    expect(w.results).toEqual(['held', 'ignored'])
+    expect(w.commits).toEqual([])
 
     d.resolve(false)
-    await flush()
-    expect(h.commit).not.toHaveBeenCalled()
-    expect(h.url()).toBe('/dashboard?tab=arhitectura')
+    await settleHistory()
+    expect(fake.index).toBe(1)
+    expect(w.commits).toEqual([])
+    expect(fake.urls()).toEqual(ORIGINAL)
+    expect(ask).toHaveBeenCalledTimes(1)
   })
 
-  it('C5A-RL3: la „Pleacă" → intrarea revine pe URL-ul cerut, apoi se rutează', async () => {
+  it('C5A-RL3: „Pleacă" → traversarea se re-aplică pe intrarea cerută', async () => {
     const d = deferred()
-    cleanup = setRouteLeaveGuard(() => ({ restoreUrl: '/dashboard?tab=arhitectura', decision: d.promise }))
-    const h = harness('/dashboard?tab=arhitectura', '/m/bistro')
-    guardedPop(h.opts(true))
+    guardWith(d.promise)
+    const fake = FakeHistory.indexed(ORIGINAL, 1)
+    const w = wire(fake)
+    fake.traverse(-1)
+    await settleHistory()
     d.resolve(true)
-    await flush()
-    expect(h.url()).toBe('/m/bistro')
-    expect(h.commit).toHaveBeenCalledTimes(1)
-    // Rutarea vede deja URL-ul cerut (replace ÎNAINTE de commit).
-    expect(h.commit.mock.results[0]?.value).toBe('/m/bistro')
+    await settleHistory()
+    expect(fake.goCalls).toEqual([1, -1])
+    expect(fake.index).toBe(0)
+    expect(w.commits).toEqual(['/m/bistro'])
+    expect(fake.urls()).toEqual(ORIGINAL)
   })
 
   it('C5A-RL4: traversare în interiorul panoului → garda nu e consultată', () => {
-    const guard = vi.fn(() => ({ restoreUrl: '/dashboard', decision: Promise.resolve(false) }))
-    cleanup = setRouteLeaveGuard(guard)
-    const h = harness('/dashboard?tab=arhitectura', '/dashboard?tab=raport')
-    expect(guardedPop(h.opts(false))).toBe('committed')
-    expect(guard).not.toHaveBeenCalled()
-    expect(h.commit).toHaveBeenCalledTimes(1)
+    const ask = guardWith(Promise.resolve(false))
+    const fake = FakeHistory.indexed(ORIGINAL, 1)
+    const w = wire(fake)
+    fake.traverse(1)
+    expect(w.results).toEqual(['committed'])
+    expect(ask).not.toHaveBeenCalled()
+    expect(w.commits).toEqual(['/dashboard?tab=raport'])
   })
 
   it('C5A-RL5: dezînregistrarea gărzii vechi nu o șterge pe cea nouă', () => {
@@ -116,5 +168,100 @@ describe('routeLeaveGuard — Back/Forward care iese din panou', () => {
     cleanup()
     cleanup = null
     expect(askRouteLeave()).toBeNull()
+  })
+
+  it('C5A-RL6: al doilea Back cu dialogul deschis e întors acasă, fără rescrieri', async () => {
+    const urls = ['/dashboard?tab=home', '/m/bistro', '/dashboard?tab=arhitectura']
+    const d = deferred()
+    const ask = guardWith(d.promise)
+    const fake = FakeHistory.indexed(urls, 2)
+    const w = wire(fake)
+    fake.traverse(-1)
+    await settleHistory()
+    expect(fake.index).toBe(2)
+
+    // Al doilea Back, cu dialogul încă deschis.
+    fake.traverse(-1)
+    expect(w.results).toEqual(['held', 'ignored', 'ignored'])
+    await settleHistory()
+    expect(fake.index).toBe(2)
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(fake.urls()).toEqual(urls)
+    expect(w.commits).toEqual([])
+
+    d.resolve(true)
+    await settleHistory()
+    expect(fake.index).toBe(1)
+    expect(w.commits).toEqual(['/m/bistro'])
+    expect(fake.urls()).toEqual(urls)
+  })
+
+  it('C5A-RL7: fallback fără index — o a doua traversare nu face rescrierea străină', async () => {
+    // Control pozitiv: o singură traversare → URL pus la loc, apoi înapoi pe cel cerut.
+    const d1 = deferred()
+    guardWith(d1.promise)
+    const f1 = FakeHistory.bare(['/m/a', '/m/b', '/dashboard?tab=arhitectura'], 2)
+    const w1 = wire(f1)
+    f1.traverse(-1)
+    expect(f1.url()).toBe('/dashboard?tab=arhitectura')
+    expect(f1.goCalls).toEqual([])
+    d1.resolve(true)
+    await settleHistory()
+    expect(f1.urls()).toEqual(['/m/a', '/m/b', '/dashboard?tab=arhitectura'])
+    expect(w1.commits).toEqual(['/m/b'])
+    cleanup?.()
+    setHistoryForTests(null)
+
+    const d2 = deferred()
+    const ask = guardWith(d2.promise)
+    const f2 = FakeHistory.bare(['/m/a', '/m/b', '/dashboard?tab=arhitectura'], 2)
+    const w2 = wire(f2)
+    f2.traverse(-1)
+    // Al doilea Back cu dialogul deschis: nicio întrebare, nicio rescriere.
+    f2.traverse(-1)
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(f2.urls()[0]).toBe('/m/a')
+    d2.resolve(true)
+    await settleHistory()
+    expect(f2.urls()[0]).toBe('/m/a')
+    expect(f2.index).toBe(0)
+    expect(w2.commits).toEqual(['/m/a'])
+  })
+
+  it('C5A-RL8: acord dat înainte să sosească refacerea → tot pe intrarea cerută', async () => {
+    guardWith(Promise.resolve(true))
+    const fake = FakeHistory.indexed(ORIGINAL, 1)
+    const w = wire(fake)
+    fake.traverse(-1)
+    await settleHistory()
+    expect(fake.index).toBe(0)
+    expect(w.commits).toEqual(['/m/bistro'])
+    expect(fake.urls()).toEqual(ORIGINAL)
+  })
+
+  it('C5A-RL9: push/replace scriu indexul de poziție și păstrează restul stării', () => {
+    const fake = new FakeHistory([{ url: '/', state: { keep: 'da' } }], 0)
+    setHistoryForTests(fake)
+    // Ca în App: fiecare `popstate` e clasificat (actualizează poziția curentă).
+    fake.dispatch = (e) => {
+      classifyPop(e)
+    }
+    initHistoryNav()
+    expect(fake.state).toEqual({ keep: 'da', __idx: 0 })
+
+    pushHistoryUrl('/dashboard')
+    pushHistoryUrl('/dashboard?tab=raport')
+    expect(readHistoryIdx(fake.state)).toBe(2)
+
+    // Back + push: noua intrare ia POZIȚIA 2, nu 3.
+    fake.traverse(-1)
+    pushHistoryUrl('/m/bistro')
+    expect(fake.urls()).toEqual(['/', '/dashboard', '/m/bistro'])
+    expect(readHistoryIdx(fake.state)).toBe(2)
+
+    fake.replaceState({ ...(fake.state as object), other: 1 }, '')
+    replaceHistoryUrl('/m/bistro?x=1')
+    expect(fake.state).toEqual({ __idx: 2, other: 1 })
+    expect(fake.url()).toBe('/m/bistro?x=1')
   })
 })

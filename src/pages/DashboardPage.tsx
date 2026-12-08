@@ -94,7 +94,13 @@ import { commonNs } from '../i18n/ns/common'
 import { navGroupLabelKey, navLabelKey } from '../i18n/navLabels'
 import { staffLocale } from '../i18n/format'
 import { useUiLang } from '../i18n/UiLangContext'
-import { setRouteLeaveGuard, type RouteLeaveGuard } from '../lib/routeLeaveGuard'
+import {
+  classifyPop,
+  holdPop,
+  setRouteLeaveGuard,
+  type PopKind,
+  type RouteLeaveGuard,
+} from '../lib/routeLeaveGuard'
 
 interface ProductLimitReason {
   plan: string
@@ -645,33 +651,47 @@ export default function DashboardPage({
     commitTab(next)
   }
   // Ascultătorul de `popstate` citește ultima variantă a funcțiilor de mai sus.
-  const popHandlerRef = useRef<(next: Tab) => void>(() => {})
+  const popHandlerRef = useRef<(e: Event, kind: PopKind, next: Tab) => void>(() => {})
   const leaveGuardRef = useRef<RouteLeaveGuard>(() => null)
   useEffect(() => {
     navigateRef.current = navigate
-    popHandlerRef.current = (next: Tab) => {
+    popHandlerRef.current = (e: Event, kind: PopKind, next: Tab) => {
       // Browserul a mutat deja URL-ul pe intrarea cerută de Back/Forward. Cu
-      // modificări nesalvate (Setări sau hartă) o RESCRIEM pe loc
-      // (`replaceUrl`, nu `navigate`) cu tab-ul curent, care rămâne montat, și
-      // întrebăm; la „Pleacă" o rescriem înapoi pe tab-ul cerut. Recenzia
-      // CodeRabbit pe #416: cu `navigate` (pushState) refacerea ȘTERGEA
-      // intrările de Forward și, după acord, mai adăuga una — istoricul nu
-      // mai era al omului. Acum numărul și ordinea intrărilor rămân, iar după
-      // acord intrarea are din nou exact URL-ul ei. Rezidual consemnat: la
-      // „Rămân" intrarea vizitată poartă URL-ul tab-ului curent (duplicat),
-      // fiindcă `popstate` nu spune câți pași a sărit browserul, deci un
-      // `history.go(±n)` de refacere ar ghici.
-      const dirtyCopy = leavesDirtySettings(next)
-        ? leaveSettingsCopy
-        : leavesDirtyFloor(next)
-          ? leaveFloorCopy
-          : null
+      // modificări nesalvate (Setări sau hartă) traversarea se ANULEAZĂ EXACT
+      // (`holdPop`, lib/routeLeaveGuard.ts): din indexul de poziție din
+      // `history.state` aflăm câți pași a sărit browserul și ne întoarcem cu
+      // `history.go(-delta)` — nicio intrare nu-și pierde URL-ul, Forward-ul
+      // rămâne. La „Pleacă" traversarea se re-aplică (`history.go(delta)`) și
+      // ajungem pe intrarea CERUTĂ, cu URL-ul ei original (ex. `?tab=billing`
+      // rămâne `?tab=billing`, nu e reconstruit). Recenzia CodeRabbit pe #416.
+      // Re-aplicarea (`'replay'`) nu se mai păzește: ciorna a fost abandonată.
+      const dirtyCopy =
+        kind !== 'user'
+          ? null
+          : leavesDirtySettings(next)
+            ? leaveSettingsCopy
+            : leavesDirtyFloor(next)
+              ? leaveFloorCopy
+              : null
       if (dirtyCopy) {
-        replaceUrl(dashboardPathFor(shownTabRef.current))
-        confirmLeaveSettings(() => {
-          setTabState(next)
-          replaceUrl(dashboardPathFor(next))
-        }, dirtyCopy)
+        holdPop(e, {
+          decision: askDiscardSettings(dirtyCopy).then((ok) => {
+            if (ok) {
+              settingsDirtyRef.current = false
+              floorDirtyRef.current = false
+            }
+            return ok
+          }),
+          // Fallback (intrare fără index): URL-ul se pune la loc pe aceeași
+          // intrare, iar la „Pleacă" revine pe URL-ul EXACT cerut.
+          restoreUrl: dashboardPathFor(shownTabRef.current),
+          targetUrl: window.location.pathname + window.location.search + window.location.hash,
+          replaceUrl,
+          commit: () => {
+            if (window.location.pathname !== '/dashboard') return
+            setTabState(tabFromSearch(window.location.search) ?? defaultTab)
+          },
+        })
         return
       }
       setTabState(next)
@@ -704,9 +724,13 @@ export default function DashboardPage({
   // Back/Forward: tab-ul urmează URL-ul. Doar cât suntem pe /dashboard — la
   // ieșirea din panou garda de mai sus întreabă înainte ca App să demonteze.
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (e: Event) => {
+      // Clasificarea e comună cu AppRouter (o dată per eveniment): refacerile
+      // noastre și traversările absorbite cât dialogul e deschis se ignoră.
+      const kind = classifyPop(e)
+      if (kind === 'restore' || kind === 'absorbed') return
       if (window.location.pathname !== '/dashboard') return
-      popHandlerRef.current(tabFromSearch(window.location.search) ?? defaultTab)
+      popHandlerRef.current(e, kind, tabFromSearch(window.location.search) ?? defaultTab)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)

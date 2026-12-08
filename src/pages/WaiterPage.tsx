@@ -76,6 +76,7 @@ import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { paymentsNs } from '../i18n/ns/payments'
 import { describeStaffError } from '../i18n/staffErrors'
+import { pushHistoryUrl } from '../lib/routeLeaveGuard'
 
 // ── Helpers vizuale ───────────────────────────────────────────
 
@@ -807,7 +808,7 @@ export default function WaiterPage() {
               size="sm"
               icon={<Icon name="arrowLeft" size={14} />}
               onClick={() => {
-                window.history.pushState({}, '', '/dashboard')
+                pushHistoryUrl('/dashboard')
                 window.dispatchEvent(new PopStateEvent('popstate'))
               }}
               title={tw.t('header_backTitle')}

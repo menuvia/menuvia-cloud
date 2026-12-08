@@ -9,7 +9,12 @@ import { browserChromeLang, chromeT } from './i18n/chrome'
 import { useDocumentLang } from './hooks/useDocumentLang'
 import { supabase, SUPABASE_CONFIGURED } from './lib/supabase'
 import { ROUTE_CHANGE_EVENT } from './lib/routeEvents'
-import { guardedPop } from './lib/routeLeaveGuard'
+import {
+  guardedPop,
+  initHistoryNav,
+  pushHistoryUrl,
+  replaceHistoryUrl,
+} from './lib/routeLeaveGuard'
 import { CheckoutError, describeCheckoutFailure, readCheckoutUrl } from './lib/checkout'
 import { getStoredReferral, getVisitorId, resolvePendingReferral } from './lib/affiliate'
 import { useRestaurants } from './hooks/useData'
@@ -143,7 +148,8 @@ function parsePath(): RouteState {
   // parsePath poate rula de mai multe ori (inițializator de state, StrictMode).
   const alias = legacyPathRedirect(window.location.pathname)
   if (alias) {
-    window.history.replaceState({}, '', alias + window.location.search + window.location.hash)
+    // Păstrează indexul de poziție din `history.state` (lotul C5a).
+    replaceHistoryUrl(alias + window.location.search + window.location.hash)
   }
   const p = alias ?? window.location.pathname
   const qrMatch = p.match(/^\/q\/(.+)$/)
@@ -380,7 +386,9 @@ function AppRouter() {
   // FE-001 FIX: separate navigate (push) from replace (no history entry).
   // Redirects after auth use replace → back button doesn't return to /auth → no infinite loop.
   const navigate = (path: string) => {
-    window.history.pushState({}, '', path)
+    // Cu indexul de poziție în `history.state` (lotul C5a): garda de Back
+    // află din el câți pași a sărit browserul și îi poate anula exact.
+    pushHistoryUrl(path)
     setState(parsePath())
     // `pushState` NU emite `popstate`, iar componentele montate în AFARA
     // routerului (TermsAcceptanceGate) nu se re-randează la un setState de
@@ -394,7 +402,7 @@ function AppRouter() {
   const autoRedirectedRef = useRef(false)
 
   const replace = (path: string) => {
-    window.history.replaceState({}, '', path)
+    replaceHistoryUrl(path)
     setState(parsePath())
   }
   // Ieșirea din /auth după login: mereu replace, o singură dată
@@ -419,15 +427,16 @@ function AppRouter() {
   useEffect(() => {
     // Back/Forward care iese din panou trece întâi prin garda panoului
     // (lib/routeLeaveGuard.ts, lotul C5a): cu harta sălii / Setările
-    // nesalvate, URL-ul se pune la loc, panoul rămâne montat și omul e
-    // întrebat; la „Pleacă" traversarea continuă. Butoanele explicite
+    // nesalvate, traversarea se anulează EXACT (`history.go(-delta)`, din
+    // indexul de poziție din `history.state`), panoul rămâne montat și omul e
+    // întrebat; la „Pleacă" traversarea se re-aplică. Butoanele explicite
     // („Vezi meniul" etc.) trec prin `navigate`, NU pe aici — nu se păzesc.
-    const h = () =>
-      guardedPop({
+    initHistoryNav()
+    const h = (e: Event) =>
+      guardedPop(e, {
         leaving: window.location.pathname !== '/dashboard',
         targetUrl: window.location.pathname + window.location.search + window.location.hash,
-        currentUrl: () => window.location.pathname + window.location.search + window.location.hash,
-        replaceUrl: (url) => window.history.replaceState({}, '', url),
+        replaceUrl: replaceHistoryUrl,
         commit: () => setState(parsePath()),
       })
     window.addEventListener('popstate', h)
