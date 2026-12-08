@@ -455,16 +455,40 @@ export default function WaiterPage() {
   // sub deget: aceeași gardă de dublu-tap, pe cheia rezervării, domeniul
   // 'list'. În „Toate”, „Finalizează” apare FIX în locul lui „Așezat” — fără
   // gardă, un dublu-tap ar așeza ȘI ar încheia rezervarea dintr-o mișcare.
+  //
+  // Garda de dublu-tap ține doar `STAFF_TAP_GUARD_MS`, dar „Așezat” e OPTIMIST
+  // (useReservations.seat pune `seated` înaintea răspunsului), deci
+  // „Finalizează” apare înainte ca așezarea să fie confirmată. Un tap pe el cu
+  // cererea încă în aer ar trece: ospătarul nu poate schimba masa (mig 143,
+  // `waiter_field_locked`), dar poate trece statusul direct în `completed` —
+  // rezervarea s-ar încheia deși așezarea a eșuat. De aceea „Finalizează” stă
+  // blocat pe rezervarea respectivă până când cererea de așezare se termină,
+  // indiferent de rezultat. Ref-ul blochează sincron; starea doar randează.
+  const seatingReservationsRef = useRef<Set<string>>(new Set())
+  const [seatingReservationIds, setSeatingReservationIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
   const handleSeatReservation = useCallback(
-    (r: Reservation, tableId: string): void => {
-      if (tableId.length === 0 || !tapGuard(r.id, 'list')) return
-      void seatReservation(r.id, tableId).catch((e: unknown) => toast.error(describeStaffError(e, tc)))
+    async (r: Reservation, tableId: string): Promise<void> => {
+      if (tableId.length === 0 || seatingReservationsRef.current.has(r.id) || !tapGuard(r.id, 'list')) {
+        return
+      }
+      seatingReservationsRef.current.add(r.id)
+      setSeatingReservationIds(new Set(seatingReservationsRef.current))
+      try {
+        await seatReservation(r.id, tableId)
+      } catch (e: unknown) {
+        toast.error(describeStaffError(e, tc))
+      } finally {
+        seatingReservationsRef.current.delete(r.id)
+        setSeatingReservationIds(new Set(seatingReservationsRef.current))
+      }
     },
     [seatReservation, tapGuard, toast, tc],
   )
   const handleFinishReservation = useCallback(
     (r: Reservation): void => {
-      if (!tapGuard(r.id, 'list')) return
+      if (seatingReservationsRef.current.has(r.id) || !tapGuard(r.id, 'list')) return
       void updateReservationStatus(r.id, 'completed').catch((e: unknown) =>
         toast.error(describeStaffError(e, tc)),
       )
@@ -1518,9 +1542,10 @@ export default function WaiterPage() {
             timeZone={localTz}
             seatTablePick={seatTablePick}
             onPickTable={handlePickSeatTable}
-            onSeat={handleSeatReservation}
+            onSeat={(r, tableId) => void handleSeatReservation(r, tableId)}
             onNoShow={handleNoShowReservation}
             onFinish={handleFinishReservation}
+            seatingIds={seatingReservationIds}
             tablesLoadError={tablesLoadError}
           />
         )}
@@ -1719,6 +1744,8 @@ interface WaiterReservationsSectionProps {
   onSeat: (r: Reservation, tableId: string) => void
   onNoShow: (r: Reservation) => void
   onFinish: (r: Reservation) => void
+  /** Rezervările cu „Așezat” încă în aer: „Finalizează” e blocat pe ele. */
+  seatingIds: ReadonlySet<string>
   tablesLoadError: { err: unknown } | null
 }
 
@@ -1731,6 +1758,7 @@ function WaiterReservationsSection({
   onSeat,
   onNoShow,
   onFinish,
+  seatingIds,
   tablesLoadError,
 }: WaiterReservationsSectionProps) {
   const tw = useT(waiterNs)
@@ -1945,7 +1973,13 @@ function WaiterReservationsSection({
                   )
                 })()}
               {r.status === 'seated' && (
-                <Button variant="secondary" size="sm" fullWidth onClick={() => onFinish(r)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  fullWidth
+                  onClick={() => onFinish(r)}
+                  disabled={seatingIds.has(r.id)}
+                >
                   {tw.t('resv_finish')}
                 </Button>
               )}

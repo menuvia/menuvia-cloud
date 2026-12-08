@@ -12,6 +12,11 @@
 //        al doilea tap al unui dublu-tap NU încheie rezervarea abia așezată.
 //        Control: un tap deliberat, după fereastră, o încheie.
 //        [PICĂ: `tapGuard` scos din handleFinishReservation]
+//   WRV8 „Așezat” în aer → „Finalizează” blocat pe aceeași rezervare (și după
+//        fereastra de dublu-tap); cea deja așezată rămâne încheiabilă; la
+//        succes se deblochează. [PICĂ: garda de așezare scoasă]
+//   WRV9 așezare eșuată → toast, garda se eliberează. [PICĂ: eliberare doar
+//        pe succes]
 //   WCL1 „Preiau” refuzat de server → toast în limba personalului, apelul rămâne
 //        și butonul se poate reapăsa. [PICĂ: `.then(...)` fără catch — nimic pe
 //        ecran și o promisiune respinsă necapturată]
@@ -278,8 +283,88 @@ describe('WaiterPage — rezervările zilei pliate pe următoarele 2 ore (lotul 
     const finish = within(card(container, 'data-reservation-id', 'LATE')).getByRole('button', { name: 'Finalizează' })
     fireEvent.click(finish)
     expect(updateStatus).not.toHaveBeenCalled()
-    // control: un tap deliberat, după fereastra de dublu-tap, o încheie
+    // control: un tap deliberat, după fereastra de dublu-tap și după ce
+    // așezarea s-a confirmat (WRV8), o încheie
     vi.setSystemTime(new Date(NOW + STAFF_TAP_GUARD_MS + 100))
+    await vi.waitFor(() => expect(finish).not.toBeDisabled())
+    fireEvent.click(finish)
+    expect(updateStatus).toHaveBeenCalledWith('LATE', 'completed')
+  })
+
+  // „Așezat” e optimist: LATE devine `seated` local înaintea răspunsului
+  // serverului. Cererea de așezare e ținută în aer cu o promisiune amânată.
+  function seatInFlight() {
+    const { updateStatus, seat } = setReservations(day())
+    const pending: { ok: (() => void) | null; ko: ((e: unknown) => void) | null } = { ok: null, ko: null }
+    seat.mockImplementationOnce(
+      () =>
+        new Promise<void>((ok, ko) => {
+          pending.ok = ok
+          pending.ko = ko
+        }),
+    )
+    return { updateStatus, seat, pending }
+  }
+  async function seatLateAndShowSeated(
+    container: HTMLElement,
+    rerender: ReturnType<typeof render>['rerender'],
+    { updateStatus, seat }: ReturnType<typeof setReservations>,
+  ) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (4)' }))
+    fireEvent.click(within(card(container, 'data-reservation-id', 'LATE')).getByRole('button', { name: 'Așezat' }))
+    expect(seat).toHaveBeenCalledWith('LATE', 't7')
+    h.useReservations.mockReturnValue({
+      reservations: day().map((x) => (x.id === 'LATE' ? { ...x, status: 'seated' as const } : x)),
+      updateStatus,
+      seat,
+    })
+    rerender(<WaiterPage />)
+    // dincolo de fereastra de dublu-tap: doar garda de așezare mai poate bloca
+    vi.setSystemTime(new Date(NOW + STAFF_TAP_GUARD_MS + 100))
+    return within(card(container, 'data-reservation-id', 'LATE')).getByRole('button', { name: 'Finalizează' })
+  }
+
+  // WRV8 cât „Așezat” e în aer, „Finalizează” pe ACEEAȘI rezervare e blocat și
+  //      după fereastra de dublu-tap; control pozitiv: rezervarea DEJA așezată
+  //      (SEATED) rămâne încheiabilă în același timp. La succesul așezării
+  //      butonul se deblochează și încheie.
+  //      [PICĂ: garda `seatingReservationsRef` scoasă din
+  //      handleFinishReservation ȘI `disabled={seatingIds.has(r.id)}` scos de
+  //      pe buton — completed ar pleca peste o așezare neconfirmată]
+  it('WRV8 „Finalizează” blocat cât „Așezat” e în aer; deblocat la succes', async () => {
+    setOrders([])
+    const { updateStatus, seat, pending } = seatInFlight()
+    const { container, rerender } = render(<WaiterPage />)
+    const finish = await seatLateAndShowSeated(container, rerender, { updateStatus, seat })
+    expect(finish).toBeDisabled()
+    fireEvent.click(finish)
+    expect(updateStatus).not.toHaveBeenCalled()
+    // control pozitiv: garda e PER rezervare
+    const other = within(card(container, 'data-reservation-id', 'SEATED')).getByRole('button', { name: 'Finalizează' })
+    expect(other).not.toBeDisabled()
+    fireEvent.click(other)
+    expect(updateStatus).toHaveBeenCalledWith('SEATED', 'completed')
+    // așezarea reușește → „Finalizează” pe LATE se deblochează
+    pending.ok?.()
+    await vi.waitFor(() => expect(finish).not.toBeDisabled())
+    fireEvent.click(finish)
+    expect(updateStatus).toHaveBeenCalledWith('LATE', 'completed')
+    expect(h.toast.error).not.toHaveBeenCalled()
+  })
+
+  // WRV9 așezarea refuzată de server → toast, iar garda se ELIBEREAZĂ (un
+  //      `seated` venit apoi pe realtime rămâne încheiabil).
+  //      [PICĂ: eliberarea mutată din `finally` doar pe ramura de succes —
+  //      rezervarea rămâne blocată pe veci după un eșec]
+  it('WRV9 așezare eșuată → toast și garda se eliberează', async () => {
+    setOrders([])
+    const { updateStatus, seat, pending } = seatInFlight()
+    const { container, rerender } = render(<WaiterPage />)
+    const finish = await seatLateAndShowSeated(container, rerender, { updateStatus, seat })
+    expect(finish).toBeDisabled()
+    pending.ko?.(new Error('boom'))
+    await vi.waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(finish).not.toBeDisabled())
     fireEvent.click(finish)
     expect(updateStatus).toHaveBeenCalledWith('LATE', 'completed')
   })
