@@ -40,8 +40,12 @@ const BUC_WALL_FMT = new Intl.DateTimeFormat('en-US', {
 // ─────────────────────────────────────────────────────────────
 // Citirea rapidă a câmpurilor numerice ale unui formatter (perf, dec 2026).
 // ─────────────────────────────────────────────────────────────
-// `formatToParts` costă ~2,5 µs pe apel (măsurat pe Node 22: alocă un obiect
-// per câmp + literalele), `format` ~1,1 µs. Toate citirile de ceas de perete
+// Măsurat pe Node 22 (microbenchmark, 300k apeluri, mai multe rulări — cifrele
+// variază de la rulare la rulare, deci ca INTERVALE): `formatToParts` ~3,4–5,4 µs
+// pe apel (alocă un obiect per câmp + literalele), `format` singur ~1,3–1,8 µs,
+// iar calea rapidă ÎNTREAGĂ de mai jos (`format` + `match` + `replace` pe
+// cifre) ~1,7–2,3 µs. Câștigul real e deci de ordinul 2× pe citire (1,5–3×
+// între rulări), nu raportul `format`/`formatToParts`. Toate citirile de ceas de perete
 // din fișier trec pe aici, iar `zonedDayStartMs` face câte 5–6 pe zi — DZ4b
 // (35.784 de zile × 14 fusuri) ajunsese la 1,4–3,5 s în CI și la 5,2 s, peste
 // timeout-ul vitest de 5 s, pe un runner aglomerat. Ordinea câmpurilor NU se
@@ -79,7 +83,10 @@ function fastShape(fmt: Intl.DateTimeFormat): FastShape | null {
   return shape
 }
 
-function readNumericParts(fmt: Intl.DateTimeFormat, d: Date): NumericParts {
+// Exportat DOAR ca cârlig de test (DC2 îl acceptă): DZ12–DZ13 îl conduc cu un
+// formatter fals ca să exerseze căderea pe `formatToParts`, pe care niciun
+// formatter real din fișier nu o atinge.
+export function readNumericParts(fmt: Intl.DateTimeFormat, d: Date): NumericParts {
   const out: NumericParts = {}
   const shape = fastShape(fmt)
   if (shape) {
