@@ -303,6 +303,10 @@ const ro = {
   pickup_errTime: 'Alege o oră completă (ex. 09:00).',
   // `{time}` = închiderea veche „24:MM” (recenzia CodeRabbit pe #415):
   // câmpul o arată „00:MM”, dar sloturile nu sunt aceleași.
+  // `{time}` = deschiderea veche „24:MM” (recenzia CodeRabbit pe #415):
+  // câmpul o arată „00:MM”, dar sloturile nu sunt aceleași.
+  pickup_openLegacy:
+    'Salvat ca {time} (miezul nopții de la SFÂRȘITUL zilei, nu de la început). Dacă schimbi ora, se salvează ca oră obișnuită, de la începutul zilei.',
   pickup_closeLegacy:
     'Salvat ca {time} (după miezul nopții, din ziua următoare). Dacă schimbi ora, se salvează ca oră obișnuită — 00:30 = program peste miezul nopții.',
   pickup_errMinutes: 'Introdu un număr de minute între {min} și {max}.',

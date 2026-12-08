@@ -20,14 +20,22 @@
 //        deși oaspeții comandă cu el. Mutația care pică: garda veche
 //        `hour === 24 && minute !== 0`. Control pozitiv: „25:00" rămâne
 //        respins (mai strict decât `buildPickupSlots`, deliberat).
-//   SY9  „24:MM” NU e aceeași fereastră ca „00:MM” (recenzia CodeRabbit pe
+//   SY9  „24:MM” NU e mereu aceeași fereastră ca „00:MM” (recenzia CodeRabbit pe
 //        #415): la 00:10 cu deschiderea 08:00, `buildPickupSlots` dă pe
-//        „24:30” sloturile de azi de la 08:00, iar pe „00:30” doar restul
-//        serii de ieri — de aceea `pickupLegacyNextDay` semnalează valoarea
-//        veche lângă câmpul `type="time"` (care le arată pe amândouă „00:30”).
-//        Mutația care pică: `pickupLegacyNextDay` care întoarce mereu `null`
-//        (sau și pentru „24:00”/„00:30”). Control pozitiv: „24:00” dă exact
-//        fereastra lui „00:00”, deci nu e semnalat.
+//        închiderea „24:30” sloturile de azi de la 08:00, iar pe „00:30” doar
+//        restul serii de ieri; cu deschiderea „24:00”, închiderea „00:00” dă
+//        doar slotul de la miezul nopții următoare, deși câmpurile arată
+//        „00:00–00:00”. `pickupLegacyNotes` semnalează, pe PERECHE, fiecare
+//        câmp „24:MM” care schimbă sloturile. SY9b e EXHAUSTIV pe o grilă de
+//        (deschidere, închidere, ora curentă) comparată cu `buildPickupSlots`:
+//        o notă apare DACĂ ȘI NUMAI DACĂ perechea salvată dă alte sloturi decât
+//        perechea afișată, iar pe un câmp doar dacă valoarea lui veche, scoasă
+//        singură, schimbă sloturile. Mutațiile care pică: nota doar pe
+//        închidere (regula veche, `pickupLegacyNextDay` — „24:00”/„00:00” fără
+//        notă), nota pe orice „24:MM” (și „24:00”–„24:00”, identic cu
+//        „00:00–00:00”), deschiderea fără garda `M > N`. Control pozitiv:
+//        grila conține perechi care diferă pe AMBELE câmpuri și perechi
+//        „24:MM” identice cu afișarea (testul nu e vacuu).
 //   SY8  slug-ul se compară NORMALIZAT ca în RPC (mig 148): „bistro-test-",
 //        „Bistro--Test" = slug-ul salvat → fără RPC și fără confirmare;
 //        normalizarea dă adresa din titlu („pizza--roma" → „pizza-roma").
@@ -54,7 +62,7 @@ import {
   isPickupTime,
   parseMinutes,
   pickupTimeInputValue,
-  pickupLegacyNextDay,
+  pickupLegacyNotes,
   normalizeSlugLikeServer,
   sectionHasFormFields,
   slugChangeNeedsConfirm,
@@ -124,29 +132,95 @@ describe('settingsForm — ridicarea', () => {
     expect(isPickupTime('12:30:15.2500')).toBe(false)
   })
 
-  it('SY9: închiderea veche „24:MM” e semnalată, fiindcă nu e „00:MM”', () => {
+  it('SY9: valoarea veche „24:MM” e semnalată când nu e „00:MM”', () => {
     // 00:10 la București (29 nov.), deschiderea 08:00.
     const now = new Date('2026-11-28T22:10:00Z')
-    const slots = (end: string) =>
+    const slots = (start: string, end: string) =>
       buildPickupSlots(
         {
           min_lead_time_minutes: 0,
           slot_interval_minutes: 15,
-          open_hours: { start: '08:00', end },
+          open_hours: { start, end },
         },
         now,
         'Europe/Bucharest',
       )
-    expect(slots('24:30')).not.toEqual(slots('00:30'))
-    expect(slots('24:30').length).toBeGreaterThan(slots('00:30').length)
-    expect(pickupLegacyNextDay('24:30')).toBe('24:30')
-    expect(pickupLegacyNextDay('24:5')).toBe('24:05')
-    expect(pickupLegacyNextDay(' 24:59:00')).toBe('24:59')
-    // Control pozitiv: „24:00” = „00:00” (aceleași sloturi), deci nesemnalat.
-    expect(slots('24:00')).toEqual(slots('00:00'))
+    expect(slots('08:00', '24:30')).not.toEqual(slots('08:00', '00:30'))
+    expect(slots('08:00', '24:30').length).toBeGreaterThan(slots('08:00', '00:30').length)
+    expect(pickupLegacyNotes('08:00', '24:30')).toEqual({ close: '24:30' })
+    expect(pickupLegacyNotes('08:00', '24:5')).toEqual({ close: '24:05' })
+    expect(pickupLegacyNotes('08:00', ' 24:59:00')).toEqual({ close: '24:59' })
+    // Cazul recenziei: deschiderea „24:00” — cu închiderea „00:00” doar slotul
+    // de la miezul nopții următoare, cu „24:00” toată ziua de azi. Ambele se
+    // văd „00:00–00:00”, deci doar perechea care diferă primește notă.
+    expect(slots('24:00', '00:00')).not.toEqual(slots('00:00', '00:00'))
+    expect(slots('24:00', '24:00')).toEqual(slots('00:00', '00:00'))
+    expect(pickupLegacyNotes('24:00', '00:00')).toEqual({ open: '24:00' })
+    expect(pickupLegacyNotes('24:00', '24:00')).toEqual({})
+    // Control pozitiv: „24:00” = „00:00” ca închidere, deci nesemnalat.
+    expect(slots('08:00', '24:00')).toEqual(slots('08:00', '00:00'))
     for (const plain of ['24:00', '00:30', '09:00', '9', '25:30', '', null, undefined])
-      expect(pickupLegacyNextDay(plain), String(plain)).toBeNull()
+      expect(pickupLegacyNotes('08:00', plain), String(plain)).toEqual({})
+    // Ilizibil pe celălalt câmp: niciun slot oricum, câmpul are eroare.
+    expect(pickupLegacyNotes('9', '24:30')).toEqual({})
+    expect(pickupLegacyNotes('24:30', '9')).toEqual({})
   })
+
+  it('SY9b: nota apare exact când perechea „24:MM” dă alte sloturi decât cea afișată', () => {
+    const TIMES = ['00:00', '00:10', '00:30', '08:00', '23:50', '24:00', '24:10', '24:30']
+    // 00:00 la București, 15 iulie (fără schimbare de oră în jur); câte o oră
+    // curentă la fiecare 10 minute, pe toată ziua.
+    const base = Date.parse('2026-07-14T21:00:00Z')
+    const nows = Array.from({ length: 144 }, (_, i) => new Date(base + i * 10 * 60_000))
+    const memo = new Map<string, string>()
+    const trace = (start: string, end: string): string => {
+      const key = `${start}|${end}`
+      const hit = memo.get(key)
+      if (hit !== undefined) return hit
+      const out = nows
+        .map((now) =>
+          buildPickupSlots(
+            { min_lead_time_minutes: 0, slot_interval_minutes: 10, open_hours: { start, end } },
+            now,
+            'Europe/Bucharest',
+          ).join(','),
+        )
+        .join('|')
+      memo.set(key, out)
+      return out
+    }
+    const shown = (t: string) => pickupTimeInputValue(t)
+    const mismatches: string[] = []
+    let differingPairs = 0
+    let bothNoted = 0
+    let legacySame = 0
+    for (const open of TIMES) {
+      for (const close of TIMES) {
+        const saved = trace(open, close)
+        const pairDiffers = saved !== trace(shown(open), shown(close))
+        const openMatters = open.startsWith('24:') && saved !== trace(shown(open), close)
+        const closeMatters = close.startsWith('24:') && saved !== trace(open, shown(close))
+        const want = {
+          ...(pairDiffers && openMatters ? { open } : {}),
+          ...(pairDiffers && closeMatters ? { close } : {}),
+        }
+        const got = pickupLegacyNotes(open, close)
+        if (JSON.stringify(got) !== JSON.stringify(want))
+          mismatches.push(`${open}–${close}: ${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`)
+        // O notă dacă și numai dacă perechea diferă.
+        if (pairDiffers !== (got.open != null || got.close != null))
+          mismatches.push(`${open}–${close}: notă ≠ diferență (${pairDiffers})`)
+        if (pairDiffers) differingPairs++
+        if (got.open && got.close) bothNoted++
+        if (!pairDiffers && (open.startsWith('24:') || close.startsWith('24:'))) legacySame++
+      }
+    }
+    expect(mismatches).toEqual([])
+    // Control pozitiv: grila exersează toate ramurile.
+    expect(differingPairs).toBeGreaterThan(10)
+    expect(bothNoted).toBeGreaterThan(0)
+    expect(legacySame).toBeGreaterThan(0)
+  }, 30_000)
 
   it('SY2: minutele intră în formular doar ca întreg în plajă', () => {
     expect(parseMinutes('20', PICKUP_LEAD_RANGE)).toBe(20)

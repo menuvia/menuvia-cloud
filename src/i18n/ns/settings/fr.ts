@@ -240,6 +240,8 @@ const fr: Translation<typeof ro> = {
   pickup_close: 'Fermeture',
   pickup_closeAria: 'Fermeture des commandes à emporter',
   pickup_errTime: 'Choisissez une heure complète (ex. 09:00).',
+  pickup_openLegacy:
+    'Enregistré comme {time} (minuit à la FIN de la journée, pas au début). Si vous modifiez l’heure, elle est enregistrée comme une heure normale, depuis le début de la journée.',
   pickup_closeLegacy:
     'Enregistré comme {time} (après minuit, le jour suivant). Si vous modifiez l’heure, elle est enregistrée comme une heure normale — 00:30 = horaires après minuit.',
   pickup_errMinutes: 'Saisissez un nombre de minutes entre {min} et {max}.',

@@ -16,7 +16,7 @@ import {
   isPickupTime,
   parseMinutes,
   pickupTimeInputValue,
-  pickupLegacyNextDay,
+  pickupLegacyNotes,
   sectionHasFormFields,
   normalizeSlugLikeServer,
   slugChangeNeedsConfirm,
@@ -471,7 +471,9 @@ export default function SettingsTab({
   const pickupFieldsShown = surface?.pickup === true && form.pickup_settings?.enabled === true
   const pickupOpen = form.pickup_settings?.open_hours?.start ?? '09:00'
   const pickupClose = form.pickup_settings?.open_hours?.end ?? '21:00'
-  const pickupCloseLegacy = pickupLegacyNextDay(pickupClose)
+  // „24:MM” salvat din câmpul vechi: câmpul `type="time"` îl arată „00:MM”;
+  // nota apare doar pe câmpul a cărui valoare veche schimbă sloturile.
+  const pickupLegacy = pickupLegacyNotes(pickupOpen, pickupClose)
   const pickupInvalid = {
     lead: parseMinutes(leadDraft, PICKUP_LEAD_RANGE) == null,
     slot: parseMinutes(slotDraft, PICKUP_SLOT_RANGE) == null,
@@ -2098,8 +2100,21 @@ export default function SettingsTab({
                         value={pickupTimeInputValue(pickupOpen)}
                         onChange={(v) => updPickup({ open_hours: { start: v, end: pickupClose } })}
                         invalid={pickupError.open}
-                        describedBy={pickupError.open ? `${pickupErrId}-open` : undefined}
+                        describedBy={
+                          pickupError.open
+                            ? `${pickupErrId}-open`
+                            : pickupLegacy.open
+                              ? `${pickupErrId}-open-legacy`
+                              : undefined
+                        }
                       />
+                      {/* Deschiderea „24:MM” salvată: câmpul arată 00:MM, dar
+                          sloturile nu sunt ale lui 00:MM (`pickupLegacyNotes`). */}
+                      {pickupLegacy.open && !pickupError.open && (
+                        <div id={`${pickupErrId}-open-legacy`} style={FIELD_HINT}>
+                          {st.t('pickup_openLegacy', { time: pickupLegacy.open })}
+                        </div>
+                      )}
                       {pickupError.open && (
                         <div id={`${pickupErrId}-open`} style={FIELD_ERROR}>
                           {st.t('pickup_errTime')}
@@ -2126,7 +2141,7 @@ export default function SettingsTab({
                         describedBy={
                           pickupError.close
                             ? `${pickupErrId}-close`
-                            : pickupCloseLegacy
+                            : pickupLegacy.close
                               ? `${pickupErrId}-close-legacy`
                               : undefined
                         }
@@ -2134,9 +2149,9 @@ export default function SettingsTab({
                       {/* „24:30” salvat din câmpul vechi: câmpul arată 00:30,
                           dar fereastra de ridicare nu e aceeași — se spune
                           explicit, ca cele două să se poată deosebi. */}
-                      {pickupCloseLegacy && !pickupError.close && (
+                      {pickupLegacy.close && !pickupError.close && (
                         <div id={`${pickupErrId}-close-legacy`} style={FIELD_HINT}>
-                          {st.t('pickup_closeLegacy', { time: pickupCloseLegacy })}
+                          {st.t('pickup_closeLegacy', { time: pickupLegacy.close })}
                         </div>
                       )}
                       {pickupError.close && (

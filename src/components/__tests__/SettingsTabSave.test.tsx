@@ -82,9 +82,15 @@
 //        `type="time"` o arată „00:30”, dar `buildPickupSlots` n-o tratează ca
 //        „00:30” (SY9), deci sub câmp apare „Salvat ca 24:30”, legat prin
 //        `aria-describedby`, iar un „Salvează” fără atingere o trimite brută.
-//        Mutația care pică: nota scoasă (sau `pickupLegacyNextDay` care
-//        întoarce mereu `null`) — „24:30” și „00:30” arătau identic. Control
-//        pozitiv: o închidere „00:30” reală nu primește nota.
+//        Mutația care pică: nota scoasă (sau `pickupLegacyNotes` fără notă pe
+//        închidere) — „24:30” și „00:30” arătau identic. Control pozitiv: o
+//        închidere „00:30” reală nu primește nota. Același lucru pe
+//        DESCHIDERE (SJ20b, recenzia CodeRabbit, a doua rundă): „24:00”–„00:00” se
+//        arată „00:00–00:00”, dar dă doar slotul de la miezul nopții
+//        următoare (SY9b), deci sub deschidere apare „Salvat ca 24:00”, legat
+//        prin `aria-describedby`, și nu se rescrie. Mutația care pică: nota pe
+//        deschidere scoasă (regula veche, doar pe închidere). Control pozitiv:
+//        „24:00”–„24:00” se poartă exact ca „00:00–00:00”, deci fără notă.
 // Recenzia lotului C7c (a treia rundă; VK1–VK4 și VJ1–VJ3, pe editorul real,
 // sunt în VatRatesEditor.reload.test.tsx):
 //   VK5  alt restaurant (schimbat și de pe o secțiune unde editorul de cote e
@@ -511,6 +517,43 @@ describe('SettingsTab — orele vechi de ridicare (recenzia lotului C7c)', () =>
     )
     expect(screen.getByLabelText('Închidere ridicare')).toHaveValue('00:30')
     expect(screen.queryByText(/Salvat ca 24:/)).not.toBeInTheDocument()
+  })
+
+  it('SJ20b: deschiderea veche „24:00” se semnalează doar când schimbă sloturile', async () => {
+    const onUpdate = onUpdateOk()
+    const { unmount } = render(
+      tab('orders', {
+        restaurant: makeRestaurant({
+          pickup_settings: { ...PICKUP_ON, open_hours: { start: '24:00', end: '00:00' } },
+        }),
+        onUpdate,
+      }),
+    )
+    const open = screen.getByLabelText('Deschidere ridicare')
+    expect(open).toHaveValue('00:00')
+    expect(screen.getByLabelText('Închidere ridicare')).toHaveValue('00:00')
+    const note = screen.getByText(/Salvat ca 24:00/)
+    expect(open).toHaveAttribute('aria-describedby', note.id)
+    expect(open).not.toHaveAttribute('aria-invalid')
+    await userEvent.setup().click(topSave())
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1))
+    expect(onUpdate.mock.calls[0]![1].pickup_settings?.open_hours).toEqual({
+      start: '24:00',
+      end: '00:00',
+    })
+    unmount()
+
+    // Control pozitiv: „24:00”–„24:00” ≡ „00:00–00:00” — fără notă.
+    render(
+      tab('orders', {
+        restaurant: makeRestaurant({
+          pickup_settings: { ...PICKUP_ON, open_hours: { start: '24:00', end: '24:00' } },
+        }),
+      }),
+    )
+    expect(screen.getByLabelText('Deschidere ridicare')).toHaveValue('00:00')
+    expect(screen.queryByText(/Salvat ca 24:/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Deschidere ridicare')).not.toHaveAttribute('aria-describedby')
   })
 
   it('SJ15: o oră veche ilizibilă, neatinsă, nu blochează altă secțiune', async () => {

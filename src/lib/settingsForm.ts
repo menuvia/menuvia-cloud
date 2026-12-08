@@ -44,7 +44,7 @@ export const PICKUP_SLOT_RANGE: MinutesRange = { min: 5, max: 60 }
 // aceeași fereastră ca „00:30": închiderea „24:MM" nu intră niciodată pe
 // ramura peste miezul nopții, deci între 00:00 și 00:MM `buildPickupSlots`
 // oferă sloturile de AZI de la deschidere, nu restul serii de ieri (recenzia
-// CodeRabbit pe #415) — vezi `pickupLegacyNextDay`. Secundele pot avea fracții („12:30:15.250",
+// CodeRabbit pe #415) — vezi `pickupLegacyNotes`. Secundele pot avea fracții („12:30:15.250",
 // `step` sub o secundă). Recenzia lotului C7c: varianta strictă
 // (doar HH:MM, 00–23) respingea valori salvate cu care oaspeții COMANDĂ, iar
 // câmpul `type="time"` le afișa goale, cu eroare. Respinse rămân formele care
@@ -75,7 +75,7 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
  * golește orice altceva (sanitizarea browserului), deci o oră salvată „9:00"
  * apărea ca un câmp gol. Se completează cu zero („9:00" → „09:00", „9:5" →
  * „09:05"), „24:MM" se arată „00:MM" (câmpul nu poate arăta ora 24 — de aceea
- * `pickupLegacyNextDay` pune lângă el valoarea salvată), iar o oră ilizibilă
+ * `pickupLegacyNotes` pune lângă el valoarea salvată), iar o oră ilizibilă
  * dă „" — câmpul gol cu eroarea de sub el. Doar afișare: formularul păstrează
  * valoarea salvată până o schimbă omul.
  */
@@ -85,18 +85,45 @@ export function pickupTimeInputValue(value: unknown): string {
   return `${pad2(t.hour === 24 ? 0 : t.hour)}:${pad2(t.minute)}`
 }
 
+/** Notele de lângă câmpurile `type="time"`: valoarea veche „24:MM” salvată. */
+export interface PickupLegacyNotes {
+  readonly open?: string
+  readonly close?: string
+}
+
 /**
- * Închiderea veche „24:MM" (MM > 0), normalizată („24:5" → „24:05"), sau
- * `null`. Câmpul `type="time"` o arată „00:MM", dar `buildPickupSlots` n-o
- * tratează ca „00:MM" (vezi `PICKUP_TIME`), deci editorul o spune explicit:
- * fără asta cele două erau imposibil de deosebit (recenzia CodeRabbit pe
- * #415). „24:00" nu intră: dă exact fereastra lui „00:00". O salvare fără
- * atingerea câmpului păstrează valoarea brută (formularul nu o rescrie).
+ * Ce câmp de ridicare trebuie să-și arate valoarea veche „24:MM” (normalizată:
+ * „24:5” → „24:05”). Câmpul `type="time"` o arată „00:MM”, dar perechea
+ * salvată nu dă mereu sloturile perechii afișate (recenzia CodeRabbit pe
+ * #415): `buildPickupSlots` (lib/pickupSlots.ts) pune ora 24 în ziua
+ * URMĂTOARE și decide ramura peste miezul nopții pe instantele astfel
+ * obținute. Cu „24:N” deschiderea și „24:M” închiderea, pe cazuri:
+ *   - doar închiderea „24:M”: fereastra e mereu [deschidere, mâine 00:M];
+ *     afișat „00:M” devine program peste miezul nopții, care între 00:00 și
+ *     00:M oferă restul serii de IERI → diferă dacă M > 0 („24:00” ≡ „00:00”);
+ *   - doar deschiderea „24:N”: după închidere, perechea salvată oferă
+ *     sloturile de MÂINE de la 00:N (cu închiderea „00:00”, doar slotul de la
+ *     miezul nopții următoare), cea afișată altceva → diferă MEREU;
+ *   - ambele: perechea diferă dacă M > 0. Închiderea e mereu de vină (scoasă
+ *     singură, schimbă sloturile), deschiderea doar când M > N (atunci
+ *     fereastra salvată e numai MÂINE, 00:N–00:M); cu M ≤ N „24:N” se
+ *     poartă exact ca „00:N”, iar „24:00”–„24:00” ≡ „00:00”–„00:00”.
+ * Câmpul fără notă arată exact ce se întâmplă. SY9b o dovedește prin
+ * comparație exhaustivă cu `buildPickupSlots`. O salvare fără atingerea
+ * câmpului păstrează valoarea brută (formularul nu o rescrie); o oră
+ * ilizibilă nu primește notă (câmpul are eroare).
  */
-export function pickupLegacyNextDay(value: unknown): string | null {
-  const t = parsePickupTime(value)
-  if (!t || t.hour !== 24 || t.minute === 0) return null
-  return `24:${pad2(t.minute)}`
+export function pickupLegacyNotes(open: unknown, close: unknown): PickupLegacyNotes {
+  const o = parsePickupTime(open)
+  const c = parsePickupTime(close)
+  if (!o || !c) return {}
+  const legacy = (t: { minute: number }) => `24:${pad2(t.minute)}`
+  const openLegacy = o.hour === 24
+  const closeLegacy = c.hour === 24
+  const notes: { open?: string; close?: string } = {}
+  if (openLegacy && (!closeLegacy || c.minute > o.minute)) notes.open = legacy(o)
+  if (closeLegacy && c.minute > 0) notes.close = legacy(c)
+  return notes
 }
 
 /** Numărul întreg de minute din câmp, DOAR dacă e în plajă; altfel `null`. */
