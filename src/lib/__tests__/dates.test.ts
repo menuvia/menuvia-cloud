@@ -264,7 +264,12 @@ describe('ziua într-un fus arbitrar', () => {
       }
     }
     expect(bad).toEqual([])
-  })
+    // Plafon EXPLICIT, nu implicitul de 5 s: bucla face ~250.000 de citiri Intl
+    // (35.784 de zile × 7) și e grea prin construcție. Înainte de citirea rapidă
+    // din dates.ts (dec 2026) rula 1,4–3,5 s în CI și 5,2 s pe un runner
+    // aglomerat (#422, TestTimeoutError); local 1,41 s → 0,85 s după. Plafonul
+    // absoarbe zgomotul runner-ului; o regresie de un ordin de mărime tot îl depășește.
+  }, 15_000)
 
   it('DZ4c anti-vacuitate: Amman 29 oct 2021 are miezul nopții DUBLU (ziua de 25 h)', () => {
     // Date ISTORICE (nu se mai schimbă între versiunile tzdata/ICU): 00:00 +03 →
