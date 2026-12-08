@@ -37,7 +37,10 @@ export const PICKUP_PENDING_PREFIX = 'menuvia_pickup_pending:'
  *  dacă prima ajunsese. Un instantaneu vechi se rezolvă tot prin server
  *  (create_order găsește cheia și întoarce comanda — inclusiv `cancelled`
  *  după janitorul 288 la 12 h — sau o refuză), iar unul deja rezolvat arată
- *  comanda găsită. Vechimea decide doar că oaspetele poate păstra coșul
+ *  comanda găsită DOAR după ce starea ei de ACUM e citită la server
+ *  (get_order_public_status, la montare și înaintea confirmării — `resolved`
+ *  e starea de atunci; anulată acum → rezultat final „anulată”; citire
+ *  eșuată pe un instantaneu vechi → nicio confirmare oarbă). Vechimea decide doar că oaspetele poate păstra coșul
  *  pentru o comandă NOUĂ chiar și când coșul e identic (altfel nu mai putea
  *  recomanda aceleași produse a doua zi, în același tab). */
 export const PICKUP_PENDING_TTL_MS = 6 * 60 * 60 * 1000

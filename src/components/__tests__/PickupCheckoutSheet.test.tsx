@@ -929,6 +929,102 @@ describe('PickupCheckoutSheet — rezultatul neconfirmat se rezolvă, nu se ghic
     expect(createOrderMock).not.toHaveBeenCalled()
   })
 
+  // PKW20 (recenzia #414, runda 4): `resolved` e starea de ATUNCI. Comanda
+  // găsită, redeschisă după 12 h+, a putut fi anulată de janitorul 288: la
+  // montare starea de ACUM se citește (read-only, fără create_order) și
+  // anularea înlocuiește „comanda #X a fost plasată”. Mutația care pică:
+  // fără verificarea la montare (foaia arată „plasată”).
+  function seedResolved(ageMs: number, cart = [makeCartItem({ quantity: 1 })]) {
+    sessionStorage.setItem(STORAGE_KEY, 'k-old')
+    writePickupPending('demo', {
+      ...newPickupPendingRecord(
+        'k-old',
+        { cart, pickup_time: '2026-09-07T10:00:00.000Z', customer_name: 'Ana Pop', customer_phone: '+40722000111' },
+        Date.now() - ageMs,
+      ),
+      sends: 1,
+      resolved: { id: 'o1', short_id: 'ABC123', status: 'new', total: 30 },
+    })
+    return cart
+  }
+  const H = 60 * 60 * 1000
+
+  it('PKW20 rezolvat vechi, anulat între timp → la montare: anulată, cheie nouă, fără onSuccess', async () => {
+    const cart = seedResolved(13 * H)
+    statusMock.mockResolvedValue({ id: 'o1', status: 'cancelled', total: 30, created_at: '' })
+    const onSuccess = vi.fn()
+    renderWithCart(cart, onSuccess)
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(Tf('ro', 'pk_prev_cancelled', { id: 'ABC123' })),
+    )
+    expect(statusMock).toHaveBeenCalledWith('o1', null)
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe('k-old')
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeInTheDocument()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(createOrderMock).not.toHaveBeenCalled()
+  })
+
+  // PKW21: anularea ajunge DUPĂ montare (citirea de la montare a văzut-o
+  // activă / a eșuat) — butonul de confirmare re-verifică și nu dă onSuccess.
+  // Instantaneul e vechi, deci butonul principal e „golește coșul”.
+  // Mutația care pică: butonul confirmă starea salvată.
+  it('PKW21 „Vezi confirmarea” re-verifică: anulată acum → fără onSuccess, coșul rămâne', async () => {
+    const cart = seedResolved(13 * H)
+    statusMock.mockResolvedValueOnce({ id: 'o1', status: 'new', total: 30, created_at: '' })
+    statusMock.mockResolvedValueOnce({ id: 'o1', status: 'cancelled', total: 30, created_at: '' })
+    const onSuccess = vi.fn()
+    renderWithCart(cart, onSuccess)
+    await waitFor(() => expect(statusMock).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_discard_cart') }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(Tf('ro', 'pk_prev_cancelled', { id: 'ABC123' })),
+    )
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe('k-old')
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    expect(createOrderMock).not.toHaveBeenCalled()
+  })
+
+  // PKW22: starea de acum NECUNOSCUTĂ pe un instantaneu vechi → nicio
+  // confirmare oarbă, nimic rotit/șters, foaia se poate închide; când citirea
+  // revine, confirmarea vine cu totalul de server. Control (PKW22b): pe un
+  // instantaneu RECENT o citire eșuată confirmă ca înainte (PKW5).
+  it('PKW22 rezolvat vechi, citirea eșuează → fără confirmare oarbă; reîncercat → confirmat', async () => {
+    const cart = seedResolved(13 * H)
+    const onSuccess = vi.fn()
+    const onClose = vi.fn()
+    renderWithCart(cart, onSuccess, onClose)
+    await waitFor(() => expect(statusMock).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_discard_cart') }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(T('ro', 'err_network')))
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBe('k-old')
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeTruthy()
+    expect(screen.getByRole('group')).toHaveTextContent(Tf('ro', 'pk_previous_placed', { id: 'ABC123' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    statusMock.mockResolvedValueOnce({ id: 'o1', status: 'ready', total: 27, created_at: '' })
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_discard_cart') }))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(onSuccess.mock.calls[0]?.[2]).toBe(27)
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe('k-old')
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    expect(createOrderMock).not.toHaveBeenCalled()
+  })
+
+  it('PKW22b control: rezolvat recent, citirea eșuează → confirmat cu totalul salvat', async () => {
+    const cart = seedResolved(10 * 60 * 1000)
+    const onSuccess = vi.fn()
+    renderWithCart(cart, onSuccess)
+    await userEvent.click(screen.getByRole('button', { name: T('ro', 'pk_prev_ok') }))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+    expect(onSuccess.mock.calls[0]?.[0]).toBe('ABC123')
+    expect(onSuccess.mock.calls[0]?.[2]).toBe(30)
+  })
+
   // PKW15 (recenzia #414, runda 3): create_order AGĂȚAT, apoi un refuz al
   // retrimiterii. Cât originalul poate încă comite, refuzul e ne-final — dar
   // MOTIVUL serverului se spune; după fereastra de grație (marcajul „în zbor”

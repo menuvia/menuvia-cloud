@@ -10,7 +10,7 @@ import {
   rotatePickupIdempotencyKey,
   serverOrderTotal,
 } from '../lib/orders'
-import type { OrderConfirmationPayload } from '../lib/orders'
+import type { OrderConfirmationPayload, PublicOrderStatus } from '../lib/orders'
 import {
   beginPickupAttempt,
   clearPickupPending,
@@ -109,6 +109,9 @@ interface AttemptCtx {
   record: PickupPendingRecord
   /** Coșul viu diferă de instantaneu (retrimiterea REZOLVĂ comanda veche). */
   itemsChanged: boolean
+  /** Rezultatul vine din STORE (`resolved`), nu dintr-un răspuns de acum:
+   *  starea se re-verifică la server înaintea confirmării. */
+  stored?: boolean
 }
 
 /**
@@ -116,18 +119,22 @@ interface AttemptCtx {
  * se aplică la COMMIT (trigger amânat, mig 077), deci create_order întoarce
  * suma DINAINTEA reducerii (contract mig 191, HH1). O comandă pickup n-are
  * sesiune de masă, deci get_order_public_status întoarce payload-ul COMPLET
- * (mig 092). UN singur apel; orice eșec sau depășire → `fallback`. Nu aruncă.
+ * (mig 092) — cu totalul ȘI starea de ACUM (o comandă din store poate fi
+ * anulată între timp). UN singur apel; orice eșec sau depășire → `null`.
+ * Nu aruncă.
  */
-async function confirmedOrderTotal(orderId: string, fallback: number): Promise<number> {
+async function fetchOrderStatus(orderId: string): Promise<PublicOrderStatus | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), SERVER_TOTAL_WAIT_MS)
     })
     const status = await Promise.race([getOrderPublicStatus(orderId, null), timeout])
-    return serverOrderTotal(status) ?? fallback
+    // Alt id decât cel cerut = formă necunoscută, nu o stare a comenzii noastre.
+    if (status == null || (status.id != null && status.id !== orderId)) return null
+    return status
   } catch {
-    return fallback
+    return null
   } finally {
     if (timer !== undefined) clearTimeout(timer)
   }
@@ -274,6 +281,26 @@ export default function PickupCheckoutSheet({
     idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
   }, [init.drop, idemScope])
 
+  // Instantaneu deja REZOLVAT la montare (recenzia #414, runda 4): starea
+  // salvată e de atunci, nu de acum. O citire (read-only — NU create_order:
+  // o comandă ștearsă de personal ar fi re-creată din instantaneu) arată
+  // anularea în locul „comanda #X a fost plasată”. Eșecul citirii nu schimbă
+  // nimic: butoanele re-verifică oricum (commitPlaced, `stored`).
+  const verifiedOnMountRef = useRef(false)
+  useEffect(() => {
+    const rec = init.record
+    const order = rec?.resolved
+    if (verifiedOnMountRef.current || !rec || !order) return
+    verifiedOnMountRef.current = true
+    void fetchOrderStatus(order.id).then((status) => {
+      if (status?.status !== 'cancelled') return
+      if (readPickupPending(idemScope)?.key !== rec.key) return
+      if (finalizingRef.current) return // confirmarea în curs își face singură verificarea
+      dropCancelledSnapshot(order.short_id, rec)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- o singură dată, pe instantaneul de la montare
+  }, [])
+
   // Semantică de dialog modal (paritate cu QrCartSheet/ProductSheet): Escape
   // închide, focusul intră în panou la deschidere și se restaurează la închidere.
   const panelRef = useRef<HTMLDivElement>(null)
@@ -318,13 +345,37 @@ export default function PickupCheckoutSheet({
    *  #414: o reîncărcare în timpul citirii totalului găsește instantaneul cu
    *  `resolved`, deci redeschiderea arată comanda, nu o retrimite). Ora din
    *  confirmare e cea TRIMISĂ (instantaneul), nu câmpul de acum. */
-  async function commitPlaced(order: PickupResolved, rec: PickupPendingRecord, readTotal: boolean): Promise<void> {
+  async function commitPlaced(
+    order: PickupResolved,
+    rec: PickupPendingRecord,
+    readTotal: boolean,
+    stored = false,
+  ): Promise<void> {
     finalizingRef.current = true
     if (mountedRef.current) setPhase('sending')
-    const total =
-      readTotal && mountedRef.current
-        ? await confirmedOrderTotal(order.id, Number(order.total))
-        : Number(order.total)
+    const status = readTotal && mountedRef.current ? await fetchOrderStatus(order.id) : null
+    if (stored) {
+      // Rezultat din STORE (recenzia #414, runda 4): starea salvată poate fi
+      // de acum 12 h+ — janitorul 288 sau personalul a putut anula comanda
+      // între timp. Confirmarea statică (onSuccess golește coșul) se dă doar
+      // pe starea de ACUM: anulată → ca un rezultat final „anulată”.
+      if (status?.status === 'cancelled') {
+        dropCancelledSnapshot(order.short_id, rec)
+        return
+      }
+      if (status == null && isPickupPendingStale(rec)) {
+        // Starea de acum necunoscută pe un instantaneu VECHI: nicio
+        // confirmare oarbă. Foaia rămâne pe comanda găsită (se poate închide
+        // sau reîncerca); nimic nu se rotește, nimic nu se șterge.
+        finalizingRef.current = false
+        if (mountedRef.current) {
+          setPhase('previousFound')
+          setError(T(lang, 'err_network'))
+        }
+        return
+      }
+    }
+    const total = serverOrderTotal(status) ?? Number(order.total)
     if (readPickupPending(idemScope)?.key === rec.key) clearPickupPending(idemScope)
     idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
     finalizingRef.current = false
@@ -333,6 +384,22 @@ export default function PickupCheckoutSheet({
       setPrevious(null)
     }
     onSuccess(order.short_id, rec.payload.pickup_time, total)
+  }
+
+  /** Comanda din instantaneu s-a dovedit ANULATĂ acum (rezultat final
+   *  cunoscut): instantaneul se aruncă și cheia se rotește — doar dacă store-ul
+   *  ține încă ACEST instantaneu (alt drum l-a putut rezolva între timp). */
+  function dropCancelledSnapshot(shortId: string, rec: PickupPendingRecord): void {
+    if (readPickupPending(idemScope)?.key === rec.key) {
+      clearPickupPending(idemScope)
+      idempotencyKeyRef.current = rotatePickupIdempotencyKey(idemScope)
+    }
+    finalizingRef.current = false
+    if (!mountedRef.current) return
+    setPendingRec(null)
+    setPrevious(null)
+    setPhase('idle')
+    setError(Tf(lang, 'pk_prev_cancelled', { id: shortId }))
   }
 
   /** Textul refuzului în limba oaspetelui + reîmprospătarea meniului când
@@ -406,7 +473,7 @@ export default function PickupCheckoutSheet({
           setPhase('previousFound')
           return
         }
-        await commitPlaced(o.order, ctx.record, true)
+        await commitPlaced(o.order, ctx.record, true, ctx.stored === true)
     }
   }
 
@@ -506,7 +573,7 @@ export default function PickupCheckoutSheet({
       return
     }
     const itemsChanged = cartItemsFp !== rec.itemsFingerprint
-    const ctx: AttemptCtx = { record: rec, itemsChanged }
+    const ctx: AttemptCtx = { record: rec, itemsChanged, stored: true }
     if (rec.resolved) {
       void handleOutcome(
         rec.resolved.status === 'cancelled'
@@ -948,7 +1015,7 @@ export default function PickupCheckoutSheet({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <button
                 type="button"
-                onClick={() => void commitPlaced(previous, pendingRec, true)}
+                onClick={() => void commitPlaced(previous, pendingRec, true, true)}
                 style={{
                   width: '100%',
                   padding: '15px',
