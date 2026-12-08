@@ -44,8 +44,9 @@ const BUC_WALL_FMT = new Intl.DateTimeFormat('en-US', {
 // variază de la rulare la rulare, deci ca INTERVALE): `formatToParts` ~3,4–5,4 µs
 // pe apel (alocă un obiect per câmp + literalele), `format` singur ~1,3–1,8 µs,
 // iar calea rapidă ÎNTREAGĂ de mai jos (`format` + `match` + `replace` pe
-// cifre) ~1,7–2,3 µs. Câștigul real e deci de ordinul 2× pe citire (1,5–3×
-// între rulări), nu raportul `format`/`formatToParts`. Toate citirile de ceas de perete
+// cifre) ~1,7–2,3 µs. Câștigul real pe citire e deci de aproximativ 1,1–3×, în
+// funcție de gazdă și de versiunea Node, nu raportul `format`/`formatToParts`.
+// Toate citirile de ceas de perete
 // din fișier trec pe aici, iar `zonedDayStartMs` face câte 5–6 pe zi — DZ4b
 // (35.784 de zile × 14 fusuri) ajunsese la 1,4–3,5 s în CI și la 5,2 s, peste
 // timeout-ul vitest de 5 s, pe un runner aglomerat. Ordinea câmpurilor NU se

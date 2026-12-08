@@ -45,7 +45,9 @@
 // `formatToParts` pe care niciun formatter real din fișier nu le atinge (toate
 // sunt en-US cu cifre latine), deci fără un formatter FALS erau cod netestat:
 //   DZ12 forma învățată e validă, dar șirul lui `format` la CITIRE nu se
-//        potrivește (literal schimbat, o rulare de cifre în plus, una lipsă) →
+//        potrivește (literal schimbat, o rulare de cifre în plus, una lipsă,
+//        ACELEAȘI literale cu o rulare mai puțin — singurul caz pe care doar
+//        garda `runs.length === shape.order.length` îl prinde) →
 //        rezultatul = valorile din `formatToParts` (primul câmp câștigă, ca
 //        vechiul `parts.find`). Mutațiile care pică: căderea care ia ULTIMUL
 //        câmp de un tip, verificarea literalelor scoasă (calea rapidă acceptă un
@@ -55,7 +57,8 @@
 //        dacă stub-ul ar forța mereu căderea.
 //   DZ13 sonda RESPINGE forma → fiecare citire trece pe `formatToParts`, iar
 //        respingerea se memoizează (`format` chemat O SINGURĂ dată, la sondă).
-//        Mutațiile care pică: căderea pe ultimul câmp, respingerea nememoizată.
+//        Mutațiile care pică: căderea pe ultimul câmp, respingerea nememoizată,
+//        sonda mereu acceptată.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -427,11 +430,25 @@ describe('readNumericParts — căderea pe formatToParts (DZ12–DZ13)', () => {
     expect(fromParts(TARGET)).toEqual(EXPECTED)
   })
 
+  // Mută primul literal dintre câmpuri DUPĂ a doua rulare de cifre: concatenarea
+  // literalelor rămâne identică, dar primele două rulări se lipesc într-una
+  // („09/05/2026, 03:00:07” → „0905/2026/, 03:00:07”). Derivat din ieșirea
+  // reală a lui `format`, nu dintr-un șir ICU fixat. Doar garda pe NUMĂRUL de
+  // rulări îl prinde — verificarea literalelor trece.
+  const mergeFirstRuns = (s: string) => s.replace(/^(\D*)(\d+)(\D+)(\d+)/, '$1$2$4$3')
+
   const SPOILS: [string, (s: string) => string][] = [
     ['literal schimbat', (s) => `${s} AD`],
     ['o rulare de cifre în plus', (s) => `${s} (1)`],
     ['o rulare de cifre lipsă', (s) => s.replace(/:\d+$/, '')],
+    ['aceleași literale, o rulare mai puțin', mergeFirstRuns],
   ]
+  it('anti-vacuitate: spoil-ul ține literalele și pierde exact o rulare', () => {
+    const s = REAL.format(TARGET)
+    const t = mergeFirstRuns(s)
+    expect(t.replace(/\d+/g, '')).toBe(s.replace(/\d+/g, ''))
+    expect((t.match(/\d+/g) ?? []).length).toBe((s.match(/\d+/g) ?? []).length - 1)
+  })
   it.each(SPOILS)('DZ12 forma validă, dar șirul la citire nu se potrivește (%s) → formatToParts', (_n, spoil) => {
     const { fmt, calls } = fake((d) => (isTarget(d) ? spoil(REAL.format(d)) : REAL.format(d)), isTarget)
     expect(readNumericParts(fmt, TARGET)).toEqual(EXPECTED)
