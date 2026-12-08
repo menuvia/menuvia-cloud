@@ -16,10 +16,13 @@ import {
   clearPickupPending,
   isFinalServerRefusal,
   isPickupPendingStale,
+  markPickupAttemptAnswered,
   markPickupAttemptEnded,
   newPickupPendingRecord,
   pickupFingerprint,
   pickupItemsFingerprint,
+  pickupQuietSince,
+  pickupRecordForSend,
   readPickupPending,
   refusalIsFinal,
   writePickupPending,
@@ -90,9 +93,11 @@ const CREATE_ORDER_CEILING_MS = 20_000
 //   unconfirmed   rezultat necunoscut: închiderea PERMISĂ, formularul înlocuit
 //                 de instantaneul trimis; singura acțiune = „Încearcă din nou”,
 //                 care retrimite INSTANTANEUL cu cheia LUI, nu coșul viu;
-//   resolving     retrimiterea instantaneului în zbor (închiderea permisă —
-//                 rezultatul ajunge oricum în store; mesajul spune că se
-//                 confirmă, nu „încearcă din nou”);
+//   resolving     retrimiterea instantaneului în zbor: închiderea BLOCATĂ, cu
+//                 același plafon ca prima trimitere (recenzia #414, runda 5 —
+//                 închisă de oaspete, o comandă găsită ajungea doar în store și
+//                 oaspetele n-o mai vedea); mesajul spune că se confirmă, nu
+//                 „încearcă din nou”;
 //   previousFound instantaneul s-a dovedit plasat, iar coșul de acum diferă:
 //                 oaspetele alege explicit (golește coșul / îl păstrează pentru
 //                 o comandă NOUĂ, cu cheie nouă).
@@ -244,9 +249,10 @@ export default function PickupCheckoutSheet({
   // instantaneul din store e sursa retrimiterilor, nu coșul).
   const finalizingRef = useRef(false)
   const mountedRef = useRef(true)
-  // Foaia demontată de PĂRINTE cât închiderea era blocată (PKW3, ex. refreshMenu
-  // care stinge ridicarea): un succes venit ORICÂND după SE PROPAGĂ.
-  // Demontată de OASPETE (închidere permisă) → răspunsul doar se scrie în store.
+  // Foaia demontată de PĂRINTE cât închiderea era blocată (PKW3/PKW7, ex.
+  // refreshMenu care stinge ridicarea) — prima trimitere SAU o retrimitere —:
+  // un succes venit ORICÂND după SE PROPAGĂ. Demontată de OASPETE (închidere
+  // permisă: după plafon / starea neconfirmată) → răspunsul doar se scrie în store.
   const unmountedWhileFinalizingRef = useRef(false)
   const ceilingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Doar ultima trimitere are voie să schimbe foaia.
@@ -482,8 +488,7 @@ export default function PickupCheckoutSheet({
   function runAttempt(rec: PickupPendingRecord, itemsChanged: boolean): void {
     const scope = idemScope
     const now = Date.now()
-    const prevSentAt = rec.sends > 0 ? rec.lastSentAt : null
-    const sent: PickupPendingRecord = { ...rec, lastSentAt: now, sends: rec.sends + 1 }
+    const sent = pickupRecordForSend(rec, now)
     writePickupPending(scope, sent)
     setPendingRec(sent)
     const finish = beginPickupAttempt(scope, now)
@@ -509,6 +514,7 @@ export default function PickupCheckoutSheet({
     const settled: Promise<Outcome> = created.then(
       (order): Outcome => {
         finish()
+        markPickupAttemptAnswered(scope, sent.key, now)
         const o = toResolved(order)
         return o.status === 'cancelled' ? { kind: 'cancelled', order: o } : { kind: 'placed', order: o }
       },
@@ -516,12 +522,14 @@ export default function PickupCheckoutSheet({
         finish()
         console.error('[PickupCheckout] error:', err)
         if (isFinalServerRefusal(err)) {
-          // Liniștea se măsoară de la ultima trimitere ANTERIOARĂ și de la
-          // ultima cerere moartă fără răspuns (recitită acum: una concurentă
-          // poate să fi murit cât aceasta era în zbor).
-          const endedAt = readPickupPending(scope)?.lastEndedAt ?? null
-          const quietSince =
-            prevSentAt == null && endedAt == null ? null : Math.max(prevSentAt ?? 0, endedAt ?? 0)
+          // Liniștea se măsoară de la ultima ALTĂ trimitere rămasă FĂRĂ
+          // răspuns de server și de la ultima cerere moartă fără răspuns —
+          // recitite acum (una concurentă poate să fi primit răspuns sau să fi
+          // murit cât aceasta era în zbor). O trimitere anterioară care a
+          // primit un refuz NU mai prelungește grația (recenzia #414, runda 5).
+          const cur = readPickupPending(scope)
+          const quietSince = pickupQuietSince(cur && cur.key === sent.key ? cur : sent, now)
+          markPickupAttemptAnswered(scope, sent.key, now)
           return { kind: 'refused', err, final: refusalIsFinal(scope, quietSince) }
         }
         markPickupAttemptEnded(scope, sent.key)
@@ -541,7 +549,8 @@ export default function PickupCheckoutSheet({
     const first = await Promise.race([settled, ceiling])
     if (attempt === attemptSeqRef.current) clearCeiling()
     if (!mountedRef.current) {
-      // PKW3/PKW3b: demontată de PĂRINTE cât închiderea era blocată, iar
+      // PKW3/PKW3b/PKW7: demontată de PĂRINTE cât închiderea era blocată
+      // (prima trimitere sau o retrimitere), iar
       // serverul a acceptat → confirmarea se propagă, ORICÂND ar veni
       // răspunsul (oaspetele n-a închis nimic; fără onSuccess comanda rămânea
       // tăcută, cu coșul retrimisibil). Demontată de OASPETE (închidere
@@ -585,6 +594,9 @@ export default function PickupCheckoutSheet({
     }
     setError(null)
     setResolvingChanged(itemsChanged)
+    // Ca prima trimitere: închiderea e blocată până la rezultat sau plafon —
+    // altfel oaspetele care închide acum n-ar mai vedea comanda găsită.
+    finalizingRef.current = true
     setPhase('resolving')
     runAttempt(rec, itemsChanged)
   }

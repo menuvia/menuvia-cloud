@@ -958,7 +958,14 @@ describe('PickupCheckoutSheet — rezultatul neconfirmat se rezolvă, nu se ghic
       expect(screen.getByRole('alert')).toHaveTextContent(Tf('ro', 'pk_prev_cancelled', { id: 'ABC123' })),
     )
     expect(statusMock).toHaveBeenCalledWith('o1', null)
-    expect(screen.queryByRole('group')).toBeNull()
+    // Caseta comenzii găsite a dispărut, formularul a revenit. NU
+    // `queryByRole('group')` gol: grila sloturilor e și ea un `group`
+    // (S11) — aserția aceea pica exact când foaia se purta corect (CI pe
+    // 0f85a059). Singurul grup rămas e cel al sloturilor.
+    expect(screen.queryByText(Tf('ro', 'pk_previous_placed', { id: 'ABC123' }))).toBeNull()
+    const groups = screen.getAllByRole('group')
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.querySelector('[aria-pressed]')).not.toBeNull()
     expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe('k-old')
     expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
     expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeInTheDocument()
@@ -1172,27 +1179,117 @@ describe('PickupCheckoutSheet — rezultatul neconfirmat se rezolvă, nu se ghic
     }
   })
 
-  // PKW7: oaspetele închide foaia în timpul unei RETRIMITERI (permis), iar
-  // răspunsul vine după: onSuccess NU vine (coșul poate fi editat), comanda
-  // stă în instantaneu. Mutația care pică: succesul propagat după orice demontare.
-  it('PKW7 foaia închisă în timpul retrimiterii → succesul ajunge doar în instantaneu', async () => {
+  // PKW7 (recenzia #414, runda 5): o RETRIMITERE pornită de oaspete ține
+  // închiderea blocată ca prima trimitere. Înainte închiderea era permisă, iar
+  // comanda găsită după închidere ajungea doar în store — oaspetele n-o mai
+  // vedea, cu coșul încă plin. Demontată de PĂRINTE în timpul retrimiterii,
+  // succesul se propagă (calea PKW3). Mutația care pică: retryPending fără
+  // `finalizingRef.current = true` (Escape/fundalul închid; fără onSuccess).
+  it('PKW7 retrimiterea blochează închiderea; demontată de părinte → succesul se propagă', async () => {
     const lookup = deferred<Created>()
     createOrderMock.mockRejectedValueOnce(netErr()).mockReturnValueOnce(lookup.promise)
     const onSuccess = vi.fn()
-    const view = renderSheet(onSuccess)
+    const onClose = vi.fn()
+    const view = renderSheet(onSuccess, '#c8102e', onClose)
     await fillAndSubmit()
     await screen.findByRole('group')
+    // Control pozitiv: în starea neconfirmată închiderea e permisă.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
     await userEvent.click(retryButton())
     await waitFor(() => expect(createOrderMock).toHaveBeenCalledTimes(2))
+    const backdrop = screen.getByRole('dialog').parentElement
+    if (!backdrop) throw new Error('fără fundal')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(backdrop)
+    expect(onClose).toHaveBeenCalledTimes(1)
     view.unmount()
     await act(async () => {
       lookup.resolve(ORDER)
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(onSuccess).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sentKey(0))
-    const rec = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? '{}') as { resolved?: { short_id: string } }
-    expect(rec.resolved?.short_id).toBe('ABC123')
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+    expect(onSuccess.mock.calls[0]?.[0]).toBe('ABC123')
+    expect(sessionStorage.getItem(STORAGE_KEY)).not.toBe(sentKey(0))
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+  })
+
+  // PKW7b: blocarea e mărginită de ACELAȘI plafon ca prima trimitere — o
+  // retrimitere agățată nu ține oaspetele captiv. Mutațiile care pică: fără
+  // blocare (Escape închide la 19 s); blocarea fără ieșire la plafon.
+  it('PKW7b retrimiterea agățată → închiderea revine la plafon', async () => {
+    vi.useFakeTimers()
+    try {
+      createOrderMock
+        .mockRejectedValueOnce(netErr())
+        .mockReturnValueOnce(new Promise<Created>(() => undefined))
+      const onClose = vi.fn()
+      renderSheet(vi.fn(), '#c8102e', onClose)
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      fireEvent.click(retryButton())
+      expect(createOrderMock).toHaveBeenCalledTimes(2)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(19_000)
+      })
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(onClose).not.toHaveBeenCalled()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+      expect(screen.getByRole('group')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // PKW23 (recenzia #414, runda 5): grația unui refuz se măsoară de la ultima
+  // trimitere FĂRĂ răspuns de server, nu de la ultima trimitere. Aici prima
+  // (t0) e agățată, a doua (t0+20 s) primește un refuz; a treia, la t0+61 s,
+  // e refuzată FINAL — a doua nu mai poate comite. Mutațiile care pică:
+  // liniștea de la `lastSentAt` (a doua prelungea grația până la t0+80 s);
+  // fără markPickupAttemptAnswered.
+  it('PKW23 o retrimitere refuzată nu prelungește fereastra de grație', async () => {
+    vi.useFakeTimers()
+    try {
+      createOrderMock.mockReturnValueOnce(new Promise<Created>(() => undefined))
+      renderSheet()
+      fillSync()
+      fireEvent.click(screen.getByRole('button', { name: /trimite comanda/i }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000)
+      })
+      expect(screen.getByRole('group')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+
+      createOrderMock.mockRejectedValueOnce(bizErr('pickup_time_too_soon'))
+      fireEvent.click(retryButton())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      // Control: prima e încă în fereastră → refuzul nu e final.
+      expect(screen.getByRole('group')).toHaveTextContent(T('ro', 'pk_unconfirmed'))
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeTruthy()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(41_000)
+      })
+      createOrderMock.mockRejectedValueOnce(bizErr('pickup_time_too_soon'))
+      fireEvent.click(retryButton())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      expect(createOrderMock).toHaveBeenCalledTimes(3)
+      expect(sessionStorage.getItem(PENDING_KEY)).toBeNull()
+      expect(sessionStorage.getItem(STORAGE_KEY)).toBe(sentKey(0))
+      expect(screen.getByRole('button', { name: /trimite comanda/i })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // PKW3b (recenzia #414, runda 3): demontată de PĂRINTE în timpul primei

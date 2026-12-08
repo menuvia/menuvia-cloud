@@ -12,11 +12,14 @@ import {
   clearPickupPending,
   isFinalServerRefusal,
   isPickupPendingStale,
+  markPickupAttemptAnswered,
   markPickupAttemptEnded,
   newPickupPendingRecord,
   pickupAttemptsInFlight,
   pickupFingerprint,
   pickupItemsFingerprint,
+  pickupQuietSince,
+  pickupRecordForSend,
   readPickupPending,
   refusalIsFinal,
   resetPickupAttempts,
@@ -190,6 +193,41 @@ describe('pickupPending — stocarea', () => {
     expect(readPickupPending('demo')?.lastEndedAt).toBe(50_000)
     expect(refusalIsFinal('demo', 50_000, 50_000 + PICKUP_IN_FLIGHT_GRACE_MS - 1)).toBe(false)
     expect(refusalIsFinal('demo', 50_000, 50_000 + PICKUP_IN_FLIGHT_GRACE_MS)).toBe(true)
+  })
+
+  // PF12 (recenzia #414, runda 5): grația se măsoară doar de la trimiterile
+  // rămase FĂRĂ răspuns de server. O trimitere care a primit un refuz nu mai
+  // poate comite, deci nu prelungește grația la fiecare „Încearcă din nou”.
+  // Mutațiile care pică: liniștea de la `lastSentAt` indiferent de răspuns;
+  // markPickupAttemptAnswered fără efect sau scris peste altă cheie;
+  // instantaneul vechi (fără listă) tratat ca „fără nimic deschis”.
+  it('PF12 trimiterile cu răspuns de server nu mai țin grația', () => {
+    const first = pickupRecordForSend(newPickupPendingRecord('key-5', payload(), 0), 1_000)
+    writePickupPending('demo', first)
+    // Prima trimitere: nimic altceva deschis.
+    expect(pickupQuietSince(first, 1_000)).toBeNull()
+    const second = pickupRecordForSend(first, 20_000)
+    writePickupPending('demo', second)
+    expect(second.sends).toBe(2)
+    expect(second.lastSentAt).toBe(20_000)
+    // Cât prima e fără răspuns, refuzul celei de-a doua se măsoară de la ea.
+    expect(pickupQuietSince(second, 20_000)).toBe(1_000)
+    // A doua a primit refuz; a treia pleacă: liniștea e tot de la PRIMA.
+    markPickupAttemptAnswered('demo', 'alta', 20_000)
+    expect(readPickupPending('demo')?.openSends).toEqual([1_000, 20_000])
+    markPickupAttemptAnswered('demo', 'key-5', 20_000)
+    const third = pickupRecordForSend(readPickupPending('demo') ?? second, 61_000)
+    expect(pickupQuietSince(third, 61_000)).toBe(1_000)
+    expect(refusalIsFinal('demo', pickupQuietSince(third, 61_000), 61_000)).toBe(true)
+    // Prima a murit fără răspuns mai târziu: momentul morții contează.
+    expect(pickupQuietSince({ ...third, lastEndedAt: 30_000 }, 61_000)).toBe(30_000)
+    // Toate au primit răspuns: nimic nu mai poate comite.
+    expect(pickupQuietSince({ ...third, openSends: [61_000] }, 61_000)).toBeNull()
+    // Instantaneu al versiunii anterioare (fără listă): ultima trimitere rămâne
+    // deschisă — nu știm dacă a primit răspuns.
+    const legacy = { ...newPickupPendingRecord('key-6', payload(), 0), lastSentAt: 5_000, sends: 1 }
+    expect(pickupRecordForSend(legacy, 9_000).openSends).toEqual([5_000, 9_000])
+    expect(pickupQuietSince(pickupRecordForSend(legacy, 9_000), 9_000)).toBe(5_000)
   })
 
   // PF8: o formă necunoscută în storage nu e folosită ca instantaneu.

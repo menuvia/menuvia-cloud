@@ -81,6 +81,13 @@ export interface PickupPendingRecord {
    *  server (rețea): serverul o poate încă comite, deci fereastra de grație
    *  se măsoară și de aici, nu doar de la trimitere. */
   lastEndedAt?: number
+  /** Momentele de plecare ale trimiterilor care N-AU primit încă un răspuns
+   *  de SERVER (recenzia #414, runda 5). O trimitere care a primit răspuns
+   *  (comandă sau refuz cu SQLSTATE/hint) nu mai poate comite nimic, deci nu
+   *  mai ține fereastra de grație: fără lista asta, fiecare „Încearcă din nou”
+   *  terminat cu un refuz prelungea grația cu încă 60 s. Lipsă pe
+   *  instantaneele scrise de versiunea anterioară → `lastSentAt` (prudent). */
+  openSends?: number[]
   /** Răspunsul întârziat al unei cereri abandonate, păstrat pentru
    *  redeschiderea foii (niciodată onSuccess după demontare). */
   resolved?: PickupResolved
@@ -158,7 +165,9 @@ function isRecord(x: unknown): x is PickupPendingRecord {
     typeof r.sentAt === 'number' &&
     typeof r.lastSentAt === 'number' &&
     typeof r.sends === 'number' &&
-    (r.lastEndedAt === undefined || typeof r.lastEndedAt === 'number')
+    (r.lastEndedAt === undefined || typeof r.lastEndedAt === 'number') &&
+    (r.openSends === undefined ||
+      (Array.isArray(r.openSends) && r.openSends.every((n) => typeof n === 'number')))
   )
 }
 
@@ -227,6 +236,52 @@ export function markPickupAttemptEnded(scope: string, key: string, now: number =
   writePickupPending(scope, { ...cur, lastEndedAt: Math.max(cur.lastEndedAt ?? 0, now) })
 }
 
+// ── Trimiterile fără răspuns de server (persistente) ─────────────
+/** Câte momente de plecare se păstrează. Doar MAXIMUL contează pentru grație,
+ *  deci tăierea celor mai vechi nu schimbă niciodată rezultatul. */
+const OPEN_SENDS_CAP = 20
+
+/** Instantaneul care pleacă acum: `sends`/`lastSentAt` la zi și plecarea
+ *  adăugată la trimiterile fără răspuns. Un instantaneu fără listă (versiunea
+ *  anterioară) își păstrează ultima trimitere ca deschisă — nu știm dacă a
+ *  primit răspuns. */
+export function pickupRecordForSend(
+  rec: PickupPendingRecord,
+  now: number = Date.now(),
+): PickupPendingRecord {
+  const prior = rec.openSends ?? (rec.sends > 0 ? [rec.lastSentAt] : [])
+  const openSends = [...prior, now].sort((a, b) => a - b).slice(-OPEN_SENDS_CAP)
+  return { ...rec, lastSentAt: now, sends: rec.sends + 1, openSends }
+}
+
+/** Trimiterea plecată la `sentAt` pe cheia `key` a primit răspuns de server:
+ *  nu mai poate comite, iese din grație. */
+export function markPickupAttemptAnswered(scope: string, key: string, sentAt: number): void {
+  const cur = readRaw(scope)
+  if (!cur || cur.key !== key || !cur.openSends) return
+  const i = cur.openSends.indexOf(sentAt)
+  if (i < 0) return
+  const openSends = [...cur.openSends]
+  openSends.splice(i, 1)
+  writePickupPending(scope, { ...cur, openSends })
+}
+
+/**
+ * De când e „liniște” pentru refuzul trimiterii plecate la `ownSentAt`:
+ * maximul dintre celelalte trimiteri FĂRĂ răspuns de server (pot încă comite)
+ * și ultima cerere moartă fără răspuns (`lastEndedAt`). `null` = nicio altă
+ * trimitere nu mai poate comite. O trimitere anterioară care a primit răspuns
+ * NU contează (recenzia #414, runda 5).
+ */
+export function pickupQuietSince(record: PickupPendingRecord, ownSentAt: number): number | null {
+  const others = [...(record.openSends ?? [record.lastSentAt])]
+  const i = others.indexOf(ownSentAt)
+  if (i >= 0) others.splice(i, 1)
+  let quiet: number | null = record.lastEndedAt ?? null
+  for (const s of others) quiet = quiet == null ? s : Math.max(quiet, s)
+  return quiet
+}
+
 // ── Cererile în zbor (pe pagină) ────────────────────────────────
 // Fiecare cerere poartă momentul plecării: contează „în zbor” cel mult
 // PICKUP_IN_FLIGHT_GRACE_MS. Fără plafon, un create_order agățat (fetch pe care
@@ -268,12 +323,13 @@ export function resetPickupAttempts(): void {
 /**
  * Un refuz e FINAL (instantaneul se șterge, cheia rămâne — nefolosită) doar
  * dacă nicio ALTĂ cerere pe aceeași cheie nu mai poate comite: nimic în zbor
- * pe pagina asta (plafonat, vezi mai sus) ȘI fie refuzul vine chiar la prima
- * trimitere, fie au trecut PICKUP_IN_FLIGHT_GRACE_MS de la ultima trimitere
- * ȘI de la ultima cerere moartă fără răspuns (`quietSince` = maximul lor; o
- * cerere abandonată dintr-o încărcare anterioară a paginii nu apare în
- * contorul de mai sus). Altfel cererea originală ar putea comite DUPĂ refuz și
- * s-ar întoarce, sub cheia refolosită, ca comanda VECHE în locul coșului nou.
+ * pe pagina asta (plafonat, vezi mai sus) ȘI fie nicio altă trimitere n-a
+ * rămas fără răspuns, fie au trecut PICKUP_IN_FLIGHT_GRACE_MS de la ultima
+ * trimitere FĂRĂ răspuns de server și de la ultima cerere moartă fără răspuns
+ * (`quietSince` = maximul lor, `pickupQuietSince`; o cerere abandonată
+ * dintr-o încărcare anterioară a paginii nu apare în contorul de mai sus).
+ * Altfel cererea originală ar putea comite DUPĂ refuz și s-ar întoarce, sub
+ * cheia refolosită, ca comanda VECHE în locul coșului nou.
  */
 export function refusalIsFinal(
   scope: string,
