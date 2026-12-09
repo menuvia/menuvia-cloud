@@ -20,6 +20,7 @@ import { useInView, revealStyle, prefersReducedMotion } from '../lib/motion'
 import {
   fetchMenuBySlug,
   fetchMenuForRestaurant,
+  fetchRestaurantBySlug,
   fetchActiveHappyHour,
   happyHourPercentForProduct,
 } from '../lib/qr'
@@ -55,7 +56,7 @@ import {
 import { useDocumentLang } from '../hooks/useDocumentLang'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
 import { useMinuteClock } from '../hooks/useMinuteClock'
-import { cartLinesClosedAt, guestVisibleCategories } from '../lib/categorySchedule'
+import { cartLinesClosedAt, guestVisibleCategories, withFreshTimeZone } from '../lib/categorySchedule'
 import { buildPickupSlots } from '../lib/pickupSlots'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue, productIndex, repriceCart } from '../lib/cartReconcile'
@@ -455,10 +456,11 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
 
   // Limbile extra oferite = cele în care meniul chiar e tradus (derivate din
   // conținut, nu dintr-un flag expus prin RPC). Switcher-ul apare doar dacă
-  // există măcar o traducere reală.
+  // există măcar o traducere reală. Din meniul ÎNTREG (recenzia #423): o
+  // categorie închisă acum nu are voie să scoată limba aleasă de oaspete.
   const availableLangs = useMemo(
-    () => availableMenuLangs(categories, restaurant?.menu_languages, baseLang),
-    [categories, restaurant?.menu_languages, baseLang],
+    () => availableMenuLangs(allCategories, restaurant?.menu_languages, baseLang),
+    [allCategories, restaurant?.menu_languages, baseLang],
   )
   // Auto-selectează limba browserului DOAR dacă meniul e tradus în ea și
   // vizitatorul n-a ales manual încă (ex. turist german → meniul în germană).
@@ -623,9 +625,16 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
     if (!menuRestaurantId) return false
     const isLatest = menuGateRef.current.begin()
     try {
-      const cats = await fetchMenuForRestaurant(menuRestaurantId)
+      // Fusul localului vine odată cu meniul (lotul C4b, recenzia #423):
+      // versiunea meniului îl include, iar programul categoriilor și sloturile
+      // de ridicare se judecă în el. O cerere de fus picată nu strică meniul.
+      const [cats, fresh] = await Promise.all([
+        fetchMenuForRestaurant(menuRestaurantId),
+        fetchRestaurantBySlug(slug).catch(() => null),
+      ])
       if (!isLatest()) return false
       setCategories(cats)
+      setRestaurant((prev) => (prev ? withFreshTimeZone(prev, fresh?.timezone) : prev))
       // Foaia deschisă primește rândul proaspăt, în limba aleasă acum (ca
       // produsele din listă, `localizedCategories`).
       setActiveProduct((prev) =>
@@ -642,7 +651,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
     } catch {
       return false
     }
-  }, [menuRestaurantId])
+  }, [menuRestaurantId, slug])
   useMenuVersionRefetch(menuRestaurantId, refreshMenu)
   const menuIndex = useMemo(() => productIndex(categories), [categories])
   // Meniul încărcat CU SUCCES, chiar dacă e gol: un meniu gol după încărcare

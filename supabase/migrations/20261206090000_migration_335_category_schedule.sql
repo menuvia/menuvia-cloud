@@ -21,7 +21,8 @@
 -- DOAR canalele oaspetelui: `create_order` (lanț 145→191→317→**335**, copie
 -- VERBATIM 317 + un guard) refuză pe `qr` și `pickup` un produs a cărui
 -- categorie e închisă, cu hint `category_unavailable`. Pe pickup contează ora
--- RIDICĂRII (atunci se pregătește). Ospătarul/comanda manuală (`waiter`) și
+-- RIDICĂRII (atunci se pregătește). Ora de perete a comenzii se calculează o
+-- singură dată per comandă, la prima linie cu program. Ospătarul/comanda manuală (`waiter`) și
 -- editarea de personal (`update_order_items`, NEATINSĂ) trec: personalul decide
 -- (micul dejun întârziat al unui client fidel). Trigger-ul 130/320 pe
 -- `order_items` NU e locul gate-ului: `update_order_items` re-inserează TOATE
@@ -36,16 +37,19 @@
 -- regulă (lib/categorySchedule.ts), reevaluată la fiecare minut, iar fallback-ul
 -- pe straturi (`fetchMenuLayered`) citește coloanele și aplică aceeași regulă.
 -- `resolve_qr_menu`/`get_menu_by_slug` (245) sunt compuneri PURE → moștenesc.
--- `get_menu_version` (313→318→**335**) include programul în hash-ul categoriei:
--- o schimbare de program reîmprospătează meniul oaspeților la revenirea în tab.
+-- `get_menu_version` (313→318→**335**) include programul în hash-ul categoriei
+-- ȘI fusul localului: o schimbare de program sau de fus reîmprospătează meniul
+-- oaspeților la revenirea în tab (iar clientul reîncarcă și fusul).
+-- Marginile ferestrei sunt minute ÎNTREGI (CHECK): clientul compară pe minute.
 --
 -- ── Suprafață ───────────────────────────────────────────────────────────────
 -- Coloanele moștenesc politicile `categories` (scriere: admin SAU partener cu
 -- consimțământ — mig 286, editorul Categorii e în PARTNER_TAB_IDS; citire anon
--- pe restaurant activ — 153). Nicio coloană nu e column-gated. Helperii sunt
--- INVOKER și închiși pentru TOATE rolurile client + service_role (îi cheamă doar
--- funcțiile DEFINER — tiparul `restaurant_time_zone`), deci allowlist-ul AH1 nu
--- crește. Teste: tests/sql/auto/335_category_schedule.sql (CS1–CS9).
+-- pe restaurant activ — 153). Nicio coloană nu e column-gated. Helperul
+-- `category_schedule_open` e INVOKER și închis pentru TOATE rolurile client +
+-- service_role (îl cheamă doar funcțiile DEFINER — tiparul `restaurant_time_zone`),
+-- deci allowlist-ul AH1 nu crește. Teste: tests/sql/auto/335_category_schedule.sql
+-- (CS1–CS10).
 -- =============================================================================
 
 begin;
@@ -64,7 +68,14 @@ alter table public.categories add constraint categories_schedule_window check (
   (available_from is null) = (available_until is null)
   and (available_from is null
        or (available_from <> available_until
-           and available_from < time '24:00'))
+           and available_from < time '24:00'
+           -- Minute ÎNTREGI (recenzia #423): editorul scrie „HH:MM”, iar
+           -- clientul (isCategoryOpenAt) compară pe minute. Cu secunde, o
+           -- fereastră 07:00:30–07:00:45 ar fi „toată ziua” la oaspete și
+           -- refuzată de server la comandă; o editare doar de zile ar rotunji
+           -- tăcut marginile salvate.
+           and extract(second from available_from) = 0
+           and extract(second from available_until) = 0))
 );
 
 alter table public.categories drop constraint if exists categories_schedule_days;
@@ -119,36 +130,10 @@ comment on function public.category_schedule_open(time, time, smallint[], timest
 revoke all on function public.category_schedule_open(time, time, smallint[], timestamp)
   from public, anon, authenticated, service_role;
 
--- ── §3. Categoria (după id) la un instant, în fusul localului ───────────────
-create or replace function public.category_is_available_now(
-  p_category_id uuid,
-  p_at          timestamptz default now()
-)
-returns boolean
-language sql
-stable
-set search_path = public, pg_temp
-as $$
-  -- Categorie NULL / inexistentă → disponibilă (produs fără categorie: nimic
-  -- de programat; FK-ul e ON DELETE SET NULL). Fără program → disponibilă fără
-  -- să atingă fusul (nicio scanare de catalog pe meniurile simple).
-  select coalesce((
-    select case
-      when c.available_from is null and c.available_days is null then true
-      else public.category_schedule_open(
-             c.available_from, c.available_until, c.available_days,
-             coalesce(p_at, now()) at time zone public.restaurant_time_zone(c.restaurant_id))
-    end
-      from public.categories c
-     where c.id = p_category_id
-  ), true);
-$$;
-
-comment on function public.category_is_available_now(uuid, timestamptz) is
-  'mig 335: categoria e disponibilă OASPETELUI la instantul dat (fusul restaurantului). Îl cheamă create_order (DEFINER) pe qr/pickup.';
-
-revoke all on function public.category_is_available_now(uuid, timestamptz)
-  from public, anon, authenticated, service_role;
+-- ── §3. (fără helper per categorie) ────────────────────────────────────────
+-- create_order citește programul în aceeași interogare cu produsul și calculează
+-- ora de perete a comenzii O SINGURĂ DATĂ (recenzia #423) — un helper
+-- „categoria X la instantul T” ar fi rezolvat fusul la FIECARE linie.
 
 -- ── §4. create_order: copie VERBATIM 317 + guard-ul pe canalele oaspetelui ──
 create or replace function public.create_order(
@@ -202,6 +187,8 @@ declare
   v_session         record;
   v_group_name      text;
   v_group_min       int;
+  -- mig 335: ora de perete a comenzii în fusul localului (calculată leneș).
+  v_order_local     timestamp;
 begin
   -- ─── IDEMPOTENCY ─────────────────────────────────────────────
   if p_idempotency_key is not null then
@@ -404,10 +391,15 @@ begin
         using errcode = 'P0001', hint = 'invalid_quantity';
     end if;
 
-    select id, price, is_active, restaurant_id, name, category_id
+    -- mig 335: programul categoriei vine în ACEEAȘI citire (left join), ca
+    -- liniile fără program să nu mai atingă nimic.
+    select p.id, p.price, p.is_active, p.restaurant_id, p.name, p.category_id,
+           c.available_from as cat_from, c.available_until as cat_until,
+           c.available_days as cat_days
     into v_product
-    from public.products
-    where id = (v_item->>'product_id')::uuid;
+    from public.products p
+    left join public.categories c on c.id = p.category_id
+    where p.id = (v_item->>'product_id')::uuid;
 
     if not found then
       raise exception 'Product not found: %', v_item->>'product_id'
@@ -426,12 +418,22 @@ begin
     -- comandă de oaspete în afara ferestrei. DOAR canalele oaspetelui (qr,
     -- pickup) — comanda de ospătar/manuală trece: personalul decide. Pe pickup
     -- contează ora RIDICĂRII (atunci se pregătește), pe QR momentul comenzii.
+    -- Ora de perete a comenzii se calculează O SINGURĂ DATĂ, la prima linie cu
+    -- program (recenzia #423): fusul localului poate cere o scanare a
+    -- catalogului de fusuri (safe_time_zone, 324), deci nu per linie. Liniile
+    -- fără program și comenzile de ospătar nu-l ating deloc.
     if p_source in ('qr', 'pickup')
-       and not public.category_is_available_now(
-             v_product.category_id,
-             case when p_source = 'pickup' then coalesce(p_pickup_time, now()) else now() end) then
-      raise exception 'Produsul "%" nu se servește la această oră', v_product.name
-        using errcode = 'P0001', hint = 'category_unavailable';
+       and (v_product.cat_from is not null or v_product.cat_days is not null) then
+      if v_order_local is null then
+        v_order_local :=
+          (case when p_source = 'pickup' then coalesce(p_pickup_time, now()) else now() end)
+          at time zone public.restaurant_time_zone(p_restaurant_id);
+      end if;
+      if not public.category_schedule_open(
+               v_product.cat_from, v_product.cat_until, v_product.cat_days, v_order_local) then
+        raise exception 'Produsul "%" nu se servește la această oră', v_product.name
+          using errcode = 'P0001', hint = 'category_unavailable';
+      end if;
     end if;
 
     v_unit_price := v_product.price;
@@ -847,6 +849,10 @@ as $$
           from public.product_pairings pp
           join public.products p on p.id = pp.product_id
          where p.restaurant_id = p_restaurant_id), '')
+      -- mig 335 (recenzia #423): fusul localului decide ce categorii vede
+      -- oaspetele; o schimbare de fus trebuie să-i reîmprospăteze meniul.
+      || '|tz:' ||
+      coalesce((select r.timezone from public.restaurants r where r.id = p_restaurant_id), '')
     )
   end;
 $$;
@@ -873,7 +879,7 @@ begin
   select pg_get_functiondef(p.oid) into v_src
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = 'create_order';
-  foreach v_fn in array array['category_unavailable', 'category_is_available_now',
+  foreach v_fn in array array['category_unavailable', 'category_schedule_open', 'v_order_local',
                               'missing_required_group', 'duplicate_options', 'too_many_in_group',
                               'duplicate_extras', 'invalid_extras', 'session_required',
                               'check_pickup_order_rate_limit', 'pickup_time_too_soon'] loop
@@ -907,7 +913,8 @@ begin
   -- Versiunea: programul în hash, restul din 318.
   select p.prosrc, array_to_string(p.proconfig, ',') into v_src, v_cfg
     from pg_proc p where p.oid = 'public.get_menu_version(uuid)'::regprocedure;
-  if v_src !~ 'available_days' or v_src !~ 'product_pairings' or v_src !~ 'modifier_options' then
+  if v_src !~ 'available_days' or v_src !~ 'product_pairings' or v_src !~ 'modifier_options'
+     or v_src !~ 'r.timezone' then
     raise exception 'mig 335: get_menu_version nu acoperă programul sau a pierdut o tabelă din 318';
   end if;
   if coalesce(v_cfg, '') !~ 'search_path=public, ?pg_temp' then
@@ -915,13 +922,11 @@ begin
   end if;
 
   -- Helperii: niciun rol client nu-i poate apela direct.
-  foreach v_fn in array array['public.category_schedule_open(time,time,smallint[],timestamp)',
-                              'public.category_is_available_now(uuid,timestamptz)'] loop
-    if has_function_privilege('anon', v_fn::regprocedure, 'execute')
-       or has_function_privilege('authenticated', v_fn::regprocedure, 'execute') then
-      raise exception 'mig 335: % e apelabil de un rol client', v_fn;
-    end if;
-  end loop;
+  v_fn := 'public.category_schedule_open(time,time,smallint[],timestamp)';
+  if has_function_privilege('anon', v_fn::regprocedure, 'execute')
+     or has_function_privilege('authenticated', v_fn::regprocedure, 'execute') then
+    raise exception 'mig 335: % e apelabil de un rol client', v_fn;
+  end if;
 
   raise notice 'mig 335: programul categoriilor (coloane, regulă, create_order, meniu, versiune) OK';
 end $$;

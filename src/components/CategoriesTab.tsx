@@ -74,11 +74,27 @@ function CategoryModal({
     if (nameMissing || schedInvalid || saving) return
     setSaving(true)
     setSaveError(null)
+    // `form` pornește din rândul ÎNTREG, deci poartă și programul citit la
+    // deschidere: îl scoatem din bază (recenzia #423), altfel o salvare de nume
+    // ar retrimite programul VECHI și ar șterge unul pus între timp de pe alt
+    // dispozitiv. Programul pleacă doar din draft, și doar dacă s-a schimbat.
+    const {
+      available_from: _storedFrom,
+      available_until: _storedUntil,
+      available_days: _storedDays,
+      ...formNoSchedule
+    } = form
+    void _storedFrom
+    void _storedUntil
+    void _storedDays
     // Fără limbi active NU trimitem `translations` deloc: nimic de schimbat.
     const base: Partial<Category> =
       langs.length > 0
-        ? { ...form, translations: mergeTranslations(form.translations, names, langs, baseLang) }
-        : form
+        ? {
+            ...formNoSchedule,
+            translations: mergeTranslations(form.translations, names, langs, baseLang),
+          }
+        : formNoSchedule
     // Programul pleacă DOAR dacă s-a schimbat: o salvare de nume nu atinge
     // coloanele 335 (o bază fără migrație ar respinge coloana necunoscută).
     const schedFields = scheduleDraftToFields(sched)

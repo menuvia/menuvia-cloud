@@ -160,6 +160,19 @@ export function cartLinesClosedAt<L extends { product_id: string }>(
   })
 }
 
+/**
+ * Fusul localului adus de o reîncărcare a meniului, aplicat peste restaurantul
+ * din stare (recenzia #423): `get_menu_version` include fusul, deci o schimbare
+ * de fus reîncarcă meniul — dar fără fusul nou pagina ar judeca programul tot
+ * în cel vechi. Întoarce ACELAȘI obiect când fusul nu s-a schimbat sau
+ * răspunsul n-a adus unul (o cerere picată nu strică nimic, iar starea nu se
+ * re-randează degeaba).
+ */
+export function withFreshTimeZone<T extends { timezone?: string | null }>(prev: T, fresh: unknown): T {
+  if (typeof fresh !== 'string' || fresh.trim() === '' || fresh === prev.timezone) return prev
+  return { ...prev, timezone: fresh }
+}
+
 /** Tab-ul activ rămâne cel ales dacă încă e vizibil; altfel primul vizibil. */
 export function visibleActiveCategoryId(
   activeId: string | null,

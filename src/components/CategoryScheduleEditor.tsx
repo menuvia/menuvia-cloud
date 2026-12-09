@@ -68,6 +68,10 @@ export function CategoryScheduleEditor({
 }) {
   const { t } = useT(categoriesNs)
   const err = scheduleDraftError(value)
+  // Eroarea se leagă DOAR de câmpurile care o produc (recenzia #423): orele
+  // pentru o fereastră greșită, grupul de zile pentru „nicio zi”.
+  const timeErr = err === 'both_times' || err === 'same_time'
+  const daysErr = err === 'no_days'
   const summary = value.enabled ? scheduleSummaryText(scheduleDraftToFields(value), t) : null
   const overnight = value.enabled && value.from !== '' && value.until !== '' && value.until < value.from
   const toggleDay = (d: number) =>
@@ -109,8 +113,8 @@ export function CategoryScheduleEditor({
                 label={t('sched_from')}
                 value={value.from}
                 onChange={(v) => onChange({ ...value, from: v })}
-                invalid={err === 'both_times' || err === 'same_time'}
-                describedBy={err ? 'cat-sched-err' : undefined}
+                invalid={timeErr}
+                describedBy={timeErr ? 'cat-sched-err' : undefined}
               />
             </label>
             <label style={{ flex: 1 }}>
@@ -122,12 +126,18 @@ export function CategoryScheduleEditor({
                 label={t('sched_until')}
                 value={value.until}
                 onChange={(v) => onChange({ ...value, until: v })}
-                invalid={err === 'both_times' || err === 'same_time'}
-                describedBy={err ? 'cat-sched-err' : undefined}
+                invalid={timeErr}
+                describedBy={timeErr ? 'cat-sched-err' : undefined}
               />
             </label>
           </div>
-          <div role="group" aria-label={t('sched_days')} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div
+            role="group"
+            aria-label={t('sched_days')}
+            aria-invalid={daysErr || undefined}
+            aria-describedby={daysErr ? 'cat-sched-err' : undefined}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+          >
             {DAY_KEYS.map((key, i) => {
               const d = i + 1
               const on = value.days.includes(d)

@@ -11,6 +11,16 @@
 //   C4B-E3  program invalid (o singură oră; nicio zi) → mesaj și „Salvează”
 //           blocat, nimic trimis. Mutația: `schedInvalid` scos din `disabled`.
 //   C4B-E4  dezactivarea programului scrie NULL pe toate trei coloanele.
+//   C4B-E2b rândul citit dintr-o bază MIGRATĂ poartă coloanele 335 explicit
+//           (null sau un program): o salvare doar de nume NU le retrimite —
+//           altfel valorile citite la deschidere ar șterge un program pus între
+//           timp de pe alt dispozitiv (recenzia #423). Mutația care pică: `base`
+//           construit din `form` întreg (cu programul stocat). Control pozitiv:
+//           numele editat pleacă.
+//   C4B-E5  a11y: eroarea „nicio zi” e legată de GRUPUL de zile
+//           (`aria-invalid` + `aria-describedby`), nu de orele valide; eroarea
+//           de oră e legată de ore, nu de zile. Mutația care pică:
+//           `describedBy={err ? …}` pe ore (vechiul cod) / grupul fără atribute.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -116,6 +126,47 @@ describe('CategoriesTab — programul categoriei', () => {
     expect(payload).not.toHaveProperty('available_from')
     expect(payload).not.toHaveProperty('available_until')
     expect(payload).not.toHaveProperty('available_days')
+  })
+
+  it.each([
+    ['fără program (null explicit)', { available_from: null, available_until: null, available_days: null }],
+    ['cu program', { available_from: '07:00:00', available_until: '11:00:00', available_days: [1, 2, 3, 4, 5] }],
+  ])('C4B-E2b rând migrat %s: o salvare de nume nu retrimite programul citit', async (_label, sched) => {
+    h.categories = [makeCategory(sched)]
+    await openEdit()
+    const name = screen.getByPlaceholderText('Feluri principale')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Mic dejun bun')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvează' }))
+    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1))
+    const [, payload] = h.update.mock.calls[0] as [string, Partial<Category>]
+    expect(payload.name).toBe('Mic dejun bun')
+    expect(payload).not.toHaveProperty('available_from')
+    expect(payload).not.toHaveProperty('available_until')
+    expect(payload).not.toHaveProperty('available_days')
+  })
+
+  it('C4B-E5 eroarea „nicio zi” e pe grupul de zile, cea de oră pe ore', async () => {
+    await openEdit()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Doar în anumite ore sau zile' }))
+    const from = () => screen.getAllByLabelText('De la')[0]
+    const until = () => screen.getAllByLabelText('Până la')[0]
+    const group = () => screen.getByRole('group', { name: 'Zile' })
+    // Eroare de oră: orele o poartă, grupul de zile nu.
+    fireEvent.change(from(), { target: { value: '07:00' } })
+    expect(from()).toHaveAttribute('aria-describedby', 'cat-sched-err')
+    expect(group()).not.toHaveAttribute('aria-invalid')
+    expect(group()).not.toHaveAttribute('aria-describedby')
+    // Ore valide, nicio zi: grupul o poartă, orele nu.
+    fireEvent.change(until(), { target: { value: '11:00' } })
+    for (const d of ['Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă', 'Duminică']) {
+      await userEvent.click(screen.getByRole('button', { name: d }))
+    }
+    expect(screen.getByText('Alege cel puțin o zi.')).toBeInTheDocument()
+    expect(group()).toHaveAttribute('aria-invalid', 'true')
+    expect(group()).toHaveAttribute('aria-describedby', 'cat-sched-err')
+    expect(from()).not.toHaveAttribute('aria-describedby')
+    expect(until()).not.toHaveAttribute('aria-describedby')
   })
 
   it('C4B-E3 program invalid → mesaj și „Salvează” blocat', async () => {
