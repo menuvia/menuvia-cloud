@@ -2,9 +2,6 @@ import type { Translation } from '../../core'
 import type ro from './ro'
 
 const en: Translation<typeof ro> = {
-  // Suma rămâne formatată ca înainte (lei, două zecimale) — formatarea pe
-  // limba personalului e un lot separat.
-  money: '{amount} lei',
   tableLabel: 'Table {table}',
   noTable: 'No table',
   soldOut: 'Sold out',

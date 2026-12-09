@@ -4,7 +4,6 @@ import type ro from './ro'
 // NIR = „goods receipt” everywhere (never just „receipt”: that is the fiscal
 // receipt); ingredient = ingredient; supplier = supplier; stock = stock.
 const en: Translation<typeof ro> = {
-  money: '{amount} lei',
   saving: 'Saving…',
 
   intro: 'Stock, recipes, suppliers, profitability.',

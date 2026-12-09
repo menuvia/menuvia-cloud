@@ -12,12 +12,11 @@
 // `payments`, partea a doua a lotului), dialogurile comune de comandă
 // (`orders`), „Reîncearcă” / „Închide” (din `common`). Numele meselor,
 // produselor, ospătarilor, recompenselor și ale restaurantului sunt date:
-// intră ca `{x}`. Banii rămân formatați EXACT ca înainte (`toFixed` + „lei”),
-// nu prin `fmt.money` (regula L3a); orele rezervărilor și ale apelurilor
+// intră ca `{x}`. Banii trec prin `fmt.money` / `fmt.amount` (lotul M2:
+// separatorii limbii personalului); orele rezervărilor și ale apelurilor
 // rămân în formatul de dinainte (`ro-RO`), lot separat.
 const ro = {
   // ── Comune ecranului ──
-  money: '{amount} lei',
   noTable: 'Fără masă',
   // Locurile unei mese (cardul din „Stadiu mese” și butonul din alocări).
   // Româna: „loc.” pentru orice n (abrevierea de dinainte).

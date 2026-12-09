@@ -118,8 +118,8 @@ describe('SplitBillModal — registrul de plăți e tristate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reîncearcă' }))
     expect(await screen.findByText('Rămas:')).toBeInTheDocument()
     expect(screen.getByText('Plăți înregistrate:')).toBeInTheDocument()
-    expect(screen.getByText('40.00 lei')).toBeInTheDocument()
-    expect(screen.getAllByText('60.00 lei').length).toBeGreaterThan(0)
+    expect(screen.getByText('40,00 lei')).toBeInTheDocument()
+    expect(screen.getAllByText('60,00 lei').length).toBeGreaterThan(0)
     expect(screen.queryByRole('alert')).toBeNull()
     // Control pozitiv: cu registrul cunoscut, suma tastată activează butonul.
     expect(addButton()).toBeEnabled()
@@ -132,7 +132,7 @@ describe('SplitBillModal — suma în cenți și achitarea restului', () => {
     h.getOrderPayments.mockResolvedValue([pay('p1', 40)])
     h.addPartialPayment.mockResolvedValue({ ok: true, total_paid: 100, remaining: 0, fully_paid: true })
     const { onClose } = renderModal(100)
-    fireEvent.click(await screen.findByRole('button', { name: 'Restul: 60.00 lei' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Restul: 60,00 lei' }))
     expect(amountInput()).toHaveValue('60.00')
     expect(screen.getByRole('status')).toHaveTextContent(
       'Suma acoperă restul: comanda devine Plătită și se emite bonul fiscal.',
@@ -172,13 +172,13 @@ describe('SplitBillModal — suma în cenți și achitarea restului', () => {
   it('SPB4: 100,10 − 50,05 = rest 50,05 exact (cenți); peste rest → avertisment, butonul activ', async () => {
     h.getOrderPayments.mockResolvedValue([pay('p1', 50.05)])
     renderModal(100.1)
-    expect(await screen.findByRole('button', { name: 'Restul: 50.05 lei' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Restul: 50,05 lei' })).toBeInTheDocument()
     fireEvent.change(amountInput(), { target: { value: '50,05' } })
     expect(screen.getByRole('status')).toHaveTextContent('Suma acoperă restul')
 
     fireEvent.change(amountInput(), { target: { value: '50,06' } })
     const status = screen.getByRole('status')
-    expect(status).toHaveTextContent('Suma depășește restul de plată (50.05 lei) — serverul va respinge plata.')
+    expect(status).toHaveTextContent('Suma depășește restul de plată (50,05 lei) — serverul va respinge plata.')
     expect(status).not.toHaveTextContent('acoperă')
     expect(addButton()).toBeEnabled()
 
@@ -239,7 +239,7 @@ describe('SplitBillModal — suma în cenți și achitarea restului', () => {
     fireEvent.change(amountInput(), { target: { value: '20' } })
     fireEvent.click(addButton())
     await waitFor(() =>
-      expect(h.toast.success).toHaveBeenCalledWith('Plata de 20.00 lei a fost înregistrată.'),
+      expect(h.toast.success).toHaveBeenCalledWith('Plata de 20,00 lei a fost înregistrată.'),
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(/Nu am putut citi plățile/)
     expect(h.toast.error).not.toHaveBeenCalled()

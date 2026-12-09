@@ -121,7 +121,7 @@ export function SplitBillModal({ order, onClose }: SplitBillModalProps) {
       onClose()
       return
     }
-    toast.success(tw.t('split_okPartial', { amount: centsText(cents) }))
+    toast.success(tw.t('split_okPartial', { amount: tw.fmt.amount(cents / 100) }))
     setAmount('')
     submittingRef.current = false
     setSubmitting(false)
@@ -202,7 +202,7 @@ export function SplitBillModal({ order, onClose }: SplitBillModalProps) {
               color: D.gold,
             }}
           >
-            {tw.t('money', { amount: order.total.toFixed(2) })}
+            {tw.fmt.money(order.total)}
           </div>
         </div>
 
@@ -255,7 +255,7 @@ export function SplitBillModal({ order, onClose }: SplitBillModalProps) {
                   >
                     <span>{methodLabel(p.method, false)}</span>
                     <span style={{ color: D.green }}>
-                      {tw.t('money', { amount: Number(p.amount).toFixed(2) })}
+                      {tw.fmt.money(Number(p.amount))}
                     </span>
                   </div>
                 ))}
@@ -274,7 +274,7 @@ export function SplitBillModal({ order, onClose }: SplitBillModalProps) {
             >
               <span style={{ color: D.t2 }}>{tw.t('split_remaining')}</span>
               <span style={{ color: D.t1 }}>
-                {tw.t('money', { amount: centsText(rest ?? 0) })}
+                {tw.fmt.money((rest ?? 0) / 100)}
               </span>
             </div>
           </div>
@@ -341,7 +341,7 @@ export function SplitBillModal({ order, onClose }: SplitBillModalProps) {
               onClick={() => setAmount(centsText(rest))}
               style={{ marginTop: 8 }}
             >
-              {tw.t('split_fillRest', { amount: centsText(rest) })}
+              {tw.t('split_fillRest', { amount: tw.fmt.amount(rest / 100) })}
             </Button>
           )}
           {check.kind === 'invalid' && (
@@ -351,7 +351,7 @@ export function SplitBillModal({ order, onClose }: SplitBillModalProps) {
           )}
           {check.kind === 'over' && rest != null && (
             <div role="status" style={{ fontSize: 12, color: D.amber, marginTop: 6, lineHeight: 1.5 }}>
-              {tw.t('split_over', { rest: centsText(rest) })}
+              {tw.t('split_over', { rest: tw.fmt.amount(rest / 100) })}
             </div>
           )}
           {check.kind === 'ok' && check.coversRest && (

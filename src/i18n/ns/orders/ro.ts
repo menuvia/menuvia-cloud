@@ -20,9 +20,6 @@
 // meselor sunt date: intră ca `{x}`.
 const ro = {
   // ── Comune lotului ──
-  // Suma rămâne formatată EXACT ca înainte (`toFixed(2)` + „lei”), nu prin
-  // `fmt.money`: formatarea pe limba personalului e un lot separat (regula L3a).
-  money: '{amount} lei',
   tableLabel: 'Masa {table}',
   noTable: 'Fără masă',
   soldOut: 'Epuizat',

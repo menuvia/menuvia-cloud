@@ -211,9 +211,9 @@ function PayModal({
     : !amountValid
     ? t('pay_preInvalid')
     : netCents < restCents
-      ? t('pay_preUnder', { net: netOnBill.toFixed(2), rest: orderTotal.toFixed(2) })
+      ? t('pay_preUnder', { net: tc.fmt.amount(netOnBill), rest: tc.fmt.amount(orderTotal) })
       : netCents > restCents
-        ? t('pay_preOver', { net: netOnBill.toFixed(2), rest: orderTotal.toFixed(2) })
+        ? t('pay_preOver', { net: tc.fmt.amount(netOnBill), rest: tc.fmt.amount(orderTotal) })
         : null
   const canMoveOverToTips =
     paidKnown &&
@@ -298,7 +298,7 @@ function PayModal({
                 }}
               >
                 <span>{t('pay_subtotal')}</span>
-                <span style={{ color: D.t1 }}>{t('money', { amount: subtotal.toFixed(2) })}</span>
+                <span style={{ color: D.t1 }}>{tc.fmt.money(subtotal)}</span>
               </div>
               <div
                 style={{
@@ -315,7 +315,7 @@ function PayModal({
                     : t('pay_discount')}
                 </span>
                 <span style={{ color: D.green }}>
-                  {t('pay_minusMoney', { amount: order.discount_amount.toFixed(2) })}
+                  {t('pay_minusMoney', { amount: tc.fmt.amount(order.discount_amount) })}
                 </span>
               </div>
               <div
@@ -333,7 +333,7 @@ function PayModal({
                 <span
                   style={{ color: D.green, fontFamily: 'Fraunces, Georgia, serif', fontSize: 22 }}
                 >
-                  {t('money', { amount: order.total.toFixed(2) })}
+                  {tc.fmt.money(order.total)}
                 </span>
               </div>
             </div>
@@ -346,7 +346,7 @@ function PayModal({
                 color: D.green,
               }}
             >
-              {t('money', { amount: order.total.toFixed(2) })}
+              {tc.fmt.money(order.total)}
             </div>
           )}
 
@@ -392,11 +392,11 @@ function PayModal({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: D.t2 }}>
                 <span>{t('pay_partiallyPaid')}</span>
-                <span style={{ color: D.t1 }}>{t('pay_minusMoney', { amount: paidSoFar.toFixed(2) })}</span>
+                <span style={{ color: D.t1 }}>{t('pay_minusMoney', { amount: tc.fmt.amount(paidSoFar) })}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 700 }}>
                 <span style={{ color: D.t1 }}>{t('pay_rest')}</span>
-                <span style={{ color: D.green }}>{t('money', { amount: orderTotal.toFixed(2) })}</span>
+                <span style={{ color: D.green }}>{tc.fmt.money(orderTotal)}</span>
               </div>
             </div>
           )}
@@ -475,7 +475,7 @@ function PayModal({
                   color: D.gold,
                 }}
               >
-                −{happyHourSuggestion.computed_discount.toFixed(2)}
+                −{tc.fmt.amount(happyHourSuggestion.computed_discount)}
               </div>
             </div>
             <button
@@ -527,7 +527,7 @@ function PayModal({
           <div style={{ color: D.t2, fontSize: 12, marginBottom: 6 }}>
             {/* „Bacșiș ” + suma: spațiul dintre expresii e cel de dinainte (rămâne și la 0). */}
             {t('pay_tips')}{' '}
-            {tipsAmount > 0 ? t('pay_tipsAmount', { amount: tipsAmount.toFixed(2) }) : ''}
+            {tipsAmount > 0 ? t('pay_tipsAmount', { amount: tc.fmt.amount(tipsAmount) }) : ''}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             {(['none', '5', '10', '15', 'custom'] as const).map((opt) => {
@@ -630,7 +630,7 @@ function PayModal({
                     cursor: 'pointer',
                   }}
                 >
-                  {t('pay_moveToTips', { amount: overBy.toFixed(2) })}
+                  {t('pay_moveToTips', { amount: tc.fmt.amount(overBy) })}
                 </button>
               )}
             </div>
@@ -969,7 +969,7 @@ function OrderCardInner({
           color: D.t1,
         }}
       >
-        {t('money', { amount: order.total.toFixed(2) })}
+        {tc.fmt.money(order.total)}
       </div>
 
       {/* Edit + Cancel — available for any non-terminal status */}

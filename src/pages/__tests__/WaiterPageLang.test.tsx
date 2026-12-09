@@ -249,7 +249,7 @@ describe('pagina ospătarului în limba personalului', () => {
     expect(container).toHaveTextContent('2 persoane · fără masă · +40722000000')
     expect(screen.getByText('Cere zona: Terrace')).toBeInTheDocument()
     expect(screen.getByText('„Window seat"')).toBeInTheDocument()
-    expect(container).toHaveTextContent('CERE NOTA · bacșiș propus 5.00 lei')
+    expect(container).toHaveTextContent('CERE NOTA · bacșiș propus 5,00 lei')
     expect(screen.getByRole('button', { name: 'Preiau' })).toBeInTheDocument()
     expect(screen.getByText('Apeluri ospătar')).toBeInTheDocument()
     expect(screen.getByText('Toate comenzile deschise')).toBeInTheDocument()
@@ -297,7 +297,7 @@ describe('pagina ospătarului în limba personalului', () => {
     await user.click(await screen.findByRole('button', { name: 'Teilzahlung' }))
     expect(await screen.findByText('Offen:')).toBeInTheDocument()
     expect(screen.getByText('Tisch: 7')).toBeInTheDocument()
-    expect(screen.getAllByText('30.00 lei').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('30,00 lei').length).toBeGreaterThan(0)
     for (const m of ['Bar', 'Karte', 'Gutscheine', 'Andere']) {
       expect(screen.getByRole('button', { name: m })).toBeInTheDocument()
     }

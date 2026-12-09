@@ -365,7 +365,7 @@ function ProductSheet({
                       textDecoration: 'line-through',
                     }}
                   >
-                    {fmtPrice(product.price, currency)}
+                    {fmtPrice(product.price, currency, lang)}
                   </span>
                   <span
                     style={{
@@ -376,7 +376,7 @@ function ProductSheet({
                       letterSpacing: '-0.01em',
                     }}
                   >
-                    {fmtPrice(product.price * (1 - happyHourPct / 100), currency)}
+                    {fmtPrice(product.price * (1 - happyHourPct / 100), currency, lang)}
                   </span>
                   <span
                     style={{
@@ -402,7 +402,7 @@ function ProductSheet({
                     letterSpacing: '-0.01em',
                   }}
                 >
-                  {fmtPrice(product.price, currency)}
+                  {fmtPrice(product.price, currency, lang)}
                 </div>
               )}
               {/* „Se aplică automat la trimiterea comenzii" e adevărat DOAR pe
@@ -571,7 +571,7 @@ function ProductSheet({
                           }}
                         >
                           {it.label}
-                          {it.delta !== 0 && ` ${fmtPriceDelta(it.delta, currency)}`}
+                          {it.delta !== 0 && ` ${fmtPriceDelta(it.delta, currency, lang)}`}
                         </span>
                       ))}
                     </div>
@@ -744,7 +744,7 @@ function ProductSheet({
                                 flexShrink: 0,
                               }}
                             >
-                              {fmtPriceDelta(opt.price_delta, currency)}
+                              {fmtPriceDelta(opt.price_delta, currency, lang)}
                             </span>
                           )}
                         </button>
@@ -864,7 +864,7 @@ function ProductSheet({
                             flexShrink: 0,
                           }}
                         >
-                          +{fmtPrice(Number(extra.price), currency)}
+                          +{fmtPrice(Number(extra.price), currency, lang)}
                         </span>
                       </button>
                     )
@@ -1216,7 +1216,7 @@ function ProductSheet({
               {canAdd && <span style={{ fontFamily: 'Fraunces, Georgia, serif' }}>·</span>}
               {canAdd && (
                 <span style={{ fontFamily: 'Fraunces, Georgia, serif' }}>
-                  {fmtPrice(totalPrice, currency)}
+                  {fmtPrice(totalPrice, currency, lang)}
                 </span>
               )}
             </button>

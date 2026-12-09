@@ -4,7 +4,6 @@ import type ro from './ro'
 // « Vous », espaces ordinaires avant : ? ! et dans « ». „AI” e „IA”, „plan” e
 // „formule” (ca `products`), „draft” e le « brouillon » de l’import.
 const fr: Translation<typeof ro> = {
-  money: '{amount} lei',
   done: 'Terminé',
 
   err_aiQuota: 'L’assistant IA a reçu trop de demandes ou le quota est épuisé. Réessayez plus tard.',

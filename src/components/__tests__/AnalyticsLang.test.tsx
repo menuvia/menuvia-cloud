@@ -12,10 +12,11 @@
 //   AY1  fără provider (azi, mereu româna): textele de dinainte, cu pluralele
 //        FALSE („Ultimele 30 zile”, „7 zile”), „Bon mediu”, „Cant.”, feliile
 //        „Cash”/„Tichete de masă”, ziua „03.11” pe axă, seria „Venit” în
-//        tooltip, „Anonim” pentru un ospătar fără nume, sumele în „lei”.
+//        tooltip, „Anonim” pentru un ospătar fără nume, sumele în „lei” cu
+//        virgulă zecimală („200,00 lei”, „50,00 lei”, AY8).
 //   AY2  fila în engleză, fără resturi românești: „Last 30 days”, „7 days”,
 //        „Average ticket”, feliile „Meal vouchers”/„Waiter”, ziua „03/11”,
-//        seria „Revenue”; banii rămân „… lei” (formatarea de azi). Mutația
+//        seria „Revenue”; banii rămân „… lei”, cu punct zecimal. Mutația
 //        care pică: `name: 'Tichete de masă'` readus în `payPie`.
 //   AY3  germana și franceza: „Letzte 30 Tage”, ziua „03.11.”, „30 derniers
 //        jours”, fără resturi.
@@ -26,6 +27,17 @@
 //        `setError(toUserMessage(e, …))` cu text compus la încărcare.
 //   AY5  restaurantul din afara României (gate-ul fiscal neschimbat, nimic
 //        nu se încarcă): mesajul în franceză, fără rest românesc.
+//   AY8  banii în forma limbii personalului (decizie de fondator, lotul M2):
+//        cardurile (venit, bon mediu), tooltip-urile (venit pe zi, metodă de
+//        plată), coloanele de venit din cele două tabele și gradațiile axei de
+//        venit trec prin `fmt.money`/`fmt.amount` — „2.469,00 lei”,
+//        „1.234,50 lei”, „10.000,00 lei”, axa „1.500” în română; „2,469.00
+//        lei”, „1,234.50 lei”, axa „1,500” în engleză; spațiul neîntrerupt
+//        îngust ca separator de mii în franceză. Control POZITIV: forma
+//        engleză lipsește din română și invers, iar „—” rămâne pentru bonul
+//        mediu fără comenzi. Mutațiile care pică: orice `toFixed(…)} lei`
+//        readus (dă „2469 lei”/„1234.50 lei” în toate limbile) și axa fără
+//        `tickFormatter` (fără „Y:1.500”).
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
@@ -49,6 +61,10 @@ vi.mock('recharts', async () => {
   type Kids = { children?: ReactNode }
   const Pass = ({ children }: Kids) => createElement(Fragment, null, children)
   const Nothing = () => null
+  // Axa Y: randează gradația unei valori-sondă când axa are `tickFormatter`
+  // (doar axa de venit) — altfel forma gradațiilor ar fi invizibilă testului.
+  const YAxis = ({ tickFormatter }: { tickFormatter?: (v: unknown) => string }) =>
+    tickFormatter ? createElement('span', null, `Y:${tickFormatter(1500)}`) : null
   const Chart = ({ data, children }: Kids & { data?: Array<Record<string, unknown>> }) =>
     createElement(
       'div',
@@ -74,7 +90,7 @@ vi.mock('recharts', async () => {
     Line: Nothing,
     Bar: Nothing,
     XAxis: Nothing,
-    YAxis: Nothing,
+    YAxis,
     CartesianGrid: Nothing,
     Cell: Nothing,
   }
@@ -196,13 +212,13 @@ describe('Statistici în limba personalului', () => {
     for (const d of [7, 14, 30]) expect(screen.getByRole('button', { name: `${d} zile` })).toBeInTheDocument()
     for (const s of ['Comenzi', 'Venit', 'Bon mediu', 'Rata QR', 'Venit pe zi', 'Comenzi pe zi'])
       expect(screen.getAllByText(s).length, s).toBeGreaterThan(0)
-    expect(screen.getByText('200 lei')).toBeInTheDocument()
-    expect(screen.getByText('50.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('200,00 lei')).toBeInTheDocument()
+    expect(screen.getByText('50,00 lei')).toBeInTheDocument()
     expect(screen.getByText('Sursă comenzi')).toBeInTheDocument()
     expect(screen.getByText('Metodă plată')).toBeInTheDocument()
     for (const s of ['Cash', 'Tichete de masă', 'QR', 'Ospătar']) expect(screen.getAllByText(s).length, s).toBeGreaterThan(0)
     expect(screen.getAllByText('03.11')).toHaveLength(2) // venit + comenzi pe zi
-    expect(screen.getByText('12.50 lei Venit')).toBeInTheDocument()
+    expect(screen.getByText('12,50 lei Venit')).toBeInTheDocument()
     expect(screen.getAllByText('12.5 Comenzi').length).toBe(2)
     const text = container.textContent ?? ''
     expect(text).toContain('Ore de vârf · ultimele 30 de zile')
@@ -223,8 +239,8 @@ describe('Statistici în limba personalului', () => {
     expect(screen.getAllByText('03/11')).toHaveLength(2)
     expect(screen.getByText('12.50 lei Revenue')).toBeInTheDocument()
     expect(screen.getByText('Anonymous')).toBeInTheDocument()
-    // Banii: formatarea de azi, în lei.
-    expect(screen.getByText('200 lei')).toBeInTheDocument()
+    // Banii: forma engleză a numărului, moneda rămâne leul.
+    expect(screen.getByText('200.00 lei')).toBeInTheDocument()
     // Datele nu se traduc.
     expect(screen.getByText('Ciorbă de burtă')).toBeInTheDocument()
     expect(romanianLeftovers(nodeText(container), 'en')).toEqual([])
@@ -283,5 +299,79 @@ describe('Statistici în limba personalului', () => {
         'Statisticile de încasări se bazează pe datele fiscale și sunt disponibile doar pentru restaurantele din România.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('AY8: banii în forma limbii personalului — carduri, tooltip-uri, tabele, axa de venit', async () => {
+    const BIG: Record<string, { data: unknown[]; error: null }> = {
+      ...DATA,
+      v_daily_orders: {
+        data: [
+          {
+            day: '2026-11-03',
+            total_orders: 2,
+            revenue: 2469,
+            qr_orders: 0,
+            cash_revenue: 2469,
+            card_revenue: 0,
+            voucher_revenue: 0,
+            online_revenue: 0,
+            other_revenue: 0,
+          },
+        ],
+        error: null,
+      },
+      v_product_performance: {
+        data: [{ product_name: 'Platou', total_quantity: 3, order_appearances: 2, revenue: 1234.5 }],
+        error: null,
+      },
+      v_waiter_performance: {
+        data: [{ user_id: 'u-anon', orders_entered: 3, orders_served: 2, revenue_collected: 10000 }],
+        error: null,
+      },
+    }
+    h.result.mockImplementation((table: string) => BIG[table] ?? { data: [], error: null })
+
+    const ro = render(tree(null, tab(nextId())))
+    expect(await screen.findByText('2.469,00 lei')).toBeInTheDocument() // card „Venit”
+    expect(screen.getAllByText('1.234,50 lei')).toHaveLength(2) // bon mediu + venitul produsului
+    expect(screen.getByText('10.000,00 lei')).toBeInTheDocument() // ospătarul
+    expect(screen.getByText('12,50 lei Venit')).toBeInTheDocument() // tooltip venit pe zi
+    expect(screen.getByText('12,50 lei')).toBeInTheDocument() // tooltip metodă de plată
+    expect(screen.getByText('Y:1.500')).toBeInTheDocument() // gradația axei de venit
+    const roText = ro.container.textContent ?? ''
+    // Control pozitiv: nicio formă engleză / brută în română.
+    for (const bad of ['2469', '1234.50', '1,234.50', '10000', '12.50 lei', 'Y:1,500'])
+      expect(roText, bad).not.toContain(bad)
+    ro.unmount()
+
+    const en = render(tree('en', tab(nextId())))
+    expect(await screen.findByText('2,469.00 lei')).toBeInTheDocument()
+    expect(screen.getAllByText('1,234.50 lei')).toHaveLength(2)
+    expect(screen.getByText('10,000.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('12.50 lei Revenue')).toBeInTheDocument()
+    expect(screen.getByText('Y:1,500')).toBeInTheDocument()
+    const enText = en.container.textContent ?? ''
+    for (const bad of ['2469', '1.234,50', '12,50', 'Y:1.500']) expect(enText, bad).not.toContain(bad)
+    en.unmount()
+
+    const fr = render(tree('fr', tab(nextId())))
+    await screen.findByText('30 derniers jours')
+    const frText = fr.container.textContent ?? ''
+    // fr-FR: spațiu neîntrerupt (îngust) ca separator de mii, virgulă zecimală.
+    expect(frText).toMatch(/2[\u202f\u00a0]469,00 lei/)
+    expect(frText).toMatch(/1[\u202f\u00a0]234,50 lei/)
+    expect(frText).not.toContain('1234.50')
+    fr.unmount()
+
+    // Bonul mediu fără comenzi rămâne „—”, nu „0,00 lei” sau „NaN lei”.
+    h.result.mockImplementation((table: string) =>
+      table === 'v_daily_orders'
+        ? { data: [{ ...(BIG.v_daily_orders.data[0] as object), total_orders: 0, revenue: 0, cash_revenue: 0 }], error: null }
+        : BIG[table] ?? { data: [], error: null },
+    )
+    const zero = render(tree(null, tab(nextId())))
+    expect(await screen.findByText('Bon mediu')).toBeInTheDocument()
+    expect(zero.container.textContent).not.toContain('NaN')
+    expect(screen.getByText('—')).toBeInTheDocument()
   })
 })

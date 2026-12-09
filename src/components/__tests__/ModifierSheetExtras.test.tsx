@@ -44,7 +44,7 @@ describe('ModifierSheet — extra-urile ospătarului', () => {
     await user.click(bacon)
     expect(bacon).toHaveAttribute('aria-pressed', 'true')
     const add = screen.getByRole('button', { name: /adaugă în comandă/i })
-    expect(add).toHaveTextContent('30.00 lei')
+    expect(add).toHaveTextContent('30,00 lei')
     await user.click(add)
     expect(onAdd.mock.calls[0][0].selected_extras).toEqual([{ id: 'e1', name: 'Bacon', price: 5 }])
   })
@@ -64,7 +64,7 @@ describe('ModifierSheet — extra-urile ospătarului', () => {
     const plus = screen.getByRole('button', { name: '+' })
     for (let i = 0; i < MAX_LINE_QTY + 3; i++) await user.click(plus)
     expect(screen.getByRole('button', { name: /adaugă în comandă/i })).toHaveTextContent(
-      `${MAX_LINE_QTY.toFixed(2)} lei`,
+      `${MAX_LINE_QTY.toFixed(2).replace('.', ',')} lei`,
     )
     expect(plus).toBeDisabled()
     expect(screen.getByPlaceholderText('Mențiuni (opțional)')).toHaveAttribute(

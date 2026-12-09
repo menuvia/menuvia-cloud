@@ -73,7 +73,7 @@ export default function ModifierSheet({
   submitLabel,
   allowExtras = false,
 }: ModifierSheetProps) {
-  const { t } = useT(ordersNs)
+  const { t, fmt } = useT(ordersNs)
   const groups = product.modifier_groups
   const availableExtras = allowExtras
     ? (product.extras ?? []).filter((e) => e.is_available !== false)
@@ -138,7 +138,7 @@ export default function ModifierSheet({
   }
 
   const unitTotal = product.price + modDelta() + chosenExtras.reduce((s, e) => s + e.price, 0)
-  const labelDefault = t('mod_addToOrder', { amount: (unitTotal * qty).toFixed(2) })
+  const labelDefault = t('mod_addToOrder', { amount: fmt.amount(unitTotal * qty) })
 
   return (
     <div
@@ -189,7 +189,7 @@ export default function ModifierSheet({
             {product.name}
           </div>
           <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 18, color: D.gold }}>
-            {t('money', { amount: unitTotal.toFixed(2) })}
+            {fmt.money(unitTotal)}
           </div>
 
           {groups.map((g) => {
@@ -245,8 +245,9 @@ export default function ModifierSheet({
                         }}
                       >
                         {opt.name}
+                        {/* Semnul și „nimic pe 0” rămân; suma e în forma limbii (M2). */}
                         {opt.price_delta !== 0
-                          ? ` ${opt.price_delta > 0 ? '+' : '−'}${Math.abs(opt.price_delta)}`
+                          ? ` ${opt.price_delta > 0 ? '+' : '−'}${fmt.amount(Math.abs(opt.price_delta))}`
                           : ''}
                       </button>
                     )
@@ -282,7 +283,7 @@ export default function ModifierSheet({
                     >
                       {ex.emoji ? `${ex.emoji} ` : ''}
                       {ex.name}
-                      {ex.price > 0 ? ` +${ex.price}` : ''}
+                      {ex.price > 0 ? ` +${fmt.amount(ex.price)}` : ''}
                     </button>
                   )
                 })}
