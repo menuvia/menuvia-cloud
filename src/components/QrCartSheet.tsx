@@ -12,6 +12,7 @@ import { MAX_LINE_QTY, MAX_ORDER_NOTE } from '../lib/orders'
 import type { Category, Product } from '../lib/qr'
 import { hasMandatoryModifierGroups } from '../lib/qr'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue } from '../lib/cartReconcile'
+import { editableLineProduct } from '../lib/cartEdit'
 import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { thumbUrlFor } from '../lib/images'
 import { T } from '../lib/publicMenuStrings'
@@ -55,6 +56,10 @@ export interface QrCartSheetProps {
   onSubmit: (notes: string) => void
   onOpenProduct: (product: Product) => void
   onAddToCart: (item: CartItem) => void
+  /** Lotul C8d: redeschide linia în fișa produsului (opțiuni, extra-uri,
+   *  cantitate, mențiune). Foaia se închide întâi (persistă nota), apoi
+   *  părintele deschide fișa în modul de editare. Lipsă = fără „Modifică”. */
+  onEditLine?: (item: CartItem) => void
   /** Moneda meniului (mig 205/206) — default 'RON'. */
   currency?: MenuCurrency
   // Opțional — modul „Masa ta" complet: comenzi deja trimise (La bucătărie) +
@@ -110,6 +115,7 @@ export default function QrCartSheet({
   onSubmit,
   onOpenProduct,
   onAddToCart,
+  onEditLine,
   currency = 'RON',
   sentOrders,
   tableTotal,
@@ -554,6 +560,36 @@ export default function QrCartSheet({
                   <div style={{ color: PUB.text2, fontSize: 13, fontStyle: 'italic' }}>
                     {fmtPrice(onLineTotal(item), currency)}
                   </div>
+                  {/* Lotul C8d: opțiunile/extra-urile/mențiunea se schimbă pe loc,
+                      fără „✕” + reluarea produsului din meniu. Linia epuizată sau
+                      scoasă din meniu nu are ce redeschide; cea cu opțiuni
+                      schimbate DA — editarea e chiar reparația ei. */}
+                  {onEditLine && editableLineProduct(item, productById, menuLoaded) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClose()
+                        onEditLine(item)
+                      }}
+                      aria-label={Tf(lang, 'cart_edit_named', { name: item.product_name_snapshot })}
+                      className="pressable"
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: '6px 0',
+                        minHeight: 32,
+                        color: accentInk,
+                        fontFamily: 'DM Sans, sans-serif',
+                        fontSize: 13,
+                        fontWeight: 700,
+                        textDecoration: 'underline',
+                        textUnderlineOffset: 3,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {T(lang, 'cart_edit_line')}
+                    </button>
+                  )}
                 </div>
 
                 {/* Stepper pill */}

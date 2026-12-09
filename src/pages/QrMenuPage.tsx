@@ -53,7 +53,7 @@ import {
   tablePaymentReturnCleanUrl,
   type TablePaymentReturn,
 } from '../lib/tablePaymentConfirm'
-import { addOrMergeCartItem, callWaiter, MAX_LINE_QTY } from '../lib/orders'
+import { addOrMergeCartItem, callWaiter } from '../lib/orders'
 import {
   fetchLoyaltyState,
   attachOrderToLoyalty,
@@ -87,6 +87,10 @@ import ProductGridCard from '../components/menu/ProductGridCard'
 import ProductMinimalRow from '../components/menu/ProductMinimalRow'
 import ProductPhotoCard from '../components/menu/ProductPhotoCard'
 import MenuHeader from '../components/menu/MenuHeader'
+import { AllergenFilterBar, AllergenMark } from '../components/menu/AllergenFilter'
+import { useAllergenFilter } from '../hooks/useAllergenFilter'
+import { allergenConflicts, applyAllergenFilter } from '../lib/allergenFilter'
+import { changeCartLineQty, editableLineProduct, replaceCartLine } from '../lib/cartEdit'
 import { MenuLoading, MenuError, MenuCatalogEmpty } from '../components/menu/MenuStates'
 
 // Lazy: ies din bundle-ul inițial al meniului QR (calea fierbinte = time-to-menu
@@ -156,6 +160,8 @@ export default function QrMenuPage({ token }: Props) {
   const [invalid, setInvalid] = useState(false)
   const [networkError, setNetworkError] = useState(false)
   const [activeProduct, setActiveProduct] = useState<Product | null>(null)
+  // Linia din coș redeschisă în fișă (lotul C8d); null = fișa adaugă o linie nouă.
+  const [editingLine, setEditingLine] = useState<CartItem | null>(null)
   const [cart, setCart] = useState<CartItem[]>(() => savedCart?.cart ?? [])
   // Coșul rehidratat, până trece o dată pe prețurile meniului încărcat.
   const hydratedCartRef = useRef<CartItem[] | null>(
@@ -431,14 +437,22 @@ export default function QrMenuPage({ token }: Props) {
   }
 
   function updateQty(key: string, delta: number): void {
-    setCart((p) =>
-      p.map((i) =>
-        i._key === key
-          ? // Între 1 și plafonul serverului pe linie (OPT-13).
-            { ...i, quantity: Math.min(MAX_LINE_QTY, Math.max(1, i.quantity + delta)) }
-          : i,
-      ),
-    )
+    // Între 1 și plafonul serverului pe linie (OPT-13) — `lib/cartEdit`.
+    setCart((p) => changeCartLineQty(p, key, delta))
+  }
+
+  // Lotul C8d: linia editată se ÎNLOCUIEȘTE pe loc (aceeași `_key`, aceeași
+  // sursă de upsell; unită cu o linie devenită identică). Cheia de idempotență
+  // NU se atinge — o retrimitere după un răspuns pierdut rămâne deduplicată.
+  function updateCartLine(key: string, item: CartItem): void {
+    setCart((p) => replaceCartLine(p, key, item))
+  }
+
+  function editCartLine(item: CartItem): void {
+    const product = editableLineProduct(item, localizedProductIndex, menuLoaded)
+    if (!product) return
+    setEditingLine(item)
+    setActiveProduct(product)
   }
 
   function removeFromCart(key: string): void {
@@ -766,6 +780,16 @@ export default function QrMenuPage({ token }: Props) {
     if (q.length > 0) return searchIndex.filter((e) => e.hay.includes(q)).map((e) => e.product)
     return localizedCategories.find((c) => c.id === activeCatId)?.products ?? []
   }, [searchIndex, localizedCategories, activeCatId, deferredSearch])
+  // Filtrul de alergeni al oaspetelui (lotul C8d): pe „ascunde” scoate
+  // produsele cu conflict; altfel ele rămân, estompate și marcate (AllergenMark).
+  const allergenFilter = useAllergenFilter()
+  // Index pe meniul LOCALIZAT: fișa redeschisă pentru editare e în limba aleasă.
+  const localizedProductIndex = useMemo(() => productIndex(localizedCategories), [localizedCategories])
+  const visibleProducts = useMemo(
+    () => applyAllergenFilter(activeProducts, allergenFilter.filter),
+    [activeProducts, allergenFilter.filter],
+  )
+  const allergenHiddenCount = activeProducts.length - visibleProducts.length
   // Prop-ul pentru CategoryTabs: memoizat ca să nu se recreeze la fiecare
   // tastă în căutare (altfel tab-urile se re-randează pe orice keystroke).
   const categoryTabItems = useMemo(
@@ -1041,6 +1065,19 @@ export default function QrMenuPage({ token }: Props) {
               boxSizing: 'border-box',
             }}
           />
+          <div style={{ marginTop: 10 }}>
+            <AllergenFilterBar
+              filter={allergenFilter.filter}
+              onToggle={allergenFilter.toggle}
+              onSetHide={allergenFilter.setHide}
+              onClear={allergenFilter.clear}
+              hiddenCount={allergenHiddenCount}
+              lang={lang}
+              accent={accent}
+              PUB={PUB}
+              fontFamily={theme.fonts.body}
+            />
+          </div>
         </div>
       )}
 
@@ -1054,6 +1091,15 @@ export default function QrMenuPage({ token }: Props) {
           </Suspense>
         )}
         {/* Empty states: catalog gol (nimic publicat) vs. căutare/categorie fără rezultate */}
+        {!isFlipbook &&
+          activeProducts.length > 0 &&
+          visibleProducts.length === 0 && (
+            // Lotul C8d: filtrul „ascunde” a golit lista — spunem DE CE, nu
+            // „meniul nu e disponibil”.
+            <div role="status" style={{ textAlign: 'center', padding: '40px 16px', color: PUB.text2, fontSize: 14 }}>
+              {T(lang, 'allergen_all_hidden')}
+            </div>
+          )}
         {!isFlipbook &&
           activeProducts.length === 0 &&
           (totalProducts === 0 ? (
@@ -1080,78 +1126,102 @@ export default function QrMenuPage({ token }: Props) {
           <div
             style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}
           >
-            {activeProducts.map((product) => (
-              <ProductGridCard
+            {visibleProducts.map((product) => (
+              <AllergenMark
                 key={product.id}
-                product={product}
-                accent={accent}
-                PUB={PUB}
-                theme={theme}
-                canAdd={orderingAllowed}
-                happyHourPct={happyHourPercentForProduct(product, happyHour)}
-                onOpen={openProductQr}
-                onQuickAdd={quickAddProductQr}
-                currency={menuCurrency}
+                conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
-              />
+                PUB={PUB}
+              >
+                <ProductGridCard
+                  product={product}
+                  accent={accent}
+                  PUB={PUB}
+                  theme={theme}
+                  canAdd={orderingAllowed}
+                  happyHourPct={happyHourPercentForProduct(product, happyHour)}
+                  onOpen={openProductQr}
+                  onQuickAdd={quickAddProductQr}
+                  currency={menuCurrency}
+                  lang={lang}
+                />
+              </AllergenMark>
             ))}
           </div>
         ) : effectiveLayout === 'photo' ? (
           // Foto-first: poze mari full-width cu nume/preț PE poză; produsele
           // fără poză cad pe rând compact (în ProductPhotoCard).
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {activeProducts.map((product) => (
-              <ProductPhotoCard
+            {visibleProducts.map((product) => (
+              <AllergenMark
                 key={product.id}
-                product={product}
-                accent={accent}
-                PUB={PUB}
-                theme={theme}
-                canAdd={orderingAllowed}
-                happyHourPct={happyHourPercentForProduct(product, happyHour)}
-                onOpen={openProductQr}
-                onQuickAdd={quickAddProductQr}
-                currency={menuCurrency}
+                conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
-              />
+                PUB={PUB}
+              >
+                <ProductPhotoCard
+                  product={product}
+                  accent={accent}
+                  PUB={PUB}
+                  theme={theme}
+                  canAdd={orderingAllowed}
+                  happyHourPct={happyHourPercentForProduct(product, happyHour)}
+                  onOpen={openProductQr}
+                  onQuickAdd={quickAddProductQr}
+                  currency={menuCurrency}
+                  lang={lang}
+                />
+              </AllergenMark>
             ))}
           </div>
         ) : effectiveLayout === 'minimal' ? (
           // Minimal: rânduri text fără poză, aer editorial.
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {activeProducts.map((product) => (
-              <ProductMinimalRow
+            {visibleProducts.map((product) => (
+              <AllergenMark
                 key={product.id}
-                product={product}
-                accent={accent}
-                PUB={PUB}
-                theme={theme}
-                canAdd={orderingAllowed}
-                happyHourPct={happyHourPercentForProduct(product, happyHour)}
-                onOpen={openProductQr}
-                onQuickAdd={quickAddProductQr}
-                currency={menuCurrency}
+                conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
-              />
+                PUB={PUB}
+              >
+                <ProductMinimalRow
+                  product={product}
+                  accent={accent}
+                  PUB={PUB}
+                  theme={theme}
+                  canAdd={orderingAllowed}
+                  happyHourPct={happyHourPercentForProduct(product, happyHour)}
+                  onOpen={openProductQr}
+                  onQuickAdd={quickAddProductQr}
+                  currency={menuCurrency}
+                  lang={lang}
+                />
+              </AllergenMark>
             ))}
           </div>
         ) : (
           // Listă (implicit): card unificat cu poză mică + text.
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {activeProducts.map((product) => (
-              <ProductCard
+            {visibleProducts.map((product) => (
+              <AllergenMark
                 key={product.id}
-                product={product}
-                accent={accent}
-                PUB={PUB}
-                theme={theme}
-                canAdd={orderingAllowed}
-                happyHourPct={happyHourPercentForProduct(product, happyHour)}
-                onOpen={openProductQr}
-                onQuickAdd={quickAddProductQr}
-                currency={menuCurrency}
+                conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
-              />
+                PUB={PUB}
+              >
+                <ProductCard
+                  product={product}
+                  accent={accent}
+                  PUB={PUB}
+                  theme={theme}
+                  canAdd={orderingAllowed}
+                  happyHourPct={happyHourPercentForProduct(product, happyHour)}
+                  onOpen={openProductQr}
+                  onQuickAdd={quickAddProductQr}
+                  currency={menuCurrency}
+                  lang={lang}
+                />
+              </AllergenMark>
             ))}
           </div>
         )}
@@ -1666,15 +1736,24 @@ export default function QrMenuPage({ token }: Props) {
       {activeProduct != null && (
         <Suspense fallback={null}>
           <ProductSheet
+            key={editingLine?._key ?? activeProduct.id}
             product={activeProduct}
             accent={accent}
             theme={theme}
-            onAdd={addToCart}
+            onAdd={editingLine ? (item) => updateCartLine(editingLine._key, item) : addToCart}
             currency={menuCurrency}
             happyHourPct={happyHourPercentForProduct(activeProduct, happyHour)}
             lang={lang}
             mode={orderingAllowed ? 'order' : 'view'}
-            onClose={() => setActiveProduct(null)}
+            {...(editingLine ? { editLine: editingLine } : {})}
+            onClose={() => {
+              setActiveProduct(null)
+              // Editarea pornește din coș: la închidere oaspetele revine acolo.
+              if (editingLine) {
+                setEditingLine(null)
+                setShowCart(true)
+              }
+            }}
           />
         </Suspense>
       )}
@@ -1971,6 +2050,7 @@ export default function QrMenuPage({ token }: Props) {
               setCart((prev) => addOrMergeCartItem(prev, item))
               announceAdded(item.product_name_snapshot)
             }}
+            onEditLine={orderingAllowed ? editCartLine : undefined}
             sentOrders={previousOrders}
             // „Plătește masa": cu modulul de plăți online activ + sesiune → plata
             // din telefon (PayTableSheet, suma se recalculează pe server); altfel

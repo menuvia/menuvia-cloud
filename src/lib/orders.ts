@@ -73,7 +73,7 @@ export function lineTotal(item: CartItem): number {
 
 // Aceeași linie = același produs, aceleași opțiuni și extra-uri, aceeași notă,
 // același preț și aceeași sursă de upsell (atribuirea rămâne corectă).
-function cartLineIdentity(item: CartItem): string {
+export function cartLineIdentity(item: CartItem): string {
   return JSON.stringify([
     item.product_id,
     [...item.selected_modifiers.map((m) => m.option_id)].sort(),
