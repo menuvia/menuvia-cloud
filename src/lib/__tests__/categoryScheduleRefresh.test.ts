@@ -80,7 +80,14 @@ describe('C4B-T2 reîncărcarea meniului aduce și fusul', () => {
 
 describe('C4B-L1 limbile oferite nu depind de programul categoriilor', () => {
   // „Mic dejun” (07–11) e singura categorie tradusă în germană.
-  const all = [
+  // Tip explicit: altfel `{}` se inferă `{ de?: undefined }`, incompatibil cu Translations.
+  const all: Array<{
+    id: string
+    available_from?: string
+    available_until?: string
+    translations: Record<string, { name: string }>
+    products: never[]
+  }> = [
     {
       id: 'c1',
       available_from: '07:00:00',
