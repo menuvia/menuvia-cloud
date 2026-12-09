@@ -80,8 +80,14 @@ export function invoiceMatches(inv: Invoice, query: string): boolean {
     if (number && alnum(number).includes(qa)) return true
     if (inv.oblio_number && alnum(inv.oblio_number).includes(qa)) return true
     if (inv.oblio_number) {
-      const canon = `${alnum(inv.oblio_series ?? '')}${unpadNumber(alnum(inv.oblio_number))}`
-      if (canon.includes(unpadQuery(qa))) return true
+      const bare = unpadNumber(alnum(inv.oblio_number))
+      const canon = `${alnum(inv.oblio_series ?? '')}${bare}`
+      const uq = unpadQuery(qa)
+      // Fără zerouri de umplutură în text („menu 12”, „menu 1”): potrivire
+      // parțială. CU zerouri („MENU-0012”, „MENU-012”): omul a tastat numărul
+      // întreg → potrivire EXACTĂ, altfel „MENU-0012” ar găsi și 0120–0129 /
+      // 1200–1299 (verificarea adversarială pe #420).
+      if (uq === qa ? canon.includes(uq) : canon === uq || bare === uq) return true
     }
   }
   const qd = cuiDigits(q)

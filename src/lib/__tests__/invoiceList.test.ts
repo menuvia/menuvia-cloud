@@ -11,6 +11,8 @@
 //          „menu 12” (forma FĂRĂ zerouri de umplutură, recenzie CodeRabbit pe
 //          #420) pică pe mutația care scoate comparația pe numărul curățat de
 //          zerouri (`unpadNumber`/`unpadQuery`); „menu 13” rămâne control negativ.
+//          Textul CU zerouri („MENU-0012”) e potrivire exactă: nu găsește
+//          MENU 0120/0125/1250 (pică pe comparația parțială necondiționată).
 //   C6BI4  căutarea după CUI cu sau fără RO, și parțial; un text care nu e
 //          CUI nu se potrivește pe CUI (control negativ). Mutația care pică:
 //          prefixul RO păstrat în comparație.
@@ -80,6 +82,10 @@ describe('căutare', () => {
     expect(invoiceMatches(inv(), 'MENU-0013')).toBe(false)
     expect(invoiceMatches(inv(), 'menu 13')).toBe(false)
     expect(invoiceMatches(inv(), 'other 12')).toBe(false)
+    // Numărul întreg, CU zerouri, e potrivire EXACTĂ: nu găsește 0120 sau 1250
+    // (pică pe mutația care compară parțial și textul cu zerouri).
+    for (const n of ['0120', '0125', '1250'])
+      expect(invoiceMatches(inv({ oblio_number: n }), 'MENU-0012'), n).toBe(false)
     // Fără număr (factură încă în coadă): nu se potrivește pe număr.
     expect(invoiceMatches(inv({ oblio_series: null, oblio_number: null }), '0012')).toBe(false)
   })
