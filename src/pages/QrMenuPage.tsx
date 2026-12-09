@@ -7,7 +7,12 @@
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
 import { useMinuteClock } from '../hooks/useMinuteClock'
-import { guestVisibleCategories, visibleActiveCategoryId, withFreshTimeZone } from '../lib/categorySchedule'
+import {
+  guestVisibleCategories,
+  settleTimeZoneFetch,
+  visibleActiveCategoryId,
+  withFreshTimeZone,
+} from '../lib/categorySchedule'
 import {
   resolveQrMenu,
   resolveQrToken,
@@ -394,10 +399,11 @@ export default function QrMenuPage({ token }: Props) {
     try {
       // Fusul localului vine odată cu meniul (lotul C4b, recenzia #423):
       // versiunea meniului îl include, iar programul categoriilor se judecă în
-      // el. O cerere de fus picată nu strică reîncărcarea meniului.
-      const [cats, fresh] = await Promise.all([
+      // el. O cerere de fus picată nu strică reîncărcarea meniului, dar nici
+      // nu raportează succes (vezi `settleTimeZoneFetch`).
+      const [cats, tz] = await Promise.all([
         fetchMenuForRestaurant(menuRestaurantId),
-        resolveQrToken(token).catch(() => null),
+        settleTimeZoneFetch(resolveQrToken(token)),
       ])
       // Depășită de o cerere mai nouă: nu scrie, nu raportează succes — baza
       // rămâne pe loc, iar cea nouă decide.
@@ -405,7 +411,7 @@ export default function QrMenuPage({ token }: Props) {
       setCategories(cats)
       setCtx((prev) => {
         if (!prev) return prev
-        const restaurant = withFreshTimeZone(prev.restaurant, fresh?.restaurant.timezone)
+        const restaurant = withFreshTimeZone(prev.restaurant, tz.value?.restaurant.timezone)
         return restaurant === prev.restaurant ? prev : { ...prev, restaurant }
       })
       setActiveProduct((prev) => freshActiveProduct(prev, cats, langRef.current, baseLangRef.current))
@@ -417,7 +423,8 @@ export default function QrMenuPage({ token }: Props) {
         setCart((prev) => repriceCart(prev, menu).cart)
         toast.info(T(langRef.current, 'cart_prices_updated'))
       }
-      return true
+      // Fus necitit → baza versiunii rămâne pe loc, următoarea revenire reîncearcă.
+      return !tz.failed
     } catch {
       /* meniul vechi rămâne; serverul respinge oricum produsele epuizate */
       return false

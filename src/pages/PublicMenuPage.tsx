@@ -56,7 +56,12 @@ import {
 import { useDocumentLang } from '../hooks/useDocumentLang'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
 import { useMinuteClock } from '../hooks/useMinuteClock'
-import { cartLinesClosedAt, guestVisibleCategories, withFreshTimeZone } from '../lib/categorySchedule'
+import {
+  cartLinesClosedAt,
+  guestVisibleCategories,
+  settleTimeZoneFetch,
+  withFreshTimeZone,
+} from '../lib/categorySchedule'
 import { buildPickupSlots } from '../lib/pickupSlots'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue, productIndex, repriceCart } from '../lib/cartReconcile'
@@ -627,14 +632,15 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
     try {
       // Fusul localului vine odată cu meniul (lotul C4b, recenzia #423):
       // versiunea meniului îl include, iar programul categoriilor și sloturile
-      // de ridicare se judecă în el. O cerere de fus picată nu strică meniul.
-      const [cats, fresh] = await Promise.all([
+      // de ridicare se judecă în el. O cerere de fus picată nu strică meniul,
+      // dar nici nu raportează succes (vezi `settleTimeZoneFetch`).
+      const [cats, tz] = await Promise.all([
         fetchMenuForRestaurant(menuRestaurantId),
-        fetchRestaurantBySlug(slug).catch(() => null),
+        settleTimeZoneFetch(fetchRestaurantBySlug(slug)),
       ])
       if (!isLatest()) return false
       setCategories(cats)
-      setRestaurant((prev) => (prev ? withFreshTimeZone(prev, fresh?.timezone) : prev))
+      setRestaurant((prev) => (prev ? withFreshTimeZone(prev, tz.value?.timezone) : prev))
       // Foaia deschisă primește rândul proaspăt, în limba aleasă acum (ca
       // produsele din listă, `localizedCategories`).
       setActiveProduct((prev) =>
@@ -647,7 +653,8 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
         setRepricedKeys(new Set(r.cart.filter((c, i) => c !== before[i]).map((c) => c._key)))
         setCart((prev) => repriceCart(prev, menu).cart)
       }
-      return true
+      // Fus necitit → baza versiunii rămâne pe loc, următoarea revenire reîncearcă.
+      return !tz.failed
     } catch {
       return false
     }

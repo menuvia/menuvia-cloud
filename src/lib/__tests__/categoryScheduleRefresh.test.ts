@@ -13,6 +13,19 @@
 //           acum fusul, deci fără asta reîncărcarea ar judeca programul tot în
 //           fusul vechi. Mutația care pică: `refreshMenu` doar cu
 //           `fetchMenuForRestaurant` (corpul de dinainte).
+//   C4B-T3  o cerere de fus PICATĂ nu mută baza versiunii (follow-up CodeRabbit
+//           pe #423): `settleTimeZoneFetch` deosebește eșecul (`failed: true`)
+//           de „nimic nou" (răspuns valid, inclusiv `null` = token/slug
+//           inexistent, și același fus), iar ambele pagini întorc `!tz.failed`
+//           după ce au aplicat meniul — `useMenuVersionRefetch` (MV4) păstrează
+//           baza pe `false` și reîncearcă la următoarea revenire. Mutațiile care
+//           pică: `.catch(() => null)` + `return true` în `refreshMenu` (corpul
+//           de dinainte — o schimbare DOAR de fus era pierdută tot restul
+//           vizitei) / un helper care tratează `null` sau răspunsul neschimbat
+//           drept eșec (reîncercare la nesfârșit pe un token revocat) / unul
+//           care aruncă la eșec (meniul proaspăt nu s-ar mai aplica). Control
+//           pozitiv: o cerere reușită cu fusul neschimbat → `failed: false`, iar
+//           `withFreshTimeZone` întoarce același obiect (fără re-randare).
 //   C4B-L1  limbile oferite oaspetelui se derivă din meniul ÎNTREG
 //           (`allCategories`), nu din cel filtrat pe program: o traducere care
 //           stă doar în „Mic dejun” nu dispare la 11:00 (limba aleasă ar fi
@@ -23,7 +36,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { guestVisibleCategories, withFreshTimeZone } from '../categorySchedule'
+import { guestVisibleCategories, settleTimeZoneFetch, withFreshTimeZone } from '../categorySchedule'
 import { availableMenuLangs } from '../i18nMenu'
 
 const read = (f: string): string => readFileSync(resolve(process.cwd(), f), 'utf8')
@@ -67,14 +80,42 @@ describe('C4B-T1 withFreshTimeZone', () => {
 describe('C4B-T2 reîncărcarea meniului aduce și fusul', () => {
   it('QR: refreshMenu cere fusul (resolveQrToken) și îl aplică pe ctx.restaurant', () => {
     const body = refreshMenuBody(read('src/pages/QrMenuPage.tsx'))
-    expect(body).toMatch(/resolveQrToken\(token\)\.catch\(/)
-    expect(body).toMatch(/withFreshTimeZone\(prev\.restaurant, fresh\?\.restaurant\.timezone\)/)
+    expect(body).toMatch(/settleTimeZoneFetch\(resolveQrToken\(token\)\)/)
+    expect(body).toMatch(/withFreshTimeZone\(prev\.restaurant, tz\.value\?\.restaurant\.timezone\)/)
   })
 
   it('/m: refreshMenu cere fusul (fetchRestaurantBySlug) și îl aplică pe restaurant', () => {
     const body = refreshMenuBody(read('src/pages/PublicMenuPage.tsx'))
-    expect(body).toMatch(/fetchRestaurantBySlug\(slug\)\.catch\(/)
-    expect(body).toMatch(/withFreshTimeZone\(prev, fresh\?\.timezone\)/)
+    expect(body).toMatch(/settleTimeZoneFetch\(fetchRestaurantBySlug\(slug\)\)/)
+    expect(body).toMatch(/withFreshTimeZone\(prev, tz\.value\?\.timezone\)/)
+  })
+})
+
+describe('C4B-T3 fus necitit → baza versiunii rămâne, reîncercare la revenire', () => {
+  it('cerere respinsă → failed: true, fără să arunce', async () => {
+    const r = await settleTimeZoneFetch(Promise.reject(new Error('rețea')))
+    expect(r).toEqual({ failed: true, value: null })
+  })
+
+  it('cerere reușită cu fusul neschimbat → failed: false (control pozitiv)', async () => {
+    const prev: { id: string; timezone?: string | null } = { id: 'r1', timezone: 'Europe/Bucharest' }
+    const r = await settleTimeZoneFetch(Promise.resolve({ timezone: 'Europe/Bucharest' }))
+    expect(r.failed).toBe(false)
+    expect(withFreshTimeZone(prev, r.value?.timezone)).toBe(prev)
+  })
+
+  it('răspuns null (token/slug inexistent) nu e eșec — nu reîncercăm la nesfârșit', async () => {
+    const r = await settleTimeZoneFetch(Promise.resolve(null))
+    expect(r).toEqual({ failed: false, value: null })
+  })
+
+  it('ambele pagini raportează succesul DOAR cu fusul citit', () => {
+    for (const f of ['src/pages/QrMenuPage.tsx', 'src/pages/PublicMenuPage.tsx']) {
+      const body = refreshMenuBody(read(f))
+      expect(body, f).toMatch(/return !tz\.failed/)
+      expect(body, f).not.toMatch(/\.catch\(\(\) => null\)/)
+      expect(body, f).not.toMatch(/return true/)
+    }
   })
 })
 

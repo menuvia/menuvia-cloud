@@ -173,6 +173,24 @@ export function withFreshTimeZone<T extends { timezone?: string | null }>(prev: 
   return { ...prev, timezone: fresh }
 }
 
+/**
+ * Rezultatul cererii de fus din reîncărcarea meniului (recenzia #423): EȘEC
+ * (`failed: true`, cererea a aruncat) ≠ „nimic nou" (răspuns valid, cu sau fără
+ * fus — inclusiv `null` = token/slug inexistent, unde o reîncercare n-ar ajuta).
+ * La eșec meniul proaspăt se aplică oricum, dar `refreshMenu` raportează `false`:
+ * `useMenuVersionRefetch` NU mută baza versiunii (care include fusul, mig 335),
+ * deci următoarea revenire în tab reîncearcă — altfel o schimbare DOAR de fus
+ * era pierdută pentru tot restul vizitei. Nu aruncă niciodată.
+ */
+export function settleTimeZoneFetch<R>(
+  request: Promise<R>,
+): Promise<{ failed: false; value: R } | { failed: true; value: null }> {
+  return request.then(
+    (value) => ({ failed: false as const, value }),
+    () => ({ failed: true as const, value: null }),
+  )
+}
+
 /** Tab-ul activ rămâne cel ales dacă încă e vizibil; altfel primul vizibil. */
 export function visibleActiveCategoryId(
   activeId: string | null,
