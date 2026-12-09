@@ -20,6 +20,15 @@
 //   C8cF8  Un cod păstrat la ALT restaurant nu ascunde intrarea codului aici.
 //          [PICĂ: cheie globală — după o verificare la A, „Ai deja card…?”
 //          dispărea la orice local]
+//   C8cF9  Storage care ARUNCĂ (Safari „Block All Cookies”, RESID-15): numărul
+//          confirmat pleacă totuși în `p_phone` la AMBELE căutări (telefon și
+//          cod). [PICĂ: căutările recitesc numărul din localStorage → `p_phone:
+//          null` și codul CORECT iese „nu se potrivește”]. Control pozitiv:
+//          C8cF1/C8cF5 pe storage sănătos.
+//   C8cF10 Căutarea după telefon peste plafon (`rate_limited`) NU urcă la
+//          părinte (care ar ascunde tot cardul, cu intrarea codului): mesaj +
+//          „Reîncearcă”, intrarea codului rămâne; reîncercarea reușită dă starea
+//          părintelui. [PICĂ: `onState` primește răspunsul incomplet]
 // Control pozitiv: C8cF1 verifică întâi că RPC-ul NU a fost chemat înainte de
 // confirmare, apoi că a fost chemat cu E.164.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -167,5 +176,66 @@ describe('LoyaltyIdentityForm (C8c)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }))
     expect(screen.getByText('Ist +40 712 345 678 deine Nummer? Deine Punkte werden damit verknüpft.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ja, das ist meine' })).toBeInTheDocument()
+  })
+
+  it('C8cF9 cu storage care aruncă, numărul confirmat pleacă la ambele căutări', async () => {
+    const boom = () => {
+      throw new DOMException('blocked', 'SecurityError')
+    }
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom)
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom)
+    try {
+      h.rpc.mockImplementation((_fn: string, args: Record<string, unknown>) =>
+        Promise.resolve({
+          data: {
+            enabled: true,
+            points: 7,
+            short_code: args.p_phone === '+40712345678' && args.p_short_code === 'ABC123' ? 'ABC123' : null,
+          },
+          error: null,
+        }),
+      )
+      renderForm()
+      await userEvent.type(screen.getByPlaceholderText('Telefon (opțional)'), '0712345678')
+      await userEvent.click(screen.getByRole('button', { name: 'Salvează' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Da, e numărul meu' }))
+      await waitFor(() => expect(h.rpc).toHaveBeenCalledTimes(1))
+      expect(h.rpc.mock.calls[0][1]).toMatchObject({ p_phone: '+40712345678' })
+
+      await userEvent.click(screen.getByRole('button', { name: /Introdu codul cardului/ }))
+      await userEvent.type(screen.getByRole('textbox', { name: /Codul cardului/ }), 'ABC123')
+      await userEvent.click(screen.getByRole('button', { name: 'Verifică' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Card regăsit ✓')
+      expect(h.rpc).toHaveBeenLastCalledWith(
+        'get_loyalty_state',
+        expect.objectContaining({ p_phone: '+40712345678', p_short_code: 'ABC123' }),
+      )
+      expect(screen.queryByText('Codul nu se potrivește cu acest număr.')).not.toBeInTheDocument()
+    } finally {
+      get.mockRestore()
+      set.mockRestore()
+    }
+  })
+
+  it('C8cF10 căutarea după telefon peste plafon păstrează forma și se poate reîncerca', async () => {
+    h.rpc
+      .mockResolvedValueOnce({ data: { enabled: true, rate_limited: true }, error: null })
+      .mockResolvedValueOnce({ data: { enabled: true, points: 12, short_code: null }, error: null })
+    const onState = renderForm()
+    await userEvent.type(screen.getByPlaceholderText('Telefon (opțional)'), '0712345678')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvează' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Da, e numărul meu' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Numărul e salvat, dar nu am putut citi cardul acum. Reîncearcă în câteva minute.',
+    )
+    expect(onState).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Introdu codul cardului/ })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reîncearcă' }))
+    await waitFor(() => expect(onState).toHaveBeenCalledWith(expect.objectContaining({ points: 12 })))
+    expect(h.rpc).toHaveBeenCalledTimes(2)
+    expect(h.rpc.mock.calls[1][1]).toMatchObject({ p_phone: '+40712345678' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

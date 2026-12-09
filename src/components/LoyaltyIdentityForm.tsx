@@ -13,6 +13,12 @@
 //   reîncercare — altfel cine tasta codul CORECT afla că e greșit. Ghicirea
 //   codului e plafonată server-side pe (restaurant, număr), în ambele RPC-uri
 //   (mig 337 §2b), nu doar de rate-limit-ul 258 per token.
+// • Ambele căutări trimit EXPLICIT numărul confirmat (din state, nu recitit
+//   din localStorage — un storage care aruncă dădea `p_phone: null`).
+// • Căutarea după telefon peste plafon (`rate_limited`) NU urcă la părinte:
+//   QrMenuPage ascunde tot cardul pe `rate_limited`, deci forma (cu intrarea
+//   codului) ar fi dispărut fără nicio reîncercare. Rămâne aici, cu mesaj +
+//   buton „Reîncearcă”.
 import { useId, useState } from 'react'
 import { T } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
@@ -72,6 +78,7 @@ export default function LoyaltyIdentityForm({
   const [code, setCode] = useState('')
   const [codeMsg, setCodeMsg] = useState<'ok' | 'mismatch' | 'retry' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [phoneRetry, setPhoneRetry] = useState(false)
   const phoneId = useId()
 
   const field = {
@@ -108,10 +115,27 @@ export default function LoyaltyIdentityForm({
 
   async function confirmPhone(): Promise<void> {
     if (!pending) return
-    storeLoyaltyPhone(pending)
-    setStoredPhone(pending)
+    const phone = pending
+    storeLoyaltyPhone(phone)
+    setStoredPhone(phone)
     setPending(null)
-    onState(await fetchLoyaltyState(qrTokenId, restaurantId))
+    await lookupPhone(phone)
+  }
+
+  async function lookupPhone(phone: string): Promise<void> {
+    setBusy(true)
+    setPhoneRetry(false)
+    try {
+      const s = await fetchLoyaltyState(qrTokenId, restaurantId, undefined, phone)
+      if (s?.rate_limited) {
+        // Răspuns incomplet (fără puncte/cod): nu-l dăm părintelui.
+        setPhoneRetry(true)
+        return
+      }
+      onState(s)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function checkCode(): Promise<void> {
@@ -119,7 +143,7 @@ export default function LoyaltyIdentityForm({
     if (!c || busy) return
     setBusy(true)
     try {
-      const s = await fetchLoyaltyState(qrTokenId, restaurantId, c)
+      const s = await fetchLoyaltyState(qrTokenId, restaurantId, c, storedPhone || undefined)
       if (s === null || s.rate_limited) {
         // Serverul n-a verificat codul (eroare / plafon) — nu e „greșit”.
         setCodeMsg('retry')
@@ -127,6 +151,7 @@ export default function LoyaltyIdentityForm({
         storeLoyaltyCode(restaurantId, c)
         setStoredCode(c)
         setCodeMsg('ok')
+        setPhoneRetry(false)
         onState(s)
       } else {
         setCodeMsg('mismatch')
@@ -194,6 +219,25 @@ export default function LoyaltyIdentityForm({
             </button>
             <button type="button" onClick={() => setPending(null)} className="pressable" style={button}>
               {T(lang, 'loyalty_phone_edit')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {phoneRetry && storedPhone !== '' ? (
+        <div>
+          <div role="alert" style={{ ...small, color: colors.text }}>
+            {T(lang, 'loyalty_phone_retry')}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={() => void lookupPhone(storedPhone)}
+              disabled={busy}
+              className="pressable"
+              style={button}
+            >
+              {T(lang, 'retry')}
             </button>
           </div>
         </div>

@@ -113,17 +113,22 @@ async function rpcWithCode<T>(
 // Starea cardului pentru meniul QR. `null` = eroare de rețea/RPC nedeployat
 // (UI-ul ascunde secțiunea, fără zgomot) — distinct de {enabled:false}.
 // `code` suprascrie codul păstrat (verificarea unui cod tocmai tastat).
+// `phone` = numărul tocmai CONFIRMAT de oaspete: pleacă explicit spre RPC, iar
+// localStorage rămâne doar persistență/fallback — cu un storage care ARUNCĂ
+// (Safari „Block All Cookies”, clasa RESID-15) recitirea dădea `p_phone: null`
+// și un cod CORECT ieșea „nu se potrivește”.
 export async function fetchLoyaltyState(
   qrTokenId: string,
   restaurantId: string,
   code?: string,
+  phone?: string,
 ): Promise<LoyaltyState | null> {
   const { data, error } = await rpcWithCode<LoyaltyState>(
     'get_loyalty_state',
     {
       p_qr_token_id: qrTokenId,
       p_anon_id: getLoyaltyAnonId(),
-      p_phone: getStoredLoyaltyPhone() || null,
+      p_phone: phone?.trim() || getStoredLoyaltyPhone() || null,
     },
     normalizeLoyaltyCode(code ?? getStoredLoyaltyCode(restaurantId)),
   )

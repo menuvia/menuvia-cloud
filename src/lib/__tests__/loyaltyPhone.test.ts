@@ -14,6 +14,10 @@
 //          la B nu se trimite nimic (portofelele și codurile sunt per local).
 //          [PICĂ: o cheie globală `menuvia_loyalty_code` — codul lui A pleca
 //          la B]. Control pozitiv: la A codul pleacă.
+//   C8cL6  Telefonul dat explicit pleacă în `p_phone` și bate numărul păstrat;
+//          fără argument rămâne fallback-ul pe localStorage (control pozitiv).
+//          [PICĂ: `fetchLoyaltyState` ignoră argumentul și recitește storage-ul
+//          → cu un storage care aruncă pleca `p_phone: null`]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn() }))
@@ -73,5 +77,14 @@ describe('loyalty client (C8c)', () => {
     expect(formatE164ForDisplay('+40712345678')).toBe('+40 712 345 678')
     expect(formatE164ForDisplay('+46701234567')).toBe('+46 701 234 567')
     expect(formatE164ForDisplay('+254712345678')).toBe('+254712345678')
+  })
+
+  it('C8cL6 telefonul dat explicit pleacă în p_phone, storage-ul rămâne fallback', async () => {
+    localStorage.setItem('menuvia_loyalty_phone', '+40700000000')
+    rpcMock.mockResolvedValue({ data: { enabled: true }, error: null })
+    await fetchLoyaltyState('tok', 'rest-a', undefined, '+46701234567')
+    expect(rpcMock.mock.calls[0][1]).toMatchObject({ p_phone: '+46701234567' })
+    await fetchLoyaltyState('tok', 'rest-a')
+    expect(rpcMock.mock.calls[1][1]).toMatchObject({ p_phone: '+40700000000' })
   })
 })

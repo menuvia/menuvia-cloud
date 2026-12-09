@@ -805,6 +805,17 @@ export const PUBLIC_MENU_STRINGS = {
     hu: 'Most nem sikerült ellenőrizni a kódot. Próbáld újra néhány perc múlva.',
     es: 'No hemos podido comprobar el código ahora. Inténtalo de nuevo en unos minutos.',
   },
+  // Căutarea cardului după telefon a lovit plafonul (mig 258) — numărul e
+  // salvat, doar cardul n-a putut fi citit acum.
+  loyalty_phone_retry: {
+    ro: 'Numărul e salvat, dar nu am putut citi cardul acum. Reîncearcă în câteva minute.',
+    en: "Your number is saved, but we couldn't load the card right now. Try again in a few minutes.",
+    de: 'Deine Nummer ist gespeichert, aber die Karte konnte gerade nicht geladen werden. Versuche es in ein paar Minuten erneut.',
+    fr: 'Votre numéro est enregistré, mais la carte n’a pas pu être chargée pour le moment. Réessayez dans quelques minutes.',
+    it: 'Il numero è salvato, ma non è stato possibile caricare la carta ora. Riprova tra qualche minuto.',
+    hu: 'A szám mentve, de a kártyát most nem sikerült betölteni. Próbáld újra néhány perc múlva.',
+    es: 'Tu número está guardado, pero no hemos podido cargar la tarjeta ahora. Inténtalo de nuevo en unos minutos.',
+  },
   // ── Butoanele de sesiune QR: cheamă ospătarul / cere nota ─────
   call_waiter: {
     ro: 'Cheamă ospătarul',
