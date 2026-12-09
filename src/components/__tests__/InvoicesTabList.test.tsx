@@ -12,6 +12,13 @@
 //   C6BI9  schimbarea restaurantului pornește iar de la prima pagină și fără
 //          termenul căutat la celălalt. Mutația care pică: `pages`/`query`
 //          nelegate de restaurant (r2 cerut cu 101, lista lui r2 ascunsă).
+//   C6BR5  recenzie CodeRabbit pe #420: r1→r2→r1 NU readuce pe r1 paginile și
+//          căutarea lăsate acolo (prima pagină, 51, câmp gol). Mutația care pică:
+//          resetul din randare scos (rămân doar predicatele `rid ===`, iar starea
+//          lui r1 reapare la întoarcere).
+//   C6BR6  control pozitiv al lui C6BR5: o re-randare pe ACELAȘI restaurant
+//          păstrează paginile și termenul căutat. Mutația care pică: reset
+//          necondiționat la fiecare randare.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { Invoice, OblioConfig } from '../../lib/invoices'
@@ -147,5 +154,38 @@ describe('InvoicesTab — pagini și căutare', () => {
     expect(listMock).toHaveBeenLastCalledWith('r2', 51, 0)
     expect(screen.getByLabelText(SEARCH)).toHaveValue('')
     expect(screen.getByText('Altul 49')).toBeInTheDocument()
+  })
+
+  it('C6BR5: r1→r2→r1 pornește iar de la prima pagină, fără căutare', async () => {
+    listMock.mockImplementation(async (r, limit) => invoices(70, r === 'r1' ? 'Client' : 'Altul').slice(0, limit))
+    const view = render(tab('r1'))
+    await screen.findByText('Client 0')
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    await screen.findByText('Client 69')
+    fireEvent.change(screen.getByLabelText(SEARCH), { target: { value: 'Client 5' } })
+
+    view.rerender(tab('r2'))
+    await screen.findByText('Altul 0')
+    view.rerender(tab('r1'))
+    expect(await screen.findByText('Client 0')).toBeInTheDocument()
+    expect(listMock).toHaveBeenLastCalledWith('r1', 51, 0)
+    expect(screen.getByLabelText(SEARCH)).toHaveValue('')
+    expect(screen.queryByText('Client 69')).toBeNull()
+    expect(screen.getByRole('button', { name: LOAD_MORE })).toBeInTheDocument()
+  })
+
+  it('C6BR6: același restaurant păstrează paginile și căutarea', async () => {
+    const all = invoices(70)
+    listMock.mockImplementation(async (_r, limit) => all.slice(0, limit))
+    const view = render(tab('r1'))
+    await screen.findByText('Client 0')
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    await screen.findByText('Client 69')
+    fireEvent.change(screen.getByLabelText(SEARCH), { target: { value: 'Client 6' } })
+
+    view.rerender(tab('r1'))
+    expect(screen.getByLabelText(SEARCH)).toHaveValue('Client 6')
+    expect(screen.getByText('Client 69')).toBeInTheDocument()
+    expect(listMock).toHaveBeenLastCalledWith('r1', 101, 0)
   })
 })

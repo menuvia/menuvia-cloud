@@ -230,6 +230,36 @@ function todayRange(): YmdRange {
   const today = toRomaniaYMD(new Date())
   return { from: today, to: today }
 }
+
+/** Cât de des se verifică trecerea miezului nopții românești (ms). */
+const ANALYTICS_DAY_POLL_MS = 60_000
+
+// Ziua românească de azi, REACTIVĂ (recenzie CodeRabbit pe #420): calculată o
+// singură dată la randare, „Azi” lăsat deschis peste miezul nopții rămânea pe
+// cifrele de IERI, fiindcă nimic din dependențele încărcării nu se schimba.
+// Aceeași formă ca `useZonedTodayRange` (verificare periodică + la revenirea
+// în prim-plan — un interval nu rulează cât timp tableta doarme), dar pe ziua
+// ROMÂNEASCĂ, cum cere `v_daily_orders` (mig 267). Hook de modul, nu efect în
+// componentă: clichetul AY6 caută primul `return` din corpul ei.
+function useRomaniaTodayYmd(): string {
+  const [ymd, setYmd] = useState(() => toRomaniaYMD(new Date()))
+  useEffect(() => {
+    const refresh = (): void => setYmd(toRomaniaYMD(new Date()))
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    refresh() // între prima randare și montarea efectului poate trece miezul nopții
+    const id = setInterval(refresh, ANALYTICS_DAY_POLL_MS)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+  return ymd
+}
 const analyticsCache = new Map<string, { ts: number; data: AnalyticsSnapshot }>()
 
 export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null }: Props) {
@@ -265,6 +295,18 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   // fiscal în view) nu se încarcă — altfel „Nicio comandă" ar minți.
   const access = analyticsAccess(plan, fiscalEnabled)
   const hasAccess = access === 'full'
+  // Fereastra pe ziua ROMÂNEASCĂ (`day` din v_daily_orders e ziua românească
+  // a comenzii, mig 267), ca șiruri YYYY-MM-DD comparate cu o coloană `date`
+  // — înainte era ziua UTC a unui instant al browserului, deci între 00:00 și
+  // 02:00/03:00 ora României fereastra pornea cu o zi mai devreme. Ambele
+  // capete sunt INCLUSIVE și ambele se trimit: cu doar `gte`, „Azi” sau un
+  // interval din trecut ar fi adus și zilele de după el (lotul C6b).
+  // Calculată la randare din ziua REACTIVĂ: la miezul nopții „Azi”/„N zile”
+  // își mută capetele, deci `loadData` se schimbă, efectul cere fereastra nouă
+  // și guard-ul de secvență aruncă răspunsul cererii vechi aflate în zbor. Un
+  // interval ales din trecut are aceleași capete și nu se re-cere.
+  const todayYmd = useRomaniaTodayYmd()
+  const { from: rangeFrom, to: rangeTo } = analyticsRange(period, custom, todayYmd)
 
   // Guard de secvență (lotul C6b): cu intervalul ales, două schimbări rapide de
   // dată pornesc două cereri; răspunsul celei vechi, sosit al doilea, ar fi
@@ -273,13 +315,8 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   const loadData = useCallback(async () => {
     if (!restaurantId || !hasAccess) return
     const seq = ++loadSeqRef.current
-    // Fereastra pe ziua ROMÂNEASCĂ (`day` din v_daily_orders e ziua românească
-    // a comenzii, mig 267), ca șiruri YYYY-MM-DD comparate cu o coloană `date`
-    // — înainte era ziua UTC a unui instant al browserului, deci între 00:00 și
-    // 02:00/03:00 ora României fereastra pornea cu o zi mai devreme. Ambele
-    // capete sunt INCLUSIVE și ambele se trimit: cu doar `gte`, „Azi” sau un
-    // interval din trecut ar fi adus și zilele de după el (lotul C6b).
-    const { from, to } = analyticsRange(period, custom, toRomaniaYMD(new Date()))
+    const from = rangeFrom
+    const to = rangeTo
     // Servire din cache-ul de sesiune dacă e proaspăt (fără spinner, fără rețea).
     const cacheKey = `${restaurantId}:${from}:${to}`
     const cached = analyticsCache.get(cacheKey)
@@ -359,7 +396,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
       setError({ cause: e })
     }
     setLoading(false)
-  }, [restaurantId, period, custom, hasAccess])
+  }, [restaurantId, rangeFrom, rangeTo, hasAccess])
 
   useEffect(() => {
     loadData()
@@ -432,14 +469,12 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
 
   // Eticheta perioadei: intervalul cerut (normalizat exact ca în `loadData`),
   // cu datele formatate în limba personalului; ziua e o DATĂ fără oră.
-  const todayYmd = toRomaniaYMD(new Date())
-  const shown = analyticsRange(period, custom, todayYmd)
   const fullDay = (ymd: string) => formatYmd(ymd, dayLocale, { day: '2-digit', month: '2-digit', year: 'numeric' })
   const periodLabel =
     period === 'today'
       ? ta.t('period_today')
       : period === 'custom'
-        ? ta.t('period_range', { from: fullDay(shown.from), to: fullDay(shown.to) })
+        ? ta.t('period_range', { from: fullDay(rangeFrom), to: fullDay(rangeTo) })
         : ta.tp('period_last', period)
   const periodOptions: AnalyticsPeriod[] = ['today', ...ANALYTICS_LAST_DAYS, 'custom']
   const dateInput = {

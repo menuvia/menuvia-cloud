@@ -7,10 +7,22 @@
 //   C6BD6  control pe regula de aur: Planul 2 nu cere deloc defalcarea pe bani
 //          (nici RPC, nici view). Mutația care pică: cererea făcută și fără
 //          `fiscalReports`.
+//   C6BR1  recenzie CodeRabbit pe #420: o eroare a RPC-ului care NU e „lipsește”
+//          (rețea, 503) ajunge în calea de eroare + „Reîncearcă”, nu în
+//          bucketarea veche pe enum (care ar arăta un split ca „Alte metode”,
+//          tăcut). Mutația care pică: `try { … } catch { return null }` readus în
+//          jurul cererii din ReportsTab.
+//   C6BR2  control pozitiv al lui C6BR1: când LIPSESC CONFIRMAT ambele surse
+//          (PGRST202 pe RPC + PGRST205 pe view), raportul se randează pe
+//          bucketarea veche, fără ecran de eroare. Mutația care pică: fallback-ul
+//          șters (eroarea urcă și pe bază dinaintea mig 267).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
-const { calls } = vi.hoisted(() => ({ calls: [] as { kind: 'rpc' | 'from'; name: string; args?: unknown }[] }))
+const { calls, errors } = vi.hoisted(() => ({
+  calls: [] as { kind: 'rpc' | 'from'; name: string; args?: unknown }[],
+  errors: {} as Record<string, { message: string; code: string }>,
+}))
 
 vi.mock('../../lib/supabase', () => {
   const ROWS: Record<string, unknown[]> = {
@@ -35,8 +47,10 @@ vi.mock('../../lib/supabase', () => {
   function chain(name: string) {
     const b: Record<string, unknown> = {}
     for (const m of ['select', 'eq', 'neq', 'gte', 'lte', 'order', 'range', 'in']) b[m] = vi.fn(() => b)
-    b.then = (ok: (v: { data: unknown[]; error: null }) => unknown, ko?: (e: unknown) => unknown) =>
-      Promise.resolve({ data: ROWS[name] ?? [], error: null }).then(ok, ko)
+    b.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+      Promise.resolve(
+        errors[name] ? { data: null, error: errors[name] } : { data: ROWS[name] ?? [], error: null },
+      ).then(ok, ko)
     return b
   }
   return {
@@ -78,6 +92,7 @@ import ReportsTab from '../ReportsTab'
 
 beforeEach(() => {
   calls.length = 0
+  for (const k of Object.keys(errors)) delete errors[k]
   vi.useFakeTimers({ toFake: ['Date'] })
   // 15 nov 10:00 ora României.
   vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
@@ -103,5 +118,23 @@ describe('ReportsTab — defalcarea pe metodă prin RPC', () => {
     expect(calls.some((c) => c.name === 'v_daily_payments_by_method')).toBe(false)
     // Control: tab-ul chiar a citit comenzile (testul nu e vacuu).
     expect(calls.some((c) => c.kind === 'from' && c.name === 'orders')).toBe(true)
+  })
+
+  it('C6BR1: eroare reală pe RPC → ecranul de eroare, nu bucketarea veche', async () => {
+    errors.get_daily_payments_by_method = { message: 'upstream timeout', code: '503' }
+    render(<ReportsTab restaurantId="r1" fiscalReports />)
+    expect(await screen.findByRole('button', { name: /Reîncearcă/ })).toBeInTheDocument()
+    expect(screen.queryByText('Supă de roșii')).not.toBeInTheDocument()
+    // Fără a doua cerere pe view: eroarea nu e „funcția lipsește”.
+    expect(calls.some((c) => c.kind === 'from' && c.name === 'v_daily_payments_by_method')).toBe(false)
+  })
+
+  it('C6BR2: ambele surse lipsesc confirmat → raportul pe bucketarea veche', async () => {
+    errors.get_daily_payments_by_method = { message: 'Could not find the function', code: 'PGRST202' }
+    errors.v_daily_payments_by_method = { message: 'Could not find the table', code: 'PGRST205' }
+    render(<ReportsTab restaurantId="r1" fiscalReports />)
+    expect(await screen.findByText('Supă de roșii')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Reîncearcă/ })).not.toBeInTheDocument()
+    expect(calls.some((c) => c.kind === 'from' && c.name === 'v_daily_payments_by_method')).toBe(true)
   })
 })

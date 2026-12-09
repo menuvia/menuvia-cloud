@@ -70,6 +70,16 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
   // de restaurant: termenul căutat la altul nu ascunde lista acestuia.
   const [queryState, setQueryState] = useState<{ rid: string; q: string }>({ rid: restaurantId, q: '' })
   const query = queryState.rid === restaurantId ? queryState.q : ''
+  // Starea stocată se RESETEAZĂ la orice schimbare de restaurant, nu doar se
+  // ascunde (recenzie CodeRabbit pe #420): cu predicatele de mai sus singure,
+  // r1→r2→r1 readucea pe r1 căutarea și paginile lăsate acolo (101 rânduri
+  // cerute în loc de prima pagină). Ajustare în timpul randării (tiparul React
+  // „starea derivată din props”), nu efect: valorile efective (`pages`,
+  // `query`) sunt deja cele implicite în ACEEAȘI randare, deci `load` nu se
+  // schimbă și nu pleacă o cerere în plus. Pe același restaurant (poll,
+  // reîmprospătări) condiția e falsă și nimic nu se atinge.
+  if (pageState.rid !== restaurantId) setPageState({ rid: restaurantId, pages: 1 })
+  if (queryState.rid !== restaurantId) setQueryState({ rid: restaurantId, q: '' })
 
   // Guard de secvență: la schimbarea restaurantului, răspunsul unui load vechi nu
   // trebuie să suprascrie configul/facturile Oblio ale restaurantului curent.

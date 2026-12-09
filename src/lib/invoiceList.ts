@@ -45,9 +45,22 @@ function norm(v: string): string {
     .trim()
 }
 
-// Doar litere și cifre: „MENU-0012”, „menu 12” și „MENU0012” se compară la fel.
+// Doar litere și cifre: „MENU-0012”, „menu 0012” și „MENU0012” se compară la fel.
 function alnum(v: string): string {
   return norm(v).replace(/[^a-z0-9]/g, '')
+}
+
+// Zerourile de umplutură ale numărului scoase: „menu 12” trebuie să găsească
+// seria MENU cu numărul 0012 (recenzie CodeRabbit pe #420 — `menu12` nu e
+// subșir al lui `menu0012`). Pe factură numărul e câmp separat, deci se
+// curăță doar el; în textul căutat se curăță rula de cifre de la FINAL, doar
+// când stă la început sau după o literă (o serie cu cifre, „MV2026”, rămâne
+// neatinsă).
+function unpadNumber(v: string): string {
+  return v.replace(/^0+(?=\d)/, '')
+}
+function unpadQuery(qa: string): string {
+  return qa.replace(/(^|[a-z])0+(?=\d+$)/, '$1')
 }
 
 // CUI-ul fără prefixul RO: în baza de date apare și cu, și fără.
@@ -66,6 +79,10 @@ export function invoiceMatches(inv: Invoice, query: string): boolean {
     const number = `${inv.oblio_series ?? ''}${inv.oblio_number ?? ''}`
     if (number && alnum(number).includes(qa)) return true
     if (inv.oblio_number && alnum(inv.oblio_number).includes(qa)) return true
+    if (inv.oblio_number) {
+      const canon = `${alnum(inv.oblio_series ?? '')}${unpadNumber(alnum(inv.oblio_number))}`
+      if (canon.includes(unpadQuery(qa))) return true
+    }
   }
   const qd = cuiDigits(q)
   if (/^\d+$/.test(qd) && inv.customer_cif && cuiDigits(inv.customer_cif).includes(qd)) return true

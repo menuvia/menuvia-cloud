@@ -15,6 +15,12 @@
 // schemă). Orice altă eroare se ARUNCĂ: un refuz real (RLS, rețea) nu are voie
 // să fie mascat de o a doua cerere care ar putea da altceva.
 //
+// `null` = SURSA UNICĂ LIPSEȘTE CONFIRMAT (nici funcția din 268, nici view-ul
+// din 267 nu există — PGRST205/42P01 pe view după PGRST202 pe RPC). DOAR
+// atunci apelantul are voie să cadă pe bucketarea veche pe enum; orice altă
+// eroare URCĂ (recenzie CodeRabbit pe #420): altfel un blip de rețea pe RPC
+// transforma tăcut un split 47 cash / 41 card în 88 lei „Alte metode”.
+//
 // Ambele căi sunt PAGINATE: PostgREST trunchiază TĂCUT la `max-rows` (1000)
 // și setul întors de o funcție, nu doar un SELECT pe tabel. Un rând pe zi,
 // deci un interval mai lung de 1000 de zile s-ar tăia; `day` e unic per
@@ -49,16 +55,23 @@ function isMissingFunction(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'PGRST202'
 }
 
+/** Relația (view-ul) lipsește: PGRST205 în PostgREST 12+, 42P01 în versiunile vechi. */
+function isMissingRelation(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false
+  const code = (e as { code?: unknown }).code
+  return code === 'PGRST205' || code === '42P01'
+}
+
 /**
  * Rândurile zilnice (`day` = ziua românească a încasării) între `from` și `to`
- * (YYYY-MM-DD, ambele INCLUSIVE). Aruncă eroarea serverului; apelantul decide
- * ce înseamnă „nu am sursa unică”.
+ * (YYYY-MM-DD, ambele INCLUSIVE). Întoarce `null` DOAR când lipsesc atât
+ * RPC-ul, cât și view-ul (bază dinaintea mig 267); orice altă eroare se aruncă.
  */
 export async function fetchDailyPaymentsByMethod(
   restaurantId: string,
   from: string,
   to: string,
-): Promise<DailyPaymentRow[]> {
+): Promise<DailyPaymentRow[] | null> {
   try {
     return await allPages((lo, hi) =>
       supabase
@@ -69,14 +82,19 @@ export async function fetchDailyPaymentsByMethod(
   } catch (e) {
     if (!isMissingFunction(e)) throw e
   }
-  return allPages((lo, hi) =>
-    supabase
-      .from('v_daily_payments_by_method')
-      .select(DAILY_PAYMENT_COLUMNS)
-      .eq('restaurant_id', restaurantId)
-      .gte('day', from)
-      .lte('day', to)
-      .order('day', { ascending: true })
-      .range(lo, hi),
-  )
+  try {
+    return await allPages((lo, hi) =>
+      supabase
+        .from('v_daily_payments_by_method')
+        .select(DAILY_PAYMENT_COLUMNS)
+        .eq('restaurant_id', restaurantId)
+        .gte('day', from)
+        .lte('day', to)
+        .order('day', { ascending: true })
+        .range(lo, hi),
+    )
+  } catch (e) {
+    if (isMissingRelation(e)) return null
+    throw e
+  }
 }

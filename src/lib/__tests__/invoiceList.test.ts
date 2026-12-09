@@ -8,6 +8,9 @@
 //          („stefan” găsește „Ștefan”). Mutația care pică: `norm` fără NFD.
 //   C6BI3  căutarea după număr, în orice formă: „MENU-0012”, „menu 12”…
 //          „0012”, „menu0012”. Mutația care pică: comparația pe textul brut.
+//          „menu 12” (forma FĂRĂ zerouri de umplutură, recenzie CodeRabbit pe
+//          #420) pică pe mutația care scoate comparația pe numărul curățat de
+//          zerouri (`unpadNumber`/`unpadQuery`); „menu 13” rămâne control negativ.
 //   C6BI4  căutarea după CUI cu sau fără RO, și parțial; un text care nu e
 //          CUI nu se potrivește pe CUI (control negativ). Mutația care pică:
 //          prefixul RO păstrat în comparație.
@@ -72,9 +75,11 @@ describe('căutare', () => {
   })
 
   it('C6BI3: după număr, în orice formă', () => {
-    for (const q of ['MENU-0012', 'menu 0012', 'menu0012', '0012', '12'])
+    for (const q of ['MENU-0012', 'menu 0012', 'menu0012', '0012', '12', 'menu 12', 'MENU-012', 'menu 1'])
       expect(invoiceMatches(inv(), q), q).toBe(true)
     expect(invoiceMatches(inv(), 'MENU-0013')).toBe(false)
+    expect(invoiceMatches(inv(), 'menu 13')).toBe(false)
+    expect(invoiceMatches(inv(), 'other 12')).toBe(false)
     // Fără număr (factură încă în coadă): nu se potrivește pe număr.
     expect(invoiceMatches(inv({ oblio_series: null, oblio_number: null }), '0012')).toBe(false)
   })

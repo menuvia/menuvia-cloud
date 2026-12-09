@@ -16,6 +16,19 @@
 //   C6BP11 două schimbări rapide de dată: răspunsul cererii VECHI, sosit după
 //          cel nou, nu mai ajunge pe ecran. Mutația care pică: guard-ul de
 //          secvență scos din `loadData`.
+//   C6BR7  recenzie CodeRabbit pe #420: „Azi” lăsat deschis peste miezul nopții
+//          românesc (23:50 → 00:00:30, instante ISO, ziua NU vine din fusul
+//          gazdei; verificarea declanșată de revenirea în prim-plan — `focus`,
+//          aceeași funcție pe care o rulează intervalul de 60 s, fără a falsifica
+//          `setInterval`, pe care îl folosește și `waitFor`) cere ziua NOUĂ pe
+//          ambele capete, iar răspunsul cererii pe
+//          ziua veche, sosit după, nu mai ajunge pe ecran. Mutația care pică:
+//          ziua calculată o singură dată (`toRomaniaYMD(new Date())` în loc de
+//          `useRomaniaTodayYmd()`) — nu pleacă nicio cerere pe 16 nov.
+//   C6BR8  control pozitiv al lui C6BR7: un interval ales din trecut NU se
+//          re-cere și nu-și schimbă eticheta la miezul nopții. Mutația care
+//          pică: încărcarea legată de ziua brută în loc de capetele intervalului
+//          (sau intervalul resetat la rollover).
 import { Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -179,5 +192,67 @@ describe('Statistici — perioada aleasă', () => {
     })
     expect(screen.queryByText('999 lei')).toBeNull()
     expect(screen.getByText('80 lei')).toBeInTheDocument()
+  })
+
+  it('C6BR7: „Azi” peste miezul nopții românesc cere ziua nouă', async () => {
+    // 23:50 pe 15 nov la București (EET, UTC+2) = 21:50Z.
+    vi.setSystemTime(new Date('2026-11-15T21:50:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+
+    let release: (v: DailyReply) => void = () => undefined
+    h.hold = {
+      key: '2026-11-15',
+      promise: new Promise<DailyReply>((res) => {
+        release = res
+      }),
+    }
+    h.filters.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Azi' }))
+    expect(dailyFilters()).toEqual([
+      ['gte', 'day', '2026-11-15'],
+      ['lte', 'day', '2026-11-15'],
+    ])
+
+    // 00:00:30 pe 16 nov la București = 22:00:30Z; tableta revine în prim-plan
+    // (aceeași verificare pe care o rulează și intervalul de 60 s).
+    h.filters.length = 0
+    act(() => {
+      vi.setSystemTime(new Date('2026-11-15T22:00:30Z'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(dailyFilters()).toEqual([
+      ['gte', 'day', '2026-11-16'],
+      ['lte', 'day', '2026-11-16'],
+    ])
+    expect(await screen.findByText('80 lei')).toBeInTheDocument()
+
+    await act(async () => {
+      release({ data: [{ day: '2026-11-15', total_orders: 9, revenue: 999, qr_orders: 0, cash_revenue: 999 }], error: null })
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.queryByText('999 lei')).toBeNull()
+    expect(screen.getByText('80 lei')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Azi' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('C6BR8: un interval din trecut rămâne neschimbat la miezul nopții', async () => {
+    vi.setSystemTime(new Date('2026-11-15T21:50:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    fireEvent.click(screen.getByRole('button', { name: 'Alt interval' }))
+    await screen.findByText('Venit pe zi')
+    fireEvent.change(screen.getByLabelText('De la data'), { target: { value: '2026-10-01' } })
+    await screen.findByText('Venit pe zi')
+    fireEvent.change(screen.getByLabelText('Până la data'), { target: { value: '2026-10-31' } })
+    await screen.findByText('01.10.2026 – 31.10.2026')
+
+    h.filters.length = 0
+    act(() => {
+      vi.setSystemTime(new Date('2026-11-15T22:00:30Z'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(dailyFilters()).toEqual([])
+    expect(screen.getByText('01.10.2026 – 31.10.2026')).toBeInTheDocument()
   })
 })

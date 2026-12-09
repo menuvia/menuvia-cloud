@@ -13,6 +13,11 @@
 //   C6BD4  paginarea: 1000 de rânduri pe prima pagină → se cere a doua
 //          (1000–1999), iar rezultatul are toate rândurile. Mutația care pică:
 //          o singură cerere fără `range` (PostgREST trunchiază tăcut la 1000).
+//   C6BR3  PGRST202 pe RPC + PGRST205 (sau 42P01) pe view = sursa unică lipsește
+//          CONFIRMAT → `null` (singurul semnal care permite bucketarea veche).
+//          Mutația care pică: eroarea view-ului aruncată și pe „lipsește”.
+//   C6BR4  control: PGRST202 pe RPC + altă eroare pe view (42501) URCĂ, nu
+//          devine `null`. Mutația care pică: `catch { return null }` pe view.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Reply = { data: unknown[] | null; error: { message: string; code: string } | null }
@@ -100,5 +105,23 @@ describe('fetchDailyPaymentsByMethod', () => {
       ['range', 0, 999],
       ['range', 1000, 1999],
     ])
+  })
+
+  it.each(['PGRST205', '42P01'])('C6BR3: RPC și view lipsesc (%s) → null', async (code) => {
+    h.reply = (kind) =>
+      kind === 'rpc'
+        ? { data: null, error: { message: 'Could not find the function', code: 'PGRST202' } }
+        : { data: null, error: { message: 'relation does not exist', code } }
+    await expect(fetchDailyPaymentsByMethod('r1', '2026-11-01', '2026-11-30')).resolves.toBeNull()
+  })
+
+  it('C6BR4: view-ul refuzat (nu lipsă) → eroarea urcă', async () => {
+    h.reply = (kind) =>
+      kind === 'rpc'
+        ? { data: null, error: { message: 'Could not find the function', code: 'PGRST202' } }
+        : { data: null, error: { message: 'permission denied', code: '42501' } }
+    await expect(fetchDailyPaymentsByMethod('r1', '2026-11-01', '2026-11-30')).rejects.toMatchObject({
+      code: '42501',
+    })
   })
 })
