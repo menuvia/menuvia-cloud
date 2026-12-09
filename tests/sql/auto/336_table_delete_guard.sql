@@ -1,6 +1,6 @@
 -- tests/sql/auto/336_table_delete_guard.sql
 -- =============================================================================
--- TD1–TD7 — clichetul PERMANENT al mig 336 (lotul C5c): ștergerea unei mese
+-- TD1–TD8 — clichetul PERMANENT al mig 336 (lotul C5c): ștergerea unei mese
 -- FOLOSITE e refuzată în DATE (hint `table_in_use`, DETAIL = codurile), iar
 -- istoricul nu blochează. Autonom, ROLLBACK la final. Ștergerile rulează SUB
 -- rolul REAL `authenticated` (ca postgres RLS-ul ar fi ocolit și TD6 ar fi
@@ -35,6 +35,15 @@
 --        `public, pg_temp`, ZERO EXECUTE pentru anon/authenticated/service_role.
 --        [PICĂ: grant pentru un rol client; pg_temp pierdut; AFTER în loc de
 --        BEFORE]
+--   TD8  STRUCTURAL: funcția blochează (`for share`) TOATE rândurile
+--        dependente — rezervări, comenzi, sesiuni, plăți online — ÎNAINTEA
+--        primei verificări `if exists`, ca o schimbare concurentă doar de
+--        status (rezervare cancelled→confirmed) să fie așteptată, nu ratată
+--        (recenzia CodeRabbit pe #422). Concurența reală nu se poate testa
+--        in-process (o singură sesiune); controlul pozitiv e TD1–TD3, care
+--        rulează pe aceeași funcție cu lacătele în ea.
+--        [PICĂ: oricare `perform … for share` scos, sau mutat după prima
+--        verificare]
 -- Mutații dovedite pe replay (au picat toate, apoi restaurate): trigger-ul
 -- scos (TD1), ramura `open_session` scoasă (TD1), `canceled` adăugat la plăți
 -- (TD3), filtrul de status scos de pe comenzi (TD3), `ends_at > now()` scos
@@ -352,6 +361,32 @@ begin
     end if;
   end loop;
   raise notice 'TD7 OK: trigger BEFORE DELETE ROW, DEFINER + pg_temp, fără EXECUTE pentru roluri client';
+end $$;
+
+-- ── TD8: lacătele de serializare, înaintea deciziei ─────────────────────────
+do $$
+declare v_src text; v_first int; v_lock text;
+begin
+  select prosrc into v_src from pg_proc
+   where oid = 'public.tables_block_delete_in_use()'::regprocedure;
+  v_first := position('if exists (' in v_src);
+  if v_first = 0 then
+    raise exception 'TD8 FAIL: ancora `if exists (` lipsește din corp';
+  end if;
+  foreach v_lock in array array[
+    'from public.reservations rv where rv.table_id = old.id for share;',
+    'from public.orders o where o.table_id = old.id for share;',
+    'from public.table_sessions s where s.table_id = old.id for share;',
+    'for share of tp;'
+  ] loop
+    if position(v_lock in v_src) = 0 then
+      raise exception 'TD8 FAIL: lacătul `%` lipsește din funcție', v_lock;
+    end if;
+    if position(v_lock in v_src) > v_first then
+      raise exception 'TD8 FAIL: lacătul `%` stă DUPĂ prima verificare', v_lock;
+    end if;
+  end loop;
+  raise notice 'TD8 OK: dependenții sunt blocați for share înaintea verificărilor';
 end $$;
 
 rollback;

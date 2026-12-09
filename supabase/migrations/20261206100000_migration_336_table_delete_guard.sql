@@ -73,6 +73,28 @@ begin
     return old;
   end if;
 
+  -- Serializare cu schimbările CONCURENTE de status (recenzie CodeRabbit pe
+  -- #422): un UPDATE doar pe status (rezervare cancelled→confirmed, comandă
+  -- closed→served prin `orders: admin all`, plată created→cu intent) NU
+  -- schimbă cheia FK, deci NU așteaptă lacătul pe rândul mesei. Fără blocare,
+  -- verificarea de mai jos citea starea veche, schimbarea comitea înaintea
+  -- acțiunii FK, iar SET NULL / CASCADE lovea un rând devenit între timp
+  -- blocant (rezervare confirmată fără masă, plată cu intent ștearsă). Se
+  -- blochează TOATE rândurile dependente (inclusiv cele terminale — tocmai
+  -- ele pot redeveni active), ÎNAINTE de decizie: un updater concurent e
+  -- așteptat, iar verificarea vede rezultatul lui comis. Cost proporțional:
+  -- acțiunile FK ating oricum fiecare dintre aceste rânduri în aceeași
+  -- instrucțiune. Inserările noi cu `table_id = old.id` așteaptă deja lacătul
+  -- DELETE-ului pe rândul mesei (KEY SHARE vs FOR UPDATE).
+  perform 1 from public.reservations rv where rv.table_id = old.id for share;
+  perform 1 from public.orders o where o.table_id = old.id for share;
+  perform 1 from public.table_sessions s where s.table_id = old.id for share;
+  perform 1
+     from public.table_payments tp
+     join public.table_sessions s on s.id = tp.session_id
+    where s.table_id = old.id
+      for share of tp;
+
   if exists (
     select 1 from public.orders o
      where o.table_id = old.id
@@ -146,6 +168,7 @@ declare
   v_tgtype int;
   v_def    boolean;
   v_cfg    text[];
+  v_src    text;
 begin
   select t.tgtype into v_tgtype
     from pg_trigger t
@@ -156,10 +179,19 @@ begin
     raise exception '336: trg_tables_block_delete_in_use lipsește / tgtype % (trebuia 11 = BEFORE DELETE ROW)', v_tgtype;
   end if;
 
-  select p.prosecdef, p.proconfig into v_def, v_cfg
+  select p.prosecdef, p.proconfig, p.prosrc into v_def, v_cfg, v_src
     from pg_proc p where p.oid = 'public.tables_block_delete_in_use()'::regprocedure;
   if not v_def or not ('search_path=public, pg_temp' = any (v_cfg)) then
     raise exception '336: tables_block_delete_in_use trebuie DEFINER cu search_path = public, pg_temp';
+  end if;
+
+  -- Lacătele de serializare stau ÎNAINTEA primei verificări (recenzia #422).
+  if position('where rv.table_id = old.id for share;' in v_src) = 0
+     or position('where o.table_id = old.id for share;' in v_src) = 0
+     or position('where s.table_id = old.id for share;' in v_src) = 0
+     or position('for share of tp;' in v_src) = 0
+     or position('for share of tp;' in v_src) > position('if exists (' in v_src) then
+    raise exception '336: tables_block_delete_in_use trebuie să blocheze dependenții (for share) ÎNAINTEA verificărilor';
   end if;
 
   if has_function_privilege('anon', 'public.tables_block_delete_in_use()', 'EXECUTE')
