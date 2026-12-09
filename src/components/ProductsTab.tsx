@@ -701,7 +701,7 @@ function ProductModal({
     setExtraBusy(e.id, true)
     // Optimist: rândul arată imediat valorile noi; la refuz revin cele vechi.
     patchExtra(e.id, { name: v.name, price: v.price, emoji })
-    holdPendingFields(extraPendingEdits, e.id, { name: v.name, price: v.price, emoji })
+    const hold = holdPendingFields(extraPendingEdits, e.id, { name: v.name, price: v.price, emoji })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
@@ -710,8 +710,8 @@ function ProductModal({
         .select('id'),
     )
     // Reușita ține câmpurile suprapuse până la o recitire pornită DUPĂ ea.
-    if (error) dropPending(extraPendingEdits, 'fields', [e.id])
-    else settlePending(extraPendingEdits, 'fields', [e.id])
+    if (error) dropPending(extraPendingEdits, 'fields', [e.id], hold)
+    else settlePending(extraPendingEdits, 'fields', [e.id], hold)
     setExtraBusy(e.id, false)
     if (error) {
       patchExtra(e.id, { name: e.name, price: e.price, emoji: e.emoji })
@@ -723,7 +723,7 @@ function ProductModal({
     if (extraGuard.pending.has(e.id)) return
     setExtraBusy(e.id, true)
     patchExtra(e.id, { is_available: !e.is_available })
-    holdPendingFields(extraPendingEdits, e.id, { is_available: !e.is_available })
+    const hold = holdPendingFields(extraPendingEdits, e.id, { is_available: !e.is_available })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
@@ -732,8 +732,8 @@ function ProductModal({
         .select('id'),
     )
     // Reușita ține câmpurile suprapuse până la o recitire pornită DUPĂ ea.
-    if (error) dropPending(extraPendingEdits, 'fields', [e.id])
-    else settlePending(extraPendingEdits, 'fields', [e.id])
+    if (error) dropPending(extraPendingEdits, 'fields', [e.id], hold)
+    else settlePending(extraPendingEdits, 'fields', [e.id], hold)
     setExtraBusy(e.id, false)
     if (error) {
       patchExtra(e.id, { is_available: e.is_available })

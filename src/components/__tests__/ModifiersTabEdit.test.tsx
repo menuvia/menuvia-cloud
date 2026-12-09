@@ -57,6 +57,12 @@
 //           mutarea următoare lasă baza FĂRĂ poziții dublate. [PICĂ pe
 //           9973ed73: fără `settlePending` — lista revenea la Dulce, Picant,
 //           Usturoi, iar mutarea următoare scria din poziții vechi]
+//   C4C-M13 citire pornită (ia prețul 3) → salvarea lui 5 reușește → a doua
+//           salvare, 7, e refuzată → răspunsul citirii vine după. Lista arată 5,
+//           cât are baza (recenzia CodeRabbit pe #421, runda 3). [PICĂ pe
+//           697d3180: a doua editare ÎNLOCUIA intrarea lui 5, iar refuzul o
+//           ȘTERGEA — citirea întârziată readucea „+3 lei”] Control pozitiv:
+//           baza are chiar 5, iar rollback-ul de după refuz arată 5.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -506,5 +512,46 @@ describe('ModifiersTab — o scriere reușită cât o citire e în aer (recenzia
     expect(optionNames()).toEqual(['Dulce', 'Picant', 'Usturoi'])
     const positions = (h.tables.modifier_options ?? []).map((o) => (o as { display_order: number }).display_order)
     expect(new Set(positions).size).toBe(positions.length)
+  })
+
+  it('C4C-M13 citire pornită → 5 reușit → 7 refuzat → citire aplicată: rămâne 5', async () => {
+    h.applyUpdates = true
+    const user = userEvent.setup()
+    render(<ModifiersTab restaurantId="r1" />)
+    await screen.findByRole('button', { name: 'Editează opțiunea Picant' })
+    // Citirea de după bifă ia prețul VECHI (3) și așteaptă la produse.
+    let releaseProducts: () => void = () => {}
+    h.productsGate = new Promise<void>((r) => {
+      releaseProducts = r
+    })
+    const callsBefore = h.productCalls
+    await user.click(screen.getAllByRole('button', { name: 'Marchează indisponibil' })[0]!)
+    await waitFor(() => expect(h.productCalls).toBeGreaterThan(callsBefore))
+    // Prima salvare (5) reușește cât citirea e în aer.
+    await user.click(screen.getByRole('button', { name: 'Editează opțiunea Picant' }))
+    let price = screen.getByRole('textbox', { name: /Preț suplimentar \(lei/ })
+    await user.clear(price)
+    await user.type(price, '5')
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editează opțiunea Picant' })).toBeEnabled())
+    expect(screen.getByText('+5 lei')).toBeInTheDocument()
+    // A doua salvare (7) e refuzată: rollback la 5.
+    h.updateResult = 'zero'
+    await user.click(screen.getByRole('button', { name: 'Editează opțiunea Picant' }))
+    price = screen.getByRole('textbox', { name: /Preț suplimentar \(lei/ })
+    await user.clear(price)
+    await user.type(price, '7')
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editează opțiunea Picant' })).toBeEnabled())
+    expect(screen.getByText('+5 lei')).toBeInTheDocument()
+    // Control pozitiv: baza are 5 (7 a fost refuzat).
+    expect((h.tables.modifier_options ?? []).find((o) => (o as { id: string }).id === 'o-b')).toMatchObject({ price_delta: 5 })
+    await act(async () => {
+      releaseProducts()
+    })
+    await settle()
+    expect(screen.getByText('+5 lei')).toBeInTheDocument()
+    expect(screen.queryByText('+3 lei')).toBeNull()
+    expect(screen.queryByText('+7 lei')).toBeNull()
   })
 })

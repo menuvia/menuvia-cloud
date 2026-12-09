@@ -48,6 +48,13 @@
 //           `extraPendingEdits`, deci recitirea întârziată readucea „disponibil”]
 //           Control pozitiv: baza are chiar `is_available: false`, iar ordinea
 //           veche (recitirea pentru pozițiile scrise parțial) revine.
+//   C4C-X11 două editări succesive pe ACELAȘI extra cât recitirea e în aer:
+//           prețul (4) reușește, apoi comutatorul de disponibilitate reușește,
+//           apoi vine răspunsul recitirii (3 lei, disponibil). Rămân AMBELE
+//           valori noi (recenzia CodeRabbit pe #421, runda 3). [PICĂ pe
+//           697d3180: comutatorul ÎNLOCUIA intrarea cu doar `{is_available}`,
+//           deci recitirea întârziată readucea „+3.00 lei”] Control pozitiv:
+//           baza are chiar prețul 4 și `is_available: false`.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -501,5 +508,56 @@ describe('ProductsTab — o salvare reușită cât recitirea extra-urilor e în 
     expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeInTheDocument()
     expect(within(dlg).queryByRole('button', { name: 'Marchează extra-ul Ou indisponibil' })).toBeNull()
     expect(extraNames(dlg)).toEqual(['Bacon', 'Ou'])
+  })
+
+  it('C4C-X11 recitire pornită → preț salvat → disponibilitate salvată → recitire aplicată: ambele rămân', async () => {
+    const { user, dlg } = await openExtras()
+    h.applyUpdates = true
+    let releaseOrder: () => void = () => {}
+    const orderGate = new Promise<void>((r) => {
+      releaseOrder = r
+    })
+    h.gateIf = (u) => ('display_order' in u.patch ? orderGate : null)
+    h.zeroIf = (u) => 'display_order' in u.patch
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Mută „Bacon” mai jos' }))
+    })
+    // Recitirea de după refuz ia instantaneul ACUM (Ou: 3 lei, disponibil) și așteaptă.
+    let releaseRead: () => void = () => {}
+    h.selectGate = new Promise<void>((r) => {
+      releaseRead = r
+    })
+    const selectsBefore = h.extraSelects
+    await act(async () => {
+      releaseOrder()
+    })
+    await waitFor(() => expect(h.extraSelects).toBeGreaterThan(selectsBefore))
+    // Prețul nou reușește cât recitirea e în aer…
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Ou' }))
+    const price = within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })
+    await user.clear(price)
+    await user.type(price, '4')
+    await user.click(within(dlg).getAllByRole('button', { name: 'Salvează' })[0]!)
+    await waitFor(() => expect(within(dlg).getByRole('button', { name: 'Editează extra-ul Ou' })).toBeEnabled())
+    expect(within(dlg).getByText('+4.00 lei')).toBeInTheDocument()
+    // …apoi comutatorul, pe ACELAȘI extra.
+    await user.click(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou indisponibil' }))
+    await waitFor(() => expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeEnabled())
+    // Control pozitiv: baza are ambele valori noi.
+    expect((h.rows.product_extras ?? []).find((r) => (r as { id: string }).id === 'e2')).toMatchObject({
+      price: 4,
+      is_available: false,
+    })
+    await act(async () => {
+      releaseRead()
+    })
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0))
+      })
+    }
+    expect(within(dlg).getByText('+4.00 lei')).toBeInTheDocument()
+    expect(within(dlg).queryByText('+3.00 lei')).toBeNull()
+    expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeInTheDocument()
   })
 })

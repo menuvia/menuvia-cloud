@@ -103,67 +103,137 @@ export function itemDraftDirty(draft: ItemDraft, saved: ItemDraft, emptyIsZero =
  * rândul DINAINTEA scrierii; fără suprapunere, valoarea nouă dispărea de pe
  * ecran și rămânea afișată cea veche până la următoarea citire.
  *
- * O intrare NU dispare când scrierea reușește: o citire pornită ÎNAINTE de
+ * O valoare NU dispare când scrierea reușește: o citire pornită ÎNAINTE de
  * reușită (care a apucat să citească rândul vechi și abia apoi i se aplică
  * răspunsul) trebuie s-o suprapună și ea — altfel prețul vechi rămânea pe ecran
  * DUPĂ o salvare reușită, iar la o reordonare următoarea mutare calcula
  * scrierile din poziții vechi și lăsa două rânduri pe aceeași poziție. De aceea
- * reușita doar ștampilează intrarea cu ceasul scrierilor (`settledAt`), iar
- * intrarea se scoate abia când se aplică o citire PORNITĂ după acel moment
- * (care vede deja scrierea). Refuzul o scoate imediat: baza are valoarea veche.
+ * reușita doar ștampilează valoarea cu ceasul scrierilor, iar valoarea se scoate
+ * abia când se aplică o citire PORNITĂ după acel moment (care vede deja scrierea).
+ *
+ * Starea e PE CÂMP (și pe poziția fiecărui rând), în DOUĂ straturi: `settled`
+ * (ultima scriere reușită, încă nevăzută de o citire) și `inflight` (scrierea
+ * în aer). O a doua editare pe același rând atinge doar câmpurile EI și doar
+ * stratul `inflight`: înainte o intrare per rând era ÎNLOCUITĂ la fiecare
+ * editare și ȘTEARSĂ la refuz, deci (a) o bifă de disponibilitate după un preț
+ * salvat scotea prețul de sub protecție, iar (b) un preț 7 refuzat după un 5
+ * reușit ștergea și pe 5 — o citire veche readucea 3 pe ecran, cu 5 în bază
+ * (recenzia CodeRabbit pe #421, runda 3). Refuzul golește DOAR `inflight`.
  */
-interface PendingEntry<V> {
-  value: V
-  /** `null` = scrierea e încă în aer; altfel momentul reușitei pe `clock`. */
-  settledAt: number | null
+interface PendingLayers<V> {
+  /** Ultima scriere reușită, cu momentul ei pe `clock`. */
+  settled?: { value: V; at: number }
+  /** Scrierea încă în aer, cu jetonul editării care a pus-o. */
+  inflight?: { value: V; token: number }
 }
 
 export interface PendingEdits<T> {
-  fields: Map<string, PendingEntry<Partial<T>>>
-  order: Map<string, PendingEntry<number>>
+  /** Pe rând, apoi pe câmp. */
+  fields: Map<string, Map<string, PendingLayers<unknown>>>
+  order: Map<string, PendingLayers<number>>
   /** Ceasul scrierilor reușite (crește la fiecare reușită). */
   clock: number
+  /** Ultimul jeton de editare dat de `hold*`. */
+  tokens: number
   /** Numărul de ordine al ultimei citiri PORNITE. */
   reads: number
   /** Numărul de ordine al ultimei citiri APLICATE. */
   applied: number
+  /** Doar pentru tip: valorile câmpurilor sunt din `T`. */
+  readonly _row?: T
 }
 
 export function createPendingEdits<T>(): PendingEdits<T> {
-  return { fields: new Map(), order: new Map(), clock: 0, reads: 0, applied: 0 }
-}
-
-/** Câmpurile unei salvări optimiste, suprapuse peste orice citire până după reușită. */
-export function holdPendingFields<T>(p: PendingEdits<T>, id: string, value: Partial<T>): void {
-  p.fields.set(id, { value, settledAt: null })
-}
-
-/** Pozițiile unei reordonări optimiste. */
-export function holdPendingOrder<T>(p: PendingEdits<T>, updates: readonly OrderUpdate[]): void {
-  for (const u of updates) p.order.set(u.id, { value: u.display_order, settledAt: null })
-}
-
-function pendingMap<T>(p: PendingEdits<T>, kind: 'fields' | 'order'): Map<string, PendingEntry<unknown>> {
-  return kind === 'fields' ? p.fields : p.order
+  return { fields: new Map(), order: new Map(), clock: 0, tokens: 0, reads: 0, applied: 0 }
 }
 
 /**
- * Scrierea a reușit: intrările rămân până la prima citire pornită DUPĂ acest
- * moment (vezi `acceptRead`).
+ * Câmpurile unei salvări optimiste, suprapuse peste orice citire până după
+ * reușită. Atinge DOAR câmpurile date: celelalte câmpuri ale rândului (și
+ * stratul `settled` al acestora) rămân. Întoarce jetonul editării.
  */
-export function settlePending<T>(p: PendingEdits<T>, kind: 'fields' | 'order', ids: readonly string[]): void {
-  p.clock += 1
-  const map = pendingMap(p, kind)
-  for (const id of ids) {
-    const e = map.get(id)
-    if (e != null && e.settledAt == null) e.settledAt = p.clock
+export function holdPendingFields<T>(p: PendingEdits<T>, id: string, value: Partial<T>): number {
+  p.tokens += 1
+  const token = p.tokens
+  let row = p.fields.get(id)
+  if (row == null) {
+    row = new Map()
+    p.fields.set(id, row)
   }
+  for (const [key, v] of Object.entries(value)) {
+    const layers = row.get(key) ?? {}
+    layers.inflight = { value: v, token }
+    row.set(key, layers)
+  }
+  return token
 }
 
-/** Scrierea a fost refuzată: baza are valoarea veche, nimic de suprapus. */
-export function dropPending<T>(p: PendingEdits<T>, kind: 'fields' | 'order', ids: readonly string[]): void {
-  const map = pendingMap(p, kind)
-  for (const id of ids) map.delete(id)
+/** Pozițiile unei reordonări optimiste. Întoarce jetonul editării. */
+export function holdPendingOrder<T>(p: PendingEdits<T>, updates: readonly OrderUpdate[]): number {
+  p.tokens += 1
+  const token = p.tokens
+  for (const u of updates) {
+    const layers = p.order.get(u.id) ?? {}
+    layers.inflight = { value: u.display_order, token }
+    p.order.set(u.id, layers)
+  }
+  return token
+}
+
+/** Straturile atinse de o reușită/un refuz: toate câmpurile rândului sau poziția lui. */
+function layersOf<T>(p: PendingEdits<T>, kind: 'fields' | 'order', id: string): PendingLayers<unknown>[] {
+  if (kind === 'order') {
+    const l = p.order.get(id)
+    return l == null ? [] : [l]
+  }
+  return [...(p.fields.get(id)?.values() ?? [])]
+}
+
+/** Scoate rândurile/câmpurile fără niciun strat (ca `fields.size` să rămână măsura „nimic suprapus”). */
+function prune<T>(p: PendingEdits<T>): void {
+  for (const [id, row] of p.fields) {
+    for (const [key, l] of row) if (l.settled == null && l.inflight == null) row.delete(key)
+    if (row.size === 0) p.fields.delete(id)
+  }
+  for (const [id, l] of p.order) if (l.settled == null && l.inflight == null) p.order.delete(id)
+}
+
+/**
+ * Scrierea a reușit: valoarea în aer a fiecărui câmp devine stratul `settled`,
+ * ștampilat cu ceasul scrierilor, și rămâne până la prima citire pornită DUPĂ
+ * acest moment (vezi `acceptRead`). Cu `token`, doar valorile acelei editări.
+ */
+export function settlePending<T>(
+  p: PendingEdits<T>,
+  kind: 'fields' | 'order',
+  ids: readonly string[],
+  token?: number,
+): void {
+  p.clock += 1
+  for (const id of ids)
+    for (const l of layersOf(p, kind, id)) {
+      if (l.inflight == null || (token != null && l.inflight.token !== token)) continue
+      l.settled = { value: l.inflight.value, at: p.clock }
+      delete l.inflight
+    }
+}
+
+/**
+ * Scrierea a fost refuzată: baza are valoarea DINAINTEA ei, deci se golește
+ * DOAR stratul în aer. O scriere reușită anterioară (`settled`) rămâne
+ * suprapusă — o citire veche nu are voie s-o acopere. Cu `token`, doar valorile
+ * acelei editări.
+ */
+export function dropPending<T>(
+  p: PendingEdits<T>,
+  kind: 'fields' | 'order',
+  ids: readonly string[],
+  token?: number,
+): void {
+  for (const id of ids)
+    for (const l of layersOf(p, kind, id))
+      if (l.inflight != null && (token == null || l.inflight.token === token)) delete l.inflight
+  prune(p)
 }
 
 /** Bonul unei citiri, luat ÎNAINTEA primei ei cereri. */
@@ -185,14 +255,19 @@ export function isReadSuperseded<T>(p: PendingEdits<T>, ticket: ReadTicket): boo
 /**
  * Citirea poate fi aplicată? `false` dacă una pornită mai târziu a fost deja
  * aplicată (răspunsurile pot sosi în altă ordine decât cererile). La `true`,
- * scoate intrările reușite ÎNAINTE de pornirea ei — citirea le vede deja; cele
- * încă în aer sau reușite după pornire rămân și se suprapun (`reconcilePending`).
+ * scoate straturile `settled` reușite ÎNAINTE de pornirea ei — citirea le vede
+ * deja; cele reușite după pornire rămân, iar stratul în aer nu se atinge
+ * niciodată (`reconcilePending` le suprapune).
  */
 export function acceptRead<T>(p: PendingEdits<T>, ticket: ReadTicket): boolean {
   if (isReadSuperseded(p, ticket)) return false
   p.applied = ticket.seq
-  for (const map of [pendingMap(p, 'fields'), pendingMap(p, 'order')])
-    for (const [id, e] of map) if (e.settledAt != null && e.settledAt <= ticket.at) map.delete(id)
+  const seen = (l: PendingLayers<unknown>) => {
+    if (l.settled != null && l.settled.at <= ticket.at) delete l.settled
+  }
+  for (const row of p.fields.values()) for (const l of row.values()) seen(l)
+  for (const l of p.order.values()) seen(l)
+  prune(p)
   return true
 }
 
@@ -200,7 +275,7 @@ export function acceptRead<T>(p: PendingEdits<T>, ticket: ReadTicket): boolean {
  * Suprapune editările rămase peste rândurile citite: câmpurile, apoi pozițiile
  * reordonării, cu sortare STABILĂ pe `display_order` doar dacă o reordonare e
  * suprapusă (altfel ordinea citirii rămâne neatinsă). Se cheamă DUPĂ
- * `acceptRead`, care a scos intrările deja văzute de citire.
+ * `acceptRead`, care a scos straturile deja văzute de citire.
  */
 export function reconcilePending<T extends { id: string; display_order: number }>(
   rows: readonly T[],
@@ -209,10 +284,18 @@ export function reconcilePending<T extends { id: string; display_order: number }
   let touchedOrder = false
   const out = rows.map((r) => {
     const f = pending.fields.get(r.id)
-    const pos = pending.order.get(r.id)
+    const layers = pending.order.get(r.id)
+    const pos = layers?.inflight ?? layers?.settled
     if (f == null && pos == null) return r
     if (pos != null) touchedOrder = true
-    return { ...r, ...(f?.value ?? {}), ...(pos != null ? { display_order: pos.value } : {}) }
+    // Pe câmp: valoarea în aer, altfel ultima reușită încă nevăzută.
+    const patch: Record<string, unknown> = {}
+    for (const [key, l] of f ?? []) {
+      const top = l.inflight ?? l.settled
+      if (top != null) patch[key] = top.value
+    }
+    const merged: T = { ...r, ...patch }
+    return pos != null ? { ...merged, display_order: pos.value } : merged
   })
   if (!touchedOrder) return out
   return out

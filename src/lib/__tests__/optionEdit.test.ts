@@ -45,6 +45,14 @@
 //           după reorder) lista suprapusă = baza, deci mutarea următoare lasă
 //           baza fără dubluri. [PICĂ: același `dropPending` la reușită — lista
 //           afișată a0 b1 c2, „c sus” scrie c=1,b=2 și a rămâne 1 → c și a pe 1]
+//   C4C-P10 starea editărilor e PE CÂMP, în două straturi (reușit / în aer):
+//           două editări pe același rând se adună; un 5 reușit urmat de un 7
+//           refuzat lasă 5 peste o citire pornită înainte de reușită; un preț
+//           reușit urmat de o disponibilitate reușită lasă AMBELE peste citirea
+//           veche; la fel pentru poziții (recenzia CodeRabbit pe #421, runda 3).
+//           [PICĂ pe 697d3180: `holdPendingFields` ÎNLOCUIA intrarea rândului,
+//           iar `dropPending` o ȘTERGEA — prețul revenea la 3] Control pozitiv:
+//           o citire pornită după reușită nu mai e suprapusă (3, fields gol).
 import { describe, expect, it } from 'vitest'
 import {
   EXTRA_NAME_MAX,
@@ -317,5 +325,72 @@ describe('scrierile reușite cât o citire e în aer (recenzia CodeRabbit pe #42
     for (const u of next?.updates ?? []) db.set(u.id, u.display_order)
     const positions = [...db.values()]
     expect(new Set(positions).size).toBe(positions.length)
+  })
+})
+
+describe('editările succesive pe același rând (recenzia CodeRabbit pe #421, runda 3)', () => {
+  type Row = { id: string; display_order: number; price: number; is_available: boolean }
+  const stale: Row[] = [
+    { id: 'a', display_order: 0, price: 1, is_available: true },
+    { id: 'b', display_order: 1, price: 3, is_available: true },
+  ]
+  const priceOf = (rows: Row[], id: string) => rows.find((r) => r.id === id)?.price
+  const availOf = (rows: Row[], id: string) => rows.find((r) => r.id === id)?.is_available
+
+  it('C4C-P10 stare pe câmp, în straturi: reușita anterioară supraviețuiește editării următoare', () => {
+    // (1) Două editări în aer pe același rând, pe câmpuri diferite: se adună.
+    const p1 = createPendingEdits<Row>()
+    holdPendingFields(p1, 'b', { price: 9 })
+    holdPendingFields(p1, 'b', { is_available: false })
+    const r1 = reconcilePending(stale, p1)
+    expect(priceOf(r1, 'b')).toBe(9)
+    expect(availOf(r1, 'b')).toBe(false)
+
+    // (2) 5 reușit, apoi 7 refuzat: o citire pornită ÎNAINTE de reușită
+    // (prețul 3) arată 5 — baza are 5.
+    const p2 = createPendingEdits<Row>()
+    const old2 = beginRead(p2)
+    const t5 = holdPendingFields(p2, 'b', { price: 5 })
+    settlePending(p2, 'fields', ['b'], t5)
+    const t7 = holdPendingFields(p2, 'b', { price: 7 })
+    expect(priceOf(reconcilePending(stale, p2), 'b')).toBe(7)
+    dropPending(p2, 'fields', ['b'], t7)
+    expect(acceptRead(p2, old2)).toBe(true)
+    expect(priceOf(reconcilePending(stale, p2), 'b')).toBe(5)
+    // Control pozitiv: o citire pornită DUPĂ reușită nu mai e suprapusă.
+    const fresh2 = beginRead(p2)
+    expect(acceptRead(p2, fresh2)).toBe(true)
+    expect(priceOf(reconcilePending(stale, p2), 'b')).toBe(3)
+    expect(p2.fields.size).toBe(0)
+
+    // (3) Preț reușit, apoi disponibilitate reușită pe ALT câmp: citirea veche
+    // arată AMBELE valori noi.
+    const p3 = createPendingEdits<Row>()
+    const old3 = beginRead(p3)
+    settlePending(p3, 'fields', ['b'], holdPendingFields(p3, 'b', { price: 6 }))
+    settlePending(p3, 'fields', ['b'], holdPendingFields(p3, 'b', { is_available: false }))
+    expect(acceptRead(p3, old3)).toBe(true)
+    const r3 = reconcilePending(stale, p3)
+    expect(priceOf(r3, 'b')).toBe(6)
+    expect(availOf(r3, 'b')).toBe(false)
+    // Rândul vecin rămâne neatins.
+    expect(r3.find((r) => r.id === 'a')).toEqual(stale[0])
+
+    // (4) La fel pentru poziții: o reordonare reușită, apoi una refuzată pe
+    // aceleași rânduri, lasă pozițiile reușite peste citirea veche.
+    const p4 = createPendingEdits<Row>()
+    const old4 = beginRead(p4)
+    const o1 = holdPendingOrder(p4, [
+      { id: 'b', display_order: 0 },
+      { id: 'a', display_order: 1 },
+    ])
+    settlePending(p4, 'order', ['a', 'b'], o1)
+    const o2 = holdPendingOrder(p4, [
+      { id: 'a', display_order: 0 },
+      { id: 'b', display_order: 1 },
+    ])
+    dropPending(p4, 'order', ['a', 'b'], o2)
+    expect(acceptRead(p4, old4)).toBe(true)
+    expect(reconcilePending(stale, p4).map((r) => r.id)).toEqual(['b', 'a'])
   })
 })

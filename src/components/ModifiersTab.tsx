@@ -485,7 +485,7 @@ export default function ModifiersTab({
     // Optimist: lista arată imediat valorile noi; la refuz revin cele vechi,
     // cu mesajul sub rând (un UPDATE refuzat de RLS = 0 rânduri, fără eroare).
     patchOption(groupId, o.id, { name: v.name, price_delta: v.price })
-    holdPendingFields(pending, o.id, { name: v.name, price_delta: v.price })
+    const hold = holdPendingFields(pending, o.id, { name: v.name, price_delta: v.price })
     const e = zeroRowsAsDenied(
       await supabase
         .from('modifier_options')
@@ -495,8 +495,8 @@ export default function ModifiersTab({
     )
     // Reușita lasă câmpurile suprapuse până la o citire pornită DUPĂ ea (o
     // citire deja în aer a putut vedea prețul vechi); refuzul le scoate.
-    if (e) dropPending(pending, 'fields', [o.id])
-    else settlePending(pending, 'fields', [o.id])
+    if (e) dropPending(pending, 'fields', [o.id], hold)
+    else settlePending(pending, 'fields', [o.id], hold)
     optionGuard.delete(o.id)
     setOptionPending(new Set(optionGuard))
     if (e) {
@@ -524,7 +524,7 @@ export default function ModifiersTab({
     // Cât scrierile sunt în aer, o citire liniștită (o bifă pe altă opțiune)
     // păstrează pozițiile noi: altfel, între două scrieri, lista arăta o
     // ordine pe jumătate scrisă și rămânea așa după reușită.
-    holdPendingOrder(pending, moved.updates)
+    const hold = holdPendingOrder(pending, moved.updates)
     let failure: { message: string; code: string } | null = null
     // Pe rând, nu în paralel: la primul refuz ne oprim (nu mai scriem peste).
     for (const u of moved.updates) {
@@ -539,8 +539,8 @@ export default function ModifiersTab({
     }
     const ids = moved.updates.map((u) => u.id)
     // Ca la câmpuri: reușita ține pozițiile până la o citire pornită după ea.
-    if (failure) dropPending(pending, 'order', ids)
-    else settlePending(pending, 'order', ids)
+    if (failure) dropPending(pending, 'order', ids, hold)
+    else settlePending(pending, 'order', ids, hold)
     if (failure) {
       // Doar ORDINEA revine: câmpurile editate între timp (un preț salvat)
       // rămân — un `prev` brut le-ar fi șters de pe ecran.
