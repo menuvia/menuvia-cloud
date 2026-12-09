@@ -42,6 +42,7 @@ import { fillNodes } from '../i18n/fillNodes'
 import { productsNs } from '../i18n/ns/products'
 import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
+import { ProductThumb } from './_dashboard/ProductThumb'
 import type productsRo from '../i18n/ns/products/ro'
 
 const ProductsCsvImport = lazy(() => import('./ProductsCsvImport'))
@@ -2959,21 +2960,7 @@ export default function ProductsTab({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 9,
-                      background: D.s4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1rem',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {p.emoji}
-                  </div>
+                  <ProductThumb imageUrl={p.image_url} emoji={p.emoji} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div
                       style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
@@ -3148,21 +3135,7 @@ export default function ProductsTab({
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 9,
-                      background: D.s4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1rem',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {p.emoji}
-                  </div>
+                  <ProductThumb imageUrl={p.image_url} emoji={p.emoji} />
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span style={{ fontSize: '0.875rem', color: D.t1, fontWeight: 500 }}>

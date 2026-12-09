@@ -411,8 +411,18 @@ export function useCategories(restaurantId: string | null) {
   // Lotul O5b (MENU-08): ordinea nouă apare IMEDIAT (o a doua apăsare pornește
   // de la ea, nu de la cea veche), se scriu doar rândurile care chiar își
   // schimbă poziția, iar un refuz RLS (0 rânduri, FĂRĂ eroare) nu mai arată
-  // „salvat” — orice eșec reîncarcă ordinea reală și întoarce eroarea.
+  // „salvat”.
+  // Lotul C4d — ROLLBACK, nu ordine pe jumătate: o mutare scrie DOUĂ rânduri
+  // (cererile pleacă în paralel, PostgREST n-are UPDATE cu valori diferite pe
+  // rând). Dacă una pică și cealaltă trece, baza rămânea cu ordinea pe
+  // jumătate (două categorii pe aceeași poziție), iar reîncărcarea o arăta ca
+  // atare. Acum rândurile scrise se readuc la poziția veche, iar lista locală
+  // revine EXACT la ce era înainte de apăsare; doar dacă și readucerea pică se
+  // reîncarcă ordinea reală din server. Atomicitate reală (o tranzacție) ar
+  // cere un RPC — un upsert pe tot lotul ar re-crea o categorie ștearsă între
+  // timp de alt dispozitiv (INSERT-ul din ON CONFLICT) și ar rescrie numele.
   const reorder = async (ordered: Category[]): Promise<{ error: WriteDenied }> => {
+    const previous = categories
     setCategories(ordered.map((c, i) => ({ ...c, display_order: i })))
     const changed = ordered
       .map((c, i) => ({ id: c.id, from: c.display_order, to: i }))
@@ -422,12 +432,18 @@ export function useCategories(restaurantId: string | null) {
         supabase.from('categories').update({ display_order: x.to }).eq('id', x.id).select('id'),
       ),
     )
-    const denied = results.map((r) => zeroRowsAsDenied(r)).find((e) => e != null) ?? null
-    if (denied) {
-      await load()
-      return { error: denied }
-    }
-    return { error: null }
+    const outcomes = results.map((r) => zeroRowsAsDenied(r))
+    const denied = outcomes.find((e) => e != null) ?? null
+    if (!denied) return { error: null }
+    const written = changed.filter((_, i) => outcomes[i] == null)
+    const undo = await Promise.all(
+      written.map((x) =>
+        supabase.from('categories').update({ display_order: x.from }).eq('id', x.id).select('id'),
+      ),
+    )
+    if (undo.every((r) => zeroRowsAsDenied(r) == null)) setCategories(previous)
+    else await load()
+    return { error: denied }
   }
 
   return { categories, loading, error, refetch: load, create, update, remove, reorder }
