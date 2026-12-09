@@ -46,6 +46,12 @@ import { useInView, revealStyle } from '../lib/motion'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
+import {
+  STAFF_HEADER_ACTIONS,
+  STAFF_HEADER_BAR,
+  STAFF_HEADER_LEAD,
+  STAFF_HEADER_SELECT_MAX_WIDTH,
+} from '../lib/staffHeaderLayout'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
 import PickupDetails from '../components/PickupDetails'
@@ -484,7 +490,7 @@ function RestaurantSelector({
         cursor: 'pointer',
         outline: 'none',
         // Numele lungi de restaurant nu au voie să împingă header-ul în overflow la 375px.
-        maxWidth: 140,
+        maxWidth: STAFF_HEADER_SELECT_MAX_WIDTH,
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
@@ -687,26 +693,13 @@ export default function KitchenPage() {
 
   return (
     <div style={{ background: D.bg, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
+      {/* Header — așezarea vine din lib/staffHeaderLayout (lotul C7): pe telefon
+          acțiunile trec sub titlu și pe rânduri noi, fără să iasă din ecran. */}
       <div
-        style={{
-          background: D.s1,
-          borderBottom: `1px solid ${D.s3}`,
-          // minHeight + wrap (nu înălțime fixă): cu „Înapoi la panou" și
-          // „Ieși din cont", pe 375px grupul de butoane coboară pe rândul doi.
-          padding: '6px 16px',
-          minHeight: 56,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 8,
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}
+        data-staff-header="kitchen"
+        style={{ ...STAFF_HEADER_BAR, background: D.s1, borderBottom: `1px solid ${D.s3}` }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 200px' }}>
+        <div style={STAFF_HEADER_LEAD}>
         {isAdminRole && (
           <Button
             variant="secondary"
@@ -729,16 +722,7 @@ export default function KitchenPage() {
           style={{ flex: '1 1 160px', minWidth: 0, alignItems: 'center' }}
         />
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            flexShrink: 0,
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-          }}
-        >
+        <div style={STAFF_HEADER_ACTIONS}>
           {/* Restaurant selector — only visible for multi-restaurant users */}
           <RestaurantSelector
             memberships={memberships}
