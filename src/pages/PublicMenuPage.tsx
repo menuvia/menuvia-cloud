@@ -20,6 +20,7 @@ import { useInView, revealStyle, prefersReducedMotion } from '../lib/motion'
 import {
   fetchMenuBySlug,
   fetchMenuForRestaurant,
+  fetchRestaurantBySlug,
   fetchActiveHappyHour,
   happyHourPercentForProduct,
 } from '../lib/qr'
@@ -54,6 +55,14 @@ import {
 } from '../lib/themes'
 import { useDocumentLang } from '../hooks/useDocumentLang'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
+import { useMinuteClock } from '../hooks/useMinuteClock'
+import {
+  cartLinesClosedAt,
+  guestVisibleCategories,
+  settleTimeZoneFetch,
+  withFreshTimeZone,
+} from '../lib/categorySchedule'
+import { buildPickupSlots } from '../lib/pickupSlots'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue, productIndex, repriceCart } from '../lib/cartReconcile'
 import {
@@ -121,13 +130,42 @@ interface Props {
 
 export default function PublicMenuPage({ slug, onBack }: Props) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
-  const [categories, setCategories] = useState<Category[]>([])
+  const [allCategories, setCategories] = useState<Category[]>([])
+  // Lotul C4b (mig 335): oaspetele vede doar categoriile care se pot comanda, în
+  // fusul localului, reevaluat la fiecare minut și la fiecare reîncărcare a
+  // meniului. Cu ridicarea pornită, serverul judecă la ora de RIDICARE aleasă,
+  // deci contează sloturile oferite, nu „acum”: la 10:45 cu 20 de minute
+  // pregătire „Mic dejun” 07–11 nu mai are niciun slot, iar la 06:30 se poate
+  // comanda pentru 07:30. Fără sloturi (ridicare închisă / oprită) → „acum”.
+  const minuteClock = useMinuteClock()
+  const restaurantTz = restaurant?.timezone
+  const pickupSettings = restaurant?.pickup_settings
+  const categories = useMemo(() => {
+    const now = new Date(Math.max(minuteClock, Date.now()))
+    const slots = pickupSettings?.enabled ? buildPickupSlots(pickupSettings, now, restaurantTz) : []
+    return guestVisibleCategories(
+      allCategories,
+      restaurantTz,
+      slots.length > 0 ? slots.map((iso) => new Date(iso)) : now,
+    )
+  }, [allCategories, restaurantTz, pickupSettings, minuteClock])
+  // Categoria fiecărui produs (meniul ÎNTREG): foaia de ridicare păstrează doar
+  // sloturile la care se servește tot coșul (lotul C4b).
+  const productCategory = useMemo(() => {
+    const m = new Map<string, Category>()
+    for (const c of allCategories) for (const p of c.products) m.set(p.id, c)
+    return m
+  }, [allCategories])
   const [happyHour, setHappyHour] = useState<HappyHourRule[]>([])
   const [loading, setLoading] = useState(true)
   // CHEIA erorii, nu textul: `loadMenu` rulează înainte ca limba aleasă/a
   // localului să fie cunoscută (lang e încă 'ro'), deci traducem la randare.
   const [error, setError] = useState<PublicMenuStringKey | null>(null)
   const [activeCat, setActiveCat] = useState<string>('all')
+  // O categorie aleasă care tocmai s-a închis (lotul C4b) → înapoi la „Toate”.
+  useEffect(() => {
+    if (activeCat !== 'all' && !categories.some((c) => c.id === activeCat)) setActiveCat('all')
+  }, [activeCat, categories])
   const [activeProduct, setActiveProduct] = useState<Product | null>(null)
   const [cart, setCart] = useState<CartItem[]>([])
   const [showCart, setShowCart] = useState(false)
@@ -161,7 +199,8 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
 
   // SEO dinamic: titlu/meta/Open Graph + JSON-LD schema.org Restaurant/Menu, ca
   // Google să indexeze „<Restaurant> — Meniu" cu rich results, nu titlul generic.
-  useMenuSeo(restaurant, categories, menuCurrency)
+  // Meniul ÎNTREG (lotul C4b): datele structurate nu depind de ora la care trece crawler-ul.
+  useMenuSeo(restaurant, allCategories, menuCurrency)
   const isDark = useMemo(() => isDarkTheme(theme), [theme])
   // Paginile de flipbook validate (doar https, max 30) — [] dacă lipsesc.
   const flipbookPages = useMemo(
@@ -422,10 +461,11 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
 
   // Limbile extra oferite = cele în care meniul chiar e tradus (derivate din
   // conținut, nu dintr-un flag expus prin RPC). Switcher-ul apare doar dacă
-  // există măcar o traducere reală.
+  // există măcar o traducere reală. Din meniul ÎNTREG (recenzia #423): o
+  // categorie închisă acum nu are voie să scoată limba aleasă de oaspete.
   const availableLangs = useMemo(
-    () => availableMenuLangs(categories, restaurant?.menu_languages, baseLang),
-    [categories, restaurant?.menu_languages, baseLang],
+    () => availableMenuLangs(allCategories, restaurant?.menu_languages, baseLang),
+    [allCategories, restaurant?.menu_languages, baseLang],
   )
   // Auto-selectează limba browserului DOAR dacă meniul e tradus în ea și
   // vizitatorul n-a ales manual încă (ex. turist german → meniul în germană).
@@ -590,9 +630,17 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
     if (!menuRestaurantId) return false
     const isLatest = menuGateRef.current.begin()
     try {
-      const cats = await fetchMenuForRestaurant(menuRestaurantId)
+      // Fusul localului vine odată cu meniul (lotul C4b, recenzia #423):
+      // versiunea meniului îl include, iar programul categoriilor și sloturile
+      // de ridicare se judecă în el. O cerere de fus picată nu strică meniul,
+      // dar nici nu raportează succes (vezi `settleTimeZoneFetch`).
+      const [cats, tz] = await Promise.all([
+        fetchMenuForRestaurant(menuRestaurantId),
+        settleTimeZoneFetch(fetchRestaurantBySlug(slug)),
+      ])
       if (!isLatest()) return false
       setCategories(cats)
+      setRestaurant((prev) => (prev ? withFreshTimeZone(prev, tz.value?.timezone) : prev))
       // Foaia deschisă primește rândul proaspăt, în limba aleasă acum (ca
       // produsele din listă, `localizedCategories`).
       setActiveProduct((prev) =>
@@ -605,11 +653,12 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
         setRepricedKeys(new Set(r.cart.filter((c, i) => c !== before[i]).map((c) => c._key)))
         setCart((prev) => repriceCart(prev, menu).cart)
       }
-      return true
+      // Fus necitit → baza versiunii rămâne pe loc, următoarea revenire reîncearcă.
+      return !tz.failed
     } catch {
       return false
     }
-  }, [menuRestaurantId])
+  }, [menuRestaurantId, slug])
   useMenuVersionRefetch(menuRestaurantId, refreshMenu)
   const menuIndex = useMemo(() => productIndex(categories), [categories])
   // Meniul încărcat CU SUCCES, chiar dacă e gol: un meniu gol după încărcare
@@ -1482,6 +1531,9 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
             // Coșul nu mai corespunde meniului (marcat după refuz): „Trimite”
             // se blochează până oaspetele îl repară în coș (recenzia O4a).
             blocked={cartBlocked}
+            closedCartLinesAt={(at) =>
+              cartLinesClosedAt(cart, productCategory, restaurantTz, at).map((l) => l.product_name_snapshot)
+            }
             onSuccess={(short_id, pickup_time, total) => {
               setShowPickup(false)
               // Comanda a plecat: coșul salvat nu mai are voie să reînvie la o

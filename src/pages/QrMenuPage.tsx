@@ -6,8 +6,16 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
+import { useMinuteClock } from '../hooks/useMinuteClock'
+import {
+  guestVisibleCategories,
+  settleTimeZoneFetch,
+  visibleActiveCategoryId,
+  withFreshTimeZone,
+} from '../lib/categorySchedule'
 import {
   resolveQrMenu,
+  resolveQrToken,
   fetchMenuForRestaurant,
   recordQrScan,
   fetchActiveHappyHour,
@@ -124,7 +132,17 @@ function PairingPopupScrollLock(): null {
 export default function QrMenuPage({ token }: Props) {
   const [ctx, setCtx] = useState<ResolvedQrToken | null>(null)
   const toast = useToast()
-  const [categories, setCategories] = useState<Category[]>([])
+  const [allCategories, setCategories] = useState<Category[]>([])
+  // Lotul C4b (mig 335): oaspetele vede doar categoriile deschise ACUM, în fusul
+  // localului — reevaluat la fiecare minut și la fiecare reîncărcare a meniului
+  // (`Date.now()`: după un refuz `category_unavailable` meniul se reface și
+  // linia din coș se marchează imediat, nu peste un minut).
+  const minuteClock = useMinuteClock()
+  const restaurantTz = ctx?.restaurant.timezone
+  const categories = useMemo(
+    () => guestVisibleCategories(allCategories, restaurantTz, new Date(Math.max(minuteClock, Date.now()))),
+    [allCategories, restaurantTz, minuteClock],
+  )
   // Coșul și limba aleasă supraviețuiesc reîncărcării (lotul C8a,
   // lib/cartPersist): citite O SINGURĂ dată, în inițializator — pagina se
   // remontează per token (`key` în App.tsx). Fail-open pe storage ostil.
@@ -379,11 +397,23 @@ export default function QrMenuPage({ token }: Props) {
     if (!menuRestaurantId) return false
     const isLatest = menuGateRef.current.begin()
     try {
-      const cats = await fetchMenuForRestaurant(menuRestaurantId)
+      // Fusul localului vine odată cu meniul (lotul C4b, recenzia #423):
+      // versiunea meniului îl include, iar programul categoriilor se judecă în
+      // el. O cerere de fus picată nu strică reîncărcarea meniului, dar nici
+      // nu raportează succes (vezi `settleTimeZoneFetch`).
+      const [cats, tz] = await Promise.all([
+        fetchMenuForRestaurant(menuRestaurantId),
+        settleTimeZoneFetch(resolveQrToken(token)),
+      ])
       // Depășită de o cerere mai nouă: nu scrie, nu raportează succes — baza
       // rămâne pe loc, iar cea nouă decide.
       if (!isLatest()) return false
       setCategories(cats)
+      setCtx((prev) => {
+        if (!prev) return prev
+        const restaurant = withFreshTimeZone(prev.restaurant, tz.value?.restaurant.timezone)
+        return restaurant === prev.restaurant ? prev : { ...prev, restaurant }
+      })
       setActiveProduct((prev) => freshActiveProduct(prev, cats, langRef.current, baseLangRef.current))
       // Lotul O4a: liniile valide din coș trec pe prețurile de acum — serverul
       // le taxează oricum la prețul din baza de date, deci un total vechi în
@@ -393,12 +423,13 @@ export default function QrMenuPage({ token }: Props) {
         setCart((prev) => repriceCart(prev, menu).cart)
         toast.info(T(langRef.current, 'cart_prices_updated'))
       }
-      return true
+      // Fus necitit → baza versiunii rămâne pe loc, următoarea revenire reîncearcă.
+      return !tz.failed
     } catch {
       /* meniul vechi rămâne; serverul respinge oricum produsele epuizate */
       return false
     }
-  }, [menuRestaurantId, toast])
+  }, [menuRestaurantId, token, toast])
   useMenuVersionRefetch(menuRestaurantId, refreshMenu)
 
   // Ultima adăugare, anunțată de regiunea role="status" (ux-guest-12): fără
@@ -669,12 +700,16 @@ export default function QrMenuPage({ token }: Props) {
       products: c.products.map((p) => localizeProduct(p, lang, baseLang)),
     }))
   }, [categories, lang, baseLang, orderingAllowed])
+  // Tab-ul ales poate fi al unei categorii care tocmai s-a închis (sau prima
+  // categorie din meniu e în afara programului) → primul tab vizibil.
+  const shownCatId = visibleActiveCategoryId(activeCatId, localizedCategories)
   // Limbile extra oferite = cele în care meniul chiar e tradus (derivate din
   // conținut, nu dintr-un flag expus prin RPC). Switcher-ul apare doar dacă
-  // există măcar o traducere reală.
+  // există măcar o traducere reală. Din meniul ÎNTREG (recenzia #423): o
+  // categorie închisă acum nu are voie să scoată limba aleasă de oaspete.
   const availableLangs = useMemo(
-    () => availableMenuLangs(categories, ctx?.restaurant.menu_languages, baseLang),
-    [categories, ctx?.restaurant.menu_languages, baseLang],
+    () => availableMenuLangs(allCategories, ctx?.restaurant.menu_languages, baseLang),
+    [allCategories, ctx?.restaurant.menu_languages, baseLang],
   )
   // Auto-selectează limba browserului turistului DOAR dacă meniul e tradus în
   // ea și clientul n-a ales manual încă. Un client german vede meniul direct în
@@ -764,8 +799,8 @@ export default function QrMenuPage({ token }: Props) {
   const activeProducts = useMemo(() => {
     const q = normalizeMenuSearch(deferredSearch.trim())
     if (q.length > 0) return searchIndex.filter((e) => e.hay.includes(q)).map((e) => e.product)
-    return localizedCategories.find((c) => c.id === activeCatId)?.products ?? []
-  }, [searchIndex, localizedCategories, activeCatId, deferredSearch])
+    return localizedCategories.find((c) => c.id === shownCatId)?.products ?? []
+  }, [searchIndex, localizedCategories, shownCatId, deferredSearch])
   // Prop-ul pentru CategoryTabs: memoizat ca să nu se recreeze la fiecare
   // tastă în căutare (altfel tab-urile se re-randează pe orice keystroke).
   const categoryTabItems = useMemo(
@@ -1003,7 +1038,7 @@ export default function QrMenuPage({ token }: Props) {
       {!isFlipbook && (
         <CategoryTabs
           items={categoryTabItems}
-          activeId={activeCatId}
+          activeId={shownCatId}
           onSelect={selectCategory}
           accent={accent}
           PUB={PUB}

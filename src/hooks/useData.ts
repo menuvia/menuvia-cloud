@@ -106,6 +106,10 @@ export interface Category {
   meta_text: string | null
   // Traduceri manuale per limbă (cheia = cod de limbă). Vezi src/lib/i18nMenu.ts.
   translations?: import('../lib/i18nMenu').Translations | null
+  // Programul categoriei (mig 335, lotul C4b): ore „HH:MM[:SS]”, zile ISO 1–7.
+  available_from?: string | null
+  available_until?: string | null
+  available_days?: number[] | null
 }
 
 export interface Product {

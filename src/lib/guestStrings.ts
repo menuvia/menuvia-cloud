@@ -517,6 +517,18 @@ export const GUEST_STRINGS = {
     hu: 'A kosár egyik tétele épp elfogyott. Vedd ki, és küldd el újra.',
     es: 'Un producto del carrito se acaba de agotar. Quítalo y vuelve a enviar.',
   },
+  // mig 335 (lotul C4b): categoria produsului nu se servește la ora asta (în
+  // afara programului ei; pe ridicare contează ora aleasă) — hint
+  // `category_unavailable`.
+  err_category_unavailable: {
+    ro: 'Un produs din coș nu se servește la această oră. Scoate-l din coș sau alege altă oră.',
+    en: 'An item in your cart isn’t served at this time. Remove it or choose another time.',
+    de: 'Ein Artikel im Warenkorb wird zu dieser Uhrzeit nicht serviert. Entferne ihn oder wähle eine andere Uhrzeit.',
+    fr: 'Un article du panier n’est pas servi à cette heure. Retirez-le ou choisissez une autre heure.',
+    it: 'Un prodotto nel carrello non è servito a quest’ora. Rimuovilo o scegli un altro orario.',
+    hu: 'A kosár egyik tételét ebben az időpontban nem szolgálják fel. Vedd ki, vagy válassz másik időpontot.',
+    es: 'Un producto del carrito no se sirve a esta hora. Quítalo o elige otra hora.',
+  },
   // Coșul conține un produs epuizat după reîmprospătarea meniului (mig 313).
   cart_sold_out_notice: {
     ro: 'Unele produse din coș s-au epuizat. Scoate-le ca să poți trimite comanda.',
@@ -2266,6 +2278,17 @@ export const GUEST_STRINGS = {
     it: 'Il ristorante ora è chiuso. Torna domani durante l’orario di apertura.',
     hu: 'Az étterem most zárva van. Gyere holnap nyitvatartási időben.',
     es: 'El restaurante está cerrado. Vuelve mañana en horario de apertura.',
+  },
+  // Lotul C4b (mig 335): nicio oră de ridicare oferită nu se potrivește cu
+  // programul TUTUROR categoriilor din coș — numim liniile cu alt program.
+  pk_no_common_slot: {
+    ro: 'Nicio oră de ridicare de azi nu se potrivește cu tot coșul. Au alt program: {items}. Scoate din coș ce nu se poate ridica împreună.',
+    en: 'No pickup time today works for your whole cart. These have different hours: {items}. Remove what can’t be picked up together.',
+    de: 'Keine Abholzeit heute passt zum ganzen Warenkorb. Andere Zeiten haben: {items}. Entferne, was nicht zusammen abgeholt werden kann.',
+    fr: 'Aucune heure de retrait aujourd’hui ne convient à tout le panier. Horaires différents : {items}. Retirez ce qui ne peut pas être retiré ensemble.',
+    it: 'Nessun orario di ritiro di oggi va bene per tutto il carrello. Hanno orari diversi: {items}. Rimuovi ciò che non si può ritirare insieme.',
+    hu: 'Ma egyik átvételi időpont sem jó a teljes kosárhoz. Más időben kaphatók: {items}. Vedd ki, amit nem lehet együtt átvenni.',
+    es: 'Ninguna hora de recogida de hoy sirve para todo el carrito. Tienen otro horario: {items}. Quita lo que no se pueda recoger junto.',
   },
   // ── Rezervarea (ReservationSheet) ──
   rs_choose_date: {
