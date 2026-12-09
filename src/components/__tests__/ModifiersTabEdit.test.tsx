@@ -45,6 +45,18 @@
 //           recitește lista lui A peste B. [PICĂ: fără garda `shownRestaurant`
 //           — rândurile lui A apăreau sub B] Control pozitiv: în același local
 //           refuzul recitește lista (C4C-M5).
+//   C4C-M11 ordinea „citire pornită → salvare reușită → citire aplicată”: bifa
+//           altei opțiuni pornește o citire care ia prețul VECHI și așteaptă
+//           produsele; salvarea reușește între timp; răspunsul citirii vine
+//           după. Prețul salvat rămâne (recenzia CodeRabbit pe #421, runda 2).
+//           [PICĂ pe 9973ed73: reușita ștergea intrarea din `pending.fields`,
+//           deci citirea întârziată readucea „+3 lei”] Control pozitiv: baza
+//           are chiar prețul nou și citirea chiar a citit opțiunile înainte.
+//   C4C-M12 aceeași ordine pentru o reordonare (citirea ia pozițiile pe
+//           jumătate scrise); după reușită lista arată ordinea salvată, iar
+//           mutarea următoare lasă baza FĂRĂ poziții dublate. [PICĂ pe
+//           9973ed73: fără `settlePending` — lista revenea la Dulce, Picant,
+//           Usturoi, iar mutarea următoare scria din poziții vechi]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -63,6 +75,11 @@ const h = vi.hoisted(() => ({
   // Grupurile pe local (C4C-M10); implicit `tables.modifier_groups`.
   groupsByRestaurant: null as Record<string, unknown[]> | null,
   selects: 0,
+  // C4C-M11/M12: UPDATE-urile reușite se scriu în `tables` (baza „reală”), iar
+  // citirea produselor (pasul de după opțiuni din `load`) poate fi ținută.
+  applyUpdates: false,
+  productsGate: null as Promise<void> | null,
+  productCalls: 0,
 }))
 
 vi.mock('../../lib/supabase', () => {
@@ -72,8 +89,13 @@ vi.mock('../../lib/supabase', () => {
     let id: unknown = null
     let rid: unknown = null
     let inIds: unknown[] | null = null
+    let ordered = false
     const b: Record<string, unknown> = {}
-    for (const m of ['select', 'order']) b[m] = () => b
+    b.select = () => b
+    b.order = () => {
+      ordered = true
+      return b
+    }
     b.in = (_col: string, v: unknown[]) => {
       inIds = v
       return b
@@ -93,13 +115,27 @@ vi.mock('../../lib/supabase', () => {
         const u = { table, patch, id }
         h.updates.push(u)
         const wait = h.gateIf?.(u) ?? h.gate ?? Promise.resolve()
-        return wait.then(() => resolve({ data: h.updateResult === 'ok' ? [{ id }] : [], error: null }))
+        return wait.then(() => {
+          if (h.updateResult === 'ok' && h.applyUpdates)
+            h.tables[table] = (h.tables[table] ?? []).map((r) =>
+              (r as { id: unknown }).id === id ? { ...(r as Record<string, unknown>), ...patch } : r,
+            )
+          return resolve({ data: h.updateResult === 'ok' ? [{ id }] : [], error: null })
+        })
       }
       if (table === 'modifier_groups') h.selects += 1
       let rows = h.tables[table] ?? []
       if (table === 'modifier_groups' && h.groupsByRestaurant) rows = h.groupsByRestaurant[String(rid)] ?? []
       if (table === 'modifier_options' && inIds)
         rows = rows.filter((r) => (inIds ?? []).includes((r as { modifier_group_id: unknown }).modifier_group_id))
+      // Instantaneu la momentul citirii (o scriere de după nu-l schimbă), sortat
+      // ca `.order('display_order')` pe server.
+      rows = rows.map((r) => ({ ...(r as Record<string, unknown>) }))
+      if (ordered)
+        rows = rows
+          .map((r, i) => ({ r: r as { display_order?: number }, i }))
+          .sort((x, y) => (x.r.display_order ?? 0) - (y.r.display_order ?? 0) || x.i - y.i)
+          .map((x) => x.r)
       return Promise.resolve({ data: rows, error: null }).then(resolve)
     }
     return b
@@ -108,7 +144,11 @@ vi.mock('../../lib/supabase', () => {
 })
 vi.mock('../../lib/modifierLinks', () => ({
   fetchModifierGroupLinks: async () => [],
-  fetchLinkableProducts: async () => [],
+  fetchLinkableProducts: async () => {
+    h.productCalls += 1
+    if (h.productsGate) await h.productsGate
+    return []
+  },
   setModifierGroupProducts: async () => {},
 }))
 vi.mock('../ui/confirm', () => ({ confirm: vi.fn(async () => true) }))
@@ -130,7 +170,18 @@ beforeEach(() => {
   h.gateIf = null
   h.groupsByRestaurant = null
   h.selects = 0
+  h.applyUpdates = false
+  h.productsGate = null
+  h.productCalls = 0
 })
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+  }
+}
 
 function optionNames(): string[] {
   return screen
@@ -377,5 +428,83 @@ describe('ModifiersTab — citirile liniștite nu strică editările în aer (re
     expect(optionNames()).toEqual(['Verde'])
     expect(screen.queryByText('Dulce')).toBeNull()
     expect(h.selects).toBe(selectsBefore)
+  })
+})
+
+describe('ModifiersTab — o scriere reușită cât o citire e în aer (recenzia CodeRabbit pe #421, runda 2)', () => {
+  it('C4C-M11 citire pornită → salvare reușită → citire aplicată: prețul nou rămâne', async () => {
+    h.applyUpdates = true
+    let releasePrice: () => void = () => {}
+    const priceGate = new Promise<void>((r) => {
+      releasePrice = r
+    })
+    h.gateIf = (u) => ('price_delta' in u.patch ? priceGate : null)
+    const user = userEvent.setup()
+    render(<ModifiersTab restaurantId="r1" />)
+    await user.click(await screen.findByRole('button', { name: 'Editează opțiunea Picant' }))
+    const price = screen.getByRole('textbox', { name: /Preț suplimentar \(lei/ })
+    await user.clear(price)
+    await user.type(price, '6')
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    expect(screen.getByText('+6 lei')).toBeInTheDocument()
+    // Citirea de după bifă va aștepta la produse — DUPĂ ce a luat opțiunile.
+    let releaseProducts: () => void = () => {}
+    h.productsGate = new Promise<void>((r) => {
+      releaseProducts = r
+    })
+    const callsBefore = h.productCalls
+    await user.click(screen.getAllByRole('button', { name: 'Marchează indisponibil' })[0]!)
+    await waitFor(() => expect(h.productCalls).toBeGreaterThan(callsBefore))
+    // Salvarea reușește cât citirea (cu prețul vechi) e în aer.
+    await act(async () => {
+      releasePrice()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editează opțiunea Picant' })).toBeEnabled())
+    // Control pozitiv: baza are chiar prețul nou.
+    expect((h.tables.modifier_options ?? []).find((o) => (o as { id: string }).id === 'o-b')).toMatchObject({ price_delta: 6 })
+    await act(async () => {
+      releaseProducts()
+    })
+    await settle()
+    expect(screen.getByText('+6 lei')).toBeInTheDocument()
+    expect(screen.queryByText('+3 lei')).toBeNull()
+  })
+
+  it('C4C-M12 citire pornită → reordonare reușită → citire aplicată: ordinea salvată, fără dubluri', async () => {
+    h.applyUpdates = true
+    let releaseOrder: () => void = () => {}
+    const orderGate = new Promise<void>((r) => {
+      releaseOrder = r
+    })
+    // A doua scriere (o-b → 2) așteaptă; prima (o-c → 1) trece și e în bază.
+    h.gateIf = (u) => (u.id === 'o-b' && 'display_order' in u.patch ? orderGate : null)
+    const user = userEvent.setup()
+    render(<ModifiersTab restaurantId="r1" />)
+    await screen.findByRole('button', { name: 'Editează opțiunea Usturoi' })
+    await user.click(screen.getByRole('button', { name: 'Mută „Usturoi” mai sus' }))
+    await waitFor(() => expect(h.updates).toHaveLength(2))
+    let releaseProducts: () => void = () => {}
+    h.productsGate = new Promise<void>((r) => {
+      releaseProducts = r
+    })
+    const callsBefore = h.productCalls
+    await user.click(screen.getAllByRole('button', { name: 'Marchează indisponibil' })[0]!)
+    await waitFor(() => expect(h.productCalls).toBeGreaterThan(callsBefore))
+    await act(async () => {
+      releaseOrder()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mută „Dulce” mai jos' })).toBeEnabled())
+    await act(async () => {
+      releaseProducts()
+    })
+    await settle()
+    expect(optionNames()).toEqual(['Dulce', 'Usturoi', 'Picant'])
+    // Mutarea următoare, calculată din lista afișată, nu dublează nicio poziție.
+    await user.click(screen.getByRole('button', { name: 'Mută „Picant” mai sus' }))
+    await waitFor(() => expect(h.updates.filter((u) => 'display_order' in u.patch)).toHaveLength(4))
+    await settle()
+    expect(optionNames()).toEqual(['Dulce', 'Picant', 'Usturoi'])
+    const positions = (h.tables.modifier_options ?? []).map((o) => (o as { display_order: number }).display_order)
+    expect(new Set(positions).size).toBe(positions.length)
   })
 })

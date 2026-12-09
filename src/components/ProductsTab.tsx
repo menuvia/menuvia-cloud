@@ -33,12 +33,17 @@ import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/I
 import {
   EXTRA_NAME_MAX,
   EXTRA_PRICE_RULES,
+  acceptRead,
+  beginRead,
   createPendingEdits,
+  dropPending,
+  holdPendingFields,
   itemDraftDirty,
   moveInOrder,
   priceEditText,
   reconcilePending,
   restoreOrder,
+  settlePending,
   validateItemEdit,
   type ItemEditError,
 } from '../lib/optionEdit'
@@ -665,8 +670,11 @@ function ProductModal({
 
   async function reloadExtras() {
     if (!product?.id) return
+    // Bonul ÎNAINTEA cererii: o salvare reușită cât recitirea e în aer rămâne
+    // suprapusă peste ea (recitirea a putut întoarce rândul vechi).
+    const ticket = beginRead(extraPendingEdits)
     const res = await supabase.from('product_extras').select('*').eq('product_id', product.id).order('display_order')
-    if (!res.error && res.data)
+    if (!res.error && res.data && acceptRead(extraPendingEdits, ticket))
       setExtras(
         reconcilePending(
           // `price` vine ca numeric din PostgREST: aceeași normalizare ca la încărcare.
@@ -693,7 +701,7 @@ function ProductModal({
     setExtraBusy(e.id, true)
     // Optimist: rândul arată imediat valorile noi; la refuz revin cele vechi.
     patchExtra(e.id, { name: v.name, price: v.price, emoji })
-    extraPendingEdits.fields.set(e.id, { name: v.name, price: v.price, emoji })
+    holdPendingFields(extraPendingEdits, e.id, { name: v.name, price: v.price, emoji })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
@@ -701,7 +709,9 @@ function ProductModal({
         .eq('id', e.id)
         .select('id'),
     )
-    extraPendingEdits.fields.delete(e.id)
+    // Reușita ține câmpurile suprapuse până la o recitire pornită DUPĂ ea.
+    if (error) dropPending(extraPendingEdits, 'fields', [e.id])
+    else settlePending(extraPendingEdits, 'fields', [e.id])
     setExtraBusy(e.id, false)
     if (error) {
       patchExtra(e.id, { name: e.name, price: e.price, emoji: e.emoji })
@@ -713,7 +723,7 @@ function ProductModal({
     if (extraGuard.pending.has(e.id)) return
     setExtraBusy(e.id, true)
     patchExtra(e.id, { is_available: !e.is_available })
-    extraPendingEdits.fields.set(e.id, { is_available: !e.is_available })
+    holdPendingFields(extraPendingEdits, e.id, { is_available: !e.is_available })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
@@ -721,7 +731,9 @@ function ProductModal({
         .eq('id', e.id)
         .select('id'),
     )
-    extraPendingEdits.fields.delete(e.id)
+    // Reușita ține câmpurile suprapuse până la o recitire pornită DUPĂ ea.
+    if (error) dropPending(extraPendingEdits, 'fields', [e.id])
+    else settlePending(extraPendingEdits, 'fields', [e.id])
     setExtraBusy(e.id, false)
     if (error) {
       patchExtra(e.id, { is_available: e.is_available })

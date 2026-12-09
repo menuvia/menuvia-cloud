@@ -29,18 +29,41 @@
 //           ordinea, cu câmpurile actuale. [PICĂ: `reconcilePending` fără
 //           sortare / `restoreOrder` care întoarce `prev`] Control pozitiv:
 //           fără nimic în aer, citirea rămâne neatinsă.
+//   C4C-P8  o scriere REUȘITĂ cât o citire e în aer rămâne suprapusă peste acea
+//           citire (care a putut vedea rândul vechi) și se scoate abia la o
+//           citire pornită DUPĂ reușită; un răspuns mai vechi decât unul deja
+//           aplicat se aruncă; refuzul scoate intrarea imediat (recenzia
+//           CodeRabbit pe #421, a doua rundă). [PICĂ: reușita care șterge
+//           intrarea (`dropPending` în loc de `settlePending`) — citirea veche
+//           readuce prețul 2 / ordinea veche] Control pozitiv: o citire pornită
+//           după reușită NU mai e suprapusă (o valoare schimbată între timp în
+//           bază, din alt dispozitiv, se vede).
+//   C4C-P9  `moveInOrder` nu produce poziții DUBLATE: pe orice listă afișată
+//           (poziții dublate, goluri, ordine stricată) rezultatul e 0…n-1, iar
+//           fiecare rând a cărui poziție afișată diferă de țintă e în scrieri;
+//           iar pe exemplul recenziei (bază a=1,b=0,c=2, citire veche aplicată
+//           după reorder) lista suprapusă = baza, deci mutarea următoare lasă
+//           baza fără dubluri. [PICĂ: același `dropPending` la reușită — lista
+//           afișată a0 b1 c2, „c sus” scrie c=1,b=2 și a rămâne 1 → c și a pe 1]
 import { describe, expect, it } from 'vitest'
 import {
   EXTRA_NAME_MAX,
   EXTRA_PRICE_RULES,
   OPTION_PRICE_RULES,
+  acceptRead,
+  beginRead,
   createPendingEdits,
+  dropPending,
+  holdPendingFields,
+  holdPendingOrder,
+  isReadSuperseded,
   itemDraftDirty,
   moveInOrder,
   parseItemPrice,
   priceEditText,
   reconcilePending,
   restoreOrder,
+  settlePending,
   validateItemEdit,
 } from '../optionEdit'
 
@@ -163,11 +186,13 @@ describe('editările în aer peste o citire (recenzia CodeRabbit pe #421)', () =
     const p = createPendingEdits<Row>()
     // Control pozitiv: nimic în aer → aceleași rânduri, aceeași ordine.
     expect(reconcilePending(read, p)).toEqual(read)
-    p.fields.set('b', { price: 9 })
+    holdPendingFields(p, 'b', { price: 9 })
     expect(reconcilePending(read, p).map((r) => r.price)).toEqual([1, 9, 3])
     // Reordonare pe jumătate scrisă: citirea are încă ordinea veche.
-    p.order.set('c', 1)
-    p.order.set('b', 2)
+    holdPendingOrder(p, [
+      { id: 'c', display_order: 1 },
+      { id: 'b', display_order: 2 },
+    ])
     const r = reconcilePending(read, p)
     expect(r.map((x) => x.id)).toEqual(['a', 'c', 'b'])
     expect(r.map((x) => x.display_order)).toEqual([0, 1, 2])
@@ -192,5 +217,105 @@ describe('editările în aer peste o citire (recenzia CodeRabbit pe #421)', () =
       'c',
       'z',
     ])
+  })
+})
+
+describe('scrierile reușite cât o citire e în aer (recenzia CodeRabbit pe #421, runda 2)', () => {
+  type Row = { id: string; display_order: number; price: number }
+  const stale: Row[] = [
+    { id: 'a', display_order: 0, price: 1 },
+    { id: 'b', display_order: 1, price: 2 },
+    { id: 'c', display_order: 2, price: 3 },
+  ]
+
+  it('C4C-P8 citire pornită → scriere reușită → citire aplicată: valoarea salvată rămâne', () => {
+    const p = createPendingEdits<Row>()
+    holdPendingFields(p, 'b', { price: 9 })
+    const old = beginRead(p)
+    settlePending(p, 'fields', ['b'])
+    // Răspunsul citirii vechi (prețul 2) sosește DUPĂ reușită.
+    expect(acceptRead(p, old)).toBe(true)
+    expect(reconcilePending(stale, p).map((r) => r.price)).toEqual([1, 9, 3])
+    // Control pozitiv: citirea pornită după reușită vede baza așa cum e (aici
+    // 7, schimbat între timp din alt dispozitiv) — intrarea nu mai acoperă nimic.
+    const fresh = beginRead(p)
+    const server = stale.map((r) => (r.id === 'b' ? { ...r, price: 7 } : r))
+    expect(acceptRead(p, fresh)).toBe(true)
+    expect(reconcilePending(server, p).map((r) => r.price)).toEqual([1, 7, 3])
+    expect(p.fields.size).toBe(0)
+
+    // Răspunsurile în altă ordine: cel mai vechi, sosit după unul aplicat, se aruncă.
+    const r1 = beginRead(p)
+    const r2 = beginRead(p)
+    expect(acceptRead(p, r2)).toBe(true)
+    expect(isReadSuperseded(p, r1)).toBe(true)
+    expect(acceptRead(p, r1)).toBe(false)
+
+    // Refuzul: nimic de suprapus, baza are valoarea veche.
+    holdPendingFields(p, 'c', { price: 99 })
+    const r3 = beginRead(p)
+    dropPending(p, 'fields', ['c'])
+    expect(acceptRead(p, r3)).toBe(true)
+    expect(reconcilePending(stale, p).map((r) => r.price)).toEqual([1, 2, 3])
+  })
+
+  it('C4C-P9 mutarea nu lasă două rânduri pe aceeași poziție', () => {
+    // Proprietatea helper-ului, pe liste afișate „stricate”.
+    const lists: Row[][] = [
+      [
+        { id: 'a', display_order: 1, price: 0 },
+        { id: 'b', display_order: 0, price: 0 },
+        { id: 'c', display_order: 2, price: 0 },
+      ],
+      [
+        { id: 'a', display_order: 0, price: 0 },
+        { id: 'b', display_order: 0, price: 0 },
+        { id: 'c', display_order: 5, price: 0 },
+        { id: 'd', display_order: 5, price: 0 },
+      ],
+    ]
+    for (const list of lists)
+      for (const x of list)
+        for (const dir of [-1, 1] as const) {
+          const r = moveInOrder(list, x.id, dir)
+          if (!r) continue
+          expect(r.items.map((i) => i.display_order)).toEqual(list.map((_, k) => k))
+          const written = new Map(r.updates.map((u) => [u.id, u.display_order]))
+          // Afișat + scrieri = rezultatul (niciun rând cu poziție greșită nescris).
+          for (const row of r.items)
+            expect(written.get(row.id) ?? list.find((l) => l.id === row.id)?.display_order).toBe(row.display_order)
+        }
+
+    // Exemplul recenziei: „b sus” reușit în bază (a=1, b=0), iar o citire
+    // pornită ÎNAINTE de reușită întoarce ordinea veche a0 b1 c2.
+    const p = createPendingEdits<Row>()
+    const first = moveInOrder(stale, 'b', -1)
+    expect(first).not.toBeNull()
+    if (!first) return
+    holdPendingOrder(p, first.updates)
+    const old = beginRead(p)
+    settlePending(
+      p,
+      'order',
+      first.updates.map((u) => u.id),
+    )
+    const db = new Map<string, number>([
+      ['a', 1],
+      ['b', 0],
+      ['c', 2],
+    ])
+    expect(acceptRead(p, old)).toBe(true)
+    const shown = reconcilePending(stale, p)
+    expect(shown.map((r) => [r.id, r.display_order])).toEqual([
+      ['b', 0],
+      ['a', 1],
+      ['c', 2],
+    ])
+    // Mutarea următoare, calculată din lista AFIȘATĂ, aplicată pe bază.
+    const next = moveInOrder(shown, 'c', -1)
+    expect(next).not.toBeNull()
+    for (const u of next?.updates ?? []) db.set(u.id, u.display_order)
+    const positions = [...db.values()]
+    expect(new Set(positions).size).toBe(positions.length)
   })
 })

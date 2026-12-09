@@ -22,11 +22,18 @@ import { translationsNs } from '../i18n/ns/translations'
 import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/ItemEditControls'
 import {
   OPTION_PRICE_RULES,
+  acceptRead,
+  beginRead,
   createPendingEdits,
+  dropPending,
+  holdPendingFields,
+  holdPendingOrder,
+  isReadSuperseded,
   moveInOrder,
   priceEditText,
   reconcilePending,
   restoreOrder,
+  settlePending,
   validateItemEdit,
 } from '../lib/optionEdit'
 
@@ -180,6 +187,9 @@ export default function ModifiersTab({
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     setLoadError(false)
+    // Bonul citirii, ÎNAINTEA primei cereri: o scriere reușită cât citirea e în
+    // aer rămâne suprapusă peste ea (citirea a putut vedea rândul vechi).
+    const ticket = beginRead(pending)
     const { data: gData, error: gErr } = await supabase
       .from('modifier_groups')
       .select('*')
@@ -210,11 +220,14 @@ export default function ModifiersTab({
     }
     // Răspuns pentru alt local decât cel afișat acum: nu se aplică nimic.
     if (shownRestaurant.current !== restaurantId) return
+    // O citire pornită mai târziu s-a aplicat deja: răspunsul acesta e mai vechi.
+    if (isReadSuperseded(pending, ticket)) return
     if (gErr || oErr || lErr) {
       setLoadError(true)
       setLoading(false)
       return
     }
+    acceptRead(pending, ticket)
     setProducts(pData)
     const byGroup: Record<string, string[]> = {}
     for (const l of links) (byGroup[l.modifier_group_id] ??= []).push(l.product_id)
@@ -472,7 +485,7 @@ export default function ModifiersTab({
     // Optimist: lista arată imediat valorile noi; la refuz revin cele vechi,
     // cu mesajul sub rând (un UPDATE refuzat de RLS = 0 rânduri, fără eroare).
     patchOption(groupId, o.id, { name: v.name, price_delta: v.price })
-    pending.fields.set(o.id, { name: v.name, price_delta: v.price })
+    holdPendingFields(pending, o.id, { name: v.name, price_delta: v.price })
     const e = zeroRowsAsDenied(
       await supabase
         .from('modifier_options')
@@ -480,7 +493,10 @@ export default function ModifiersTab({
         .eq('id', o.id)
         .select('id'),
     )
-    pending.fields.delete(o.id)
+    // Reușita lasă câmpurile suprapuse până la o citire pornită DUPĂ ea (o
+    // citire deja în aer a putut vedea prețul vechi); refuzul le scoate.
+    if (e) dropPending(pending, 'fields', [o.id])
+    else settlePending(pending, 'fields', [o.id])
     optionGuard.delete(o.id)
     setOptionPending(new Set(optionGuard))
     if (e) {
@@ -508,7 +524,7 @@ export default function ModifiersTab({
     // Cât scrierile sunt în aer, o citire liniștită (o bifă pe altă opțiune)
     // păstrează pozițiile noi: altfel, între două scrieri, lista arăta o
     // ordine pe jumătate scrisă și rămânea așa după reușită.
-    for (const u of moved.updates) pending.order.set(u.id, u.display_order)
+    holdPendingOrder(pending, moved.updates)
     let failure: { message: string; code: string } | null = null
     // Pe rând, nu în paralel: la primul refuz ne oprim (nu mai scriem peste).
     for (const u of moved.updates) {
@@ -521,7 +537,10 @@ export default function ModifiersTab({
       )
       if (failure) break
     }
-    for (const u of moved.updates) pending.order.delete(u.id)
+    const ids = moved.updates.map((u) => u.id)
+    // Ca la câmpuri: reușita ține pozițiile până la o citire pornită după ea.
+    if (failure) dropPending(pending, 'order', ids)
+    else settlePending(pending, 'order', ids)
     if (failure) {
       // Doar ORDINEA revine: câmpurile editate între timp (un preț salvat)
       // rămân — un `prev` brut le-ar fi șters de pe ecran.

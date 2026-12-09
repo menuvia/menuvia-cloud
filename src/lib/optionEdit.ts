@@ -98,24 +98,109 @@ export function itemDraftDirty(draft: ItemDraft, saved: ItemDraft, emptyIsZero =
 
 /**
  * Editările OPTIMISTE încă în aer (lotul C4c, recenzia CodeRabbit pe #421):
- * câmpurile salvate pe un rând și pozițiile unei reordonări neterminate. O
- * citire „liniștită” a listei (după o bifă, o ștergere) poate întoarce rândul
- * DINAINTEA scrierii; fără ele, valoarea nouă dispărea de pe ecran și, după ce
- * scrierea reușea, rămânea afișată cea veche până la următoarea citire.
+ * câmpurile salvate pe un rând și pozițiile unei reordonări. O citire
+ * „liniștită” a listei (după o bifă, o ștergere, o recuperare) poate întoarce
+ * rândul DINAINTEA scrierii; fără suprapunere, valoarea nouă dispărea de pe
+ * ecran și rămânea afișată cea veche până la următoarea citire.
+ *
+ * O intrare NU dispare când scrierea reușește: o citire pornită ÎNAINTE de
+ * reușită (care a apucat să citească rândul vechi și abia apoi i se aplică
+ * răspunsul) trebuie s-o suprapună și ea — altfel prețul vechi rămânea pe ecran
+ * DUPĂ o salvare reușită, iar la o reordonare următoarea mutare calcula
+ * scrierile din poziții vechi și lăsa două rânduri pe aceeași poziție. De aceea
+ * reușita doar ștampilează intrarea cu ceasul scrierilor (`settledAt`), iar
+ * intrarea se scoate abia când se aplică o citire PORNITĂ după acel moment
+ * (care vede deja scrierea). Refuzul o scoate imediat: baza are valoarea veche.
  */
+interface PendingEntry<V> {
+  value: V
+  /** `null` = scrierea e încă în aer; altfel momentul reușitei pe `clock`. */
+  settledAt: number | null
+}
+
 export interface PendingEdits<T> {
-  fields: Map<string, Partial<T>>
-  order: Map<string, number>
+  fields: Map<string, PendingEntry<Partial<T>>>
+  order: Map<string, PendingEntry<number>>
+  /** Ceasul scrierilor reușite (crește la fiecare reușită). */
+  clock: number
+  /** Numărul de ordine al ultimei citiri PORNITE. */
+  reads: number
+  /** Numărul de ordine al ultimei citiri APLICATE. */
+  applied: number
 }
 
 export function createPendingEdits<T>(): PendingEdits<T> {
-  return { fields: new Map(), order: new Map() }
+  return { fields: new Map(), order: new Map(), clock: 0, reads: 0, applied: 0 }
+}
+
+/** Câmpurile unei salvări optimiste, suprapuse peste orice citire până după reușită. */
+export function holdPendingFields<T>(p: PendingEdits<T>, id: string, value: Partial<T>): void {
+  p.fields.set(id, { value, settledAt: null })
+}
+
+/** Pozițiile unei reordonări optimiste. */
+export function holdPendingOrder<T>(p: PendingEdits<T>, updates: readonly OrderUpdate[]): void {
+  for (const u of updates) p.order.set(u.id, { value: u.display_order, settledAt: null })
+}
+
+function pendingMap<T>(p: PendingEdits<T>, kind: 'fields' | 'order'): Map<string, PendingEntry<unknown>> {
+  return kind === 'fields' ? p.fields : p.order
 }
 
 /**
- * Suprapune editările în aer peste rândurile citite: câmpurile, apoi pozițiile
+ * Scrierea a reușit: intrările rămân până la prima citire pornită DUPĂ acest
+ * moment (vezi `acceptRead`).
+ */
+export function settlePending<T>(p: PendingEdits<T>, kind: 'fields' | 'order', ids: readonly string[]): void {
+  p.clock += 1
+  const map = pendingMap(p, kind)
+  for (const id of ids) {
+    const e = map.get(id)
+    if (e != null && e.settledAt == null) e.settledAt = p.clock
+  }
+}
+
+/** Scrierea a fost refuzată: baza are valoarea veche, nimic de suprapus. */
+export function dropPending<T>(p: PendingEdits<T>, kind: 'fields' | 'order', ids: readonly string[]): void {
+  const map = pendingMap(p, kind)
+  for (const id of ids) map.delete(id)
+}
+
+/** Bonul unei citiri, luat ÎNAINTEA primei ei cereri. */
+export interface ReadTicket {
+  seq: number
+  at: number
+}
+
+export function beginRead<T>(p: PendingEdits<T>): ReadTicket {
+  p.reads += 1
+  return { seq: p.reads, at: p.clock }
+}
+
+/** O citire pornită MAI TÂRZIU a fost deja aplicată: răspunsul acesta e mai vechi și se aruncă. */
+export function isReadSuperseded<T>(p: PendingEdits<T>, ticket: ReadTicket): boolean {
+  return ticket.seq < p.applied
+}
+
+/**
+ * Citirea poate fi aplicată? `false` dacă una pornită mai târziu a fost deja
+ * aplicată (răspunsurile pot sosi în altă ordine decât cererile). La `true`,
+ * scoate intrările reușite ÎNAINTE de pornirea ei — citirea le vede deja; cele
+ * încă în aer sau reușite după pornire rămân și se suprapun (`reconcilePending`).
+ */
+export function acceptRead<T>(p: PendingEdits<T>, ticket: ReadTicket): boolean {
+  if (isReadSuperseded(p, ticket)) return false
+  p.applied = ticket.seq
+  for (const map of [pendingMap(p, 'fields'), pendingMap(p, 'order')])
+    for (const [id, e] of map) if (e.settledAt != null && e.settledAt <= ticket.at) map.delete(id)
+  return true
+}
+
+/**
+ * Suprapune editările rămase peste rândurile citite: câmpurile, apoi pozițiile
  * reordonării, cu sortare STABILĂ pe `display_order` doar dacă o reordonare e
- * în aer (altfel ordinea citirii rămâne neatinsă).
+ * suprapusă (altfel ordinea citirii rămâne neatinsă). Se cheamă DUPĂ
+ * `acceptRead`, care a scos intrările deja văzute de citire.
  */
 export function reconcilePending<T extends { id: string; display_order: number }>(
   rows: readonly T[],
@@ -127,7 +212,7 @@ export function reconcilePending<T extends { id: string; display_order: number }
     const pos = pending.order.get(r.id)
     if (f == null && pos == null) return r
     if (pos != null) touchedOrder = true
-    return { ...r, ...(f ?? {}), ...(pos != null ? { display_order: pos } : {}) }
+    return { ...r, ...(f?.value ?? {}), ...(pos != null ? { display_order: pos.value } : {}) }
   })
   if (!touchedOrder) return out
   return out
