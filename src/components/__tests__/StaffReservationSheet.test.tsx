@@ -1,0 +1,159 @@
+// StaffReservationSheet — rezervarea la telefon / walk-in a personalului
+// (lotul C2e, mig 340). Partea pură e în src/lib/__tests__/staffReservation.test.ts.
+//   SRS1  telefonul gol pleacă NULL (serverul scrie santinela), sursa `phone`,
+//         ora în fusul localului, cheia de idempotență; succesul anunță și
+//         închide. CONTROL POZITIV pentru SRS2/SRS4.
+//   SRS2  refuzul serverului cu hint (`table_unavailable`) se afișează TRADUS,
+//         în română textul ecranului (hint-ul are prioritate), iar reîncercarea
+//         trimite ACEEAȘI cheie (dublu-tap / răspuns pierdut → același rând).
+//         [PICĂ: cheie nouă la fiecare trimitere; hint-ul scos din `hints`]
+//   SRS3  walk-in: fără zi/oră în formular, nume opțional, `p_starts_at` null,
+//         butonul „Așază clienții”.
+//   SRS4  în engleză: hint-ul tradus, fără mesajul românesc al serverului.
+//   SRS5  un telefon invalid oprește trimiterea local (nicio cerere), cu
+//         mesajul formularului; un telefon național devine E.164.
+import { Suspense, type ReactNode } from 'react'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+const h = vi.hoisted(() => ({
+  calls: [] as Record<string, unknown>[],
+  results: [] as { data: unknown; error: null | { message: string; hint?: string; code?: string } }[],
+  toast: [] as string[],
+}))
+
+vi.mock('../ui/useToast', () => {
+  const api = {
+    success: (m: string) => h.toast.push(m),
+    error: () => {},
+    warning: () => {},
+    info: () => {},
+    dismiss: () => {},
+  }
+  return { useToast: () => api }
+})
+vi.mock('../../lib/supabase', () => ({
+  supabase: {
+    rpc: async (_fn: string, args: Record<string, unknown>) => {
+      h.calls.push(args)
+      return h.results.shift() ?? { data: { ok: true, already: false, id: 'new-1', status: 'confirmed' }, error: null }
+    },
+  },
+}))
+
+import StaffReservationSheet from '../StaffReservationSheet'
+import { preloadNamespace } from '../../i18n/core'
+import { reservationsNs } from '../../i18n/ns/reservations'
+import { commonNs } from '../../i18n/ns/common'
+import { UiLangScope } from '../../i18n/UiLangContext'
+import type { StaffLang } from '../../i18n/langs'
+
+beforeAll(async () => {
+  await Promise.all([preloadNamespace(reservationsNs, 'en'), preloadNamespace(commonNs, 'en')])
+})
+
+beforeEach(() => {
+  h.calls = []
+  h.results = []
+  h.toast = []
+})
+
+const TABLES = [{ id: 't1', name: 'Masa 1', seats: 4 }]
+
+function sheet(source: 'phone' | 'walk_in', lang: StaffLang | null = null, onCreated = vi.fn(), onClose = vi.fn()) {
+  const node: ReactNode = (
+    <Suspense fallback={null}>
+      <StaffReservationSheet
+        restaurantId="rest-1"
+        timeZone="Europe/Bucharest"
+        source={source}
+        tables={TABLES}
+        onClose={onClose}
+        onCreated={onCreated}
+      />
+    </Suspense>
+  )
+  render(lang ? <UiLangScope lang={lang}>{node}</UiLangScope> : node)
+  return { onCreated, onClose }
+}
+
+describe('StaffReservationSheet', () => {
+  it('SRS1 telefon gol → NULL, sursa phone, ora locală, cheie', async () => {
+    const user = userEvent.setup()
+    const { onCreated } = sheet('phone')
+    await user.type(await screen.findByLabelText('Nume client'), 'Ana Pop')
+    // Câmpurile date/time: valoarea completă, ca un selector nativ.
+    fireEvent.change(screen.getByLabelText('Ziua'), { target: { value: '2026-10-25' } })
+    fireEvent.change(screen.getByLabelText('Ora'), { target: { value: '20:00' } })
+    await user.selectOptions(screen.getByLabelText('Masa'), 't1')
+    await user.click(screen.getByRole('button', { name: 'Salvează rezervarea' }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(1)
+    const args = h.calls[0]!
+    expect(args.p_customer_phone).toBeNull()
+    expect(args.p_source).toBe('phone')
+    expect(args.p_customer_name).toBe('Ana Pop')
+    expect(args.p_starts_at).toBe('2026-10-25T18:00:00.000Z')
+    expect(args.p_table_id).toBe('t1')
+    expect(typeof args.p_idempotency_key).toBe('string')
+    expect(String(args.p_idempotency_key).length).toBeGreaterThan(8)
+    expect(h.toast).toEqual(['Rezervare adăugată'])
+  })
+
+  it('SRS2 refuzul tradus; reîncercarea păstrează cheia', async () => {
+    const user = userEvent.setup()
+    h.results = [{ data: null, error: { message: 'Masa aleasă nu mai este disponibilă', hint: 'table_unavailable', code: '23514' } }]
+    const { onCreated } = sheet('phone')
+    await user.type(await screen.findByLabelText('Nume client'), 'Ion')
+    const btn = screen.getByRole('button', { name: 'Salvează rezervarea' })
+    await user.click(btn)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Masa aleasă e deja rezervată în acest interval.')
+    expect(onCreated).not.toHaveBeenCalled()
+    await user.click(btn)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
+  })
+
+  it('SRS3 walk-in: fără zi/oră, nume opțional', async () => {
+    const user = userEvent.setup()
+    const { onCreated } = sheet('walk_in')
+    expect(await screen.findByText('Clienții sunt așezați acum.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Ziua')).toBeNull()
+    expect(screen.queryByLabelText('Ora')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls[0]!.p_source).toBe('walk_in')
+    expect(h.calls[0]!.p_starts_at).toBeNull()
+    expect(h.calls[0]!.p_customer_name).toBe('')
+    expect(h.toast).toEqual(['Walk-in adăugat'])
+  })
+
+  it('SRS4 în engleză: hint-ul tradus, fără textul serverului', async () => {
+    const user = userEvent.setup()
+    h.results = [{ data: null, error: { message: 'Masa aleasă nu mai este disponibilă', hint: 'table_unavailable', code: '23514' } }]
+    sheet('phone', 'en')
+    await user.type(await screen.findByLabelText('Guest name'), 'Ann')
+    await user.click(screen.getByRole('button', { name: 'Save reservation' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The chosen table is already booked for this time.')
+    expect(alert.textContent).not.toMatch(/Masa/)
+  })
+
+  it('SRS5 telefon invalid → oprit local; național → E.164', async () => {
+    const user = userEvent.setup()
+    sheet('phone')
+    await user.type(await screen.findByLabelText('Nume client'), 'Ion')
+    const phone = screen.getByLabelText('Telefon')
+    await user.type(phone, '12')
+    await user.click(screen.getByRole('button', { name: 'Salvează rezervarea' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Telefonul nu pare valid pentru țara aleasă.')
+    expect(h.calls).toHaveLength(0)
+    await user.clear(phone)
+    await user.type(phone, '0722 123 456')
+    await user.click(screen.getByRole('button', { name: 'Salvează rezervarea' }))
+    await waitFor(() => expect(h.calls).toHaveLength(1))
+    expect(h.calls[0]!.p_customer_phone).toBe('+40722123456')
+  })
+})

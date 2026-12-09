@@ -4,9 +4,10 @@
 // vitest (`process.env.TZ` schimbat la runtime nu are efect), iar varianta veche
 // (`setHours` pe calendarul dispozitivului) dă în CI ziua UTC — exact ce prind
 // RY2–RY4.
-//   RY1  controlul RO: ziua = `romaniaDayRange`; săptămâna din 20 oct trece peste
-//        25 oct (zi de 25 h) și se termină pe 27 oct 21:59:59.999Z — 8 zile
-//        calendaristice, ca înainte.
+//   RY1  controlul RO: ziua = `romaniaDayRange`; „Următoarele 7 zile” din 20 oct
+//        trec peste 25 oct (zi de 25 h) și se termină pe 26 oct 21:59:59.999Z —
+//        EXACT 7 zile calendaristice, azi inclus (lotul C2e; înainte 8: ziua
+//        `azi + 7` intra și ea). Mutația care pică: `addDaysYmd(ymd, 7)`.
 //   RY2  New York, acum = 13 nov 03:30Z (22:30 pe 12 la New York) → azi = 12,
 //        mâine = 13. Mutația care pică: fusul dispozitivului (UTC în CI → 13/14).
 //   RY3  Auckland, 12 nov 11:30Z (00:30 pe 13) → azi = 13.
@@ -17,8 +18,9 @@
 //   RY7  `activeRangePreset` recunoaște azi / mâine / săptămâna și dă `custom`
 //        pe o zi aleasă; o zi aleasă egală cu azi e „azi” (aceeași valoare).
 import { describe, expect, it } from 'vitest'
-import { romaniaDayRange, zonedDayRange } from '../dates'
+import { isoToZonedYMD, romaniaDayRange, zonedDayRange } from '../dates'
 import {
+  RESERVATION_WEEK_DAYS,
   activeRangePreset,
   reservationDayRange,
   reservationPresets,
@@ -34,8 +36,11 @@ describe('intervalele filei Rezervări', () => {
       expect(reservationDayRange(d, BUC), d).toEqual(romaniaDayRange(d))
     expect(reservationWeekRange('2026-10-20', BUC)).toEqual({
       from: '2026-10-19T21:00:00.000Z',
-      to: '2026-10-27T21:59:59.999Z',
+      to: '2026-10-26T21:59:59.999Z',
     })
+    // Exact 7 zile ale localului: prima e azi, ultima e azi + 6.
+    expect(RESERVATION_WEEK_DAYS).toBe(7)
+    expect(isoToZonedYMD(reservationWeekRange('2026-10-20', BUC).to, BUC)).toBe('2026-10-26')
   })
 
   it('RY2 New York: azi și mâine pe ziua localului, nu a dispozitivului', () => {
@@ -43,7 +48,7 @@ describe('intervalele filei Rezervări', () => {
     expect(p.todayYmd).toBe('2026-11-12')
     expect(p.today).toEqual({ from: '2026-11-12T05:00:00.000Z', to: '2026-11-13T04:59:59.999Z' })
     expect(p.tomorrow).toEqual(zonedDayRange('2026-11-13', NY))
-    expect(p.week).toEqual({ from: '2026-11-12T05:00:00.000Z', to: '2026-11-20T04:59:59.999Z' })
+    expect(p.week).toEqual({ from: '2026-11-12T05:00:00.000Z', to: '2026-11-19T04:59:59.999Z' })
   })
 
   it('RY3 Auckland: 00:30 pe 13 e deja „azi” = 13', () => {

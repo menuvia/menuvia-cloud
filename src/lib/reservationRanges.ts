@@ -1,5 +1,5 @@
 // src/lib/reservationRanges.ts — intervalele filei Rezervări (Azi / Mâine /
-// Săptămâna / o zi aleasă) în fusul OPERAȚIONAL al localului (lotul G2b):
+// Următoarele 7 zile / o zi aleasă) în fusul OPERAȚIONAL al localului (lotul G2b):
 // aceeași zi în care serverul a validat rezervarea (`create_reservation_public`,
 // mig 298). Pur, fără supabase — rulabil și testabil fără DOM.
 //
@@ -22,12 +22,17 @@ export function reservationDayRange(ymd: string, timeZone: string): ReservationR
   return zonedDayRange(ymd, timeZone)
 }
 
-/** „Săptămâna” = de la începutul zilei `ymd` până la sfârșitul zilei `ymd + 7`
- *  (8 zile calendaristice — semantica de dinainte, păstrată). */
+/** Câte zile calendaristice cuprinde „Următoarele 7 zile”, AZI inclus. */
+export const RESERVATION_WEEK_DAYS = 7
+
+/** „Următoarele 7 zile” (fost „Săptămâna asta”, lotul C2e) = fereastră RULANTĂ
+ *  de 7 zile calendaristice ale localului: de la începutul zilei `ymd` până la
+ *  sfârșitul zilei `ymd + 6`. Înainte era până la `ymd + 7` — 8 zile, deci
+ *  aceeași zi a săptămânii viitoare apărea de două ori în „săptămână”. */
 export function reservationWeekRange(ymd: string, timeZone: string): ReservationRange {
   return {
     from: zonedDayRange(ymd, timeZone).from,
-    to: zonedDayRange(addDaysYmd(ymd, 7), timeZone).to,
+    to: zonedDayRange(addDaysYmd(ymd, RESERVATION_WEEK_DAYS - 1), timeZone).to,
   }
 }
 

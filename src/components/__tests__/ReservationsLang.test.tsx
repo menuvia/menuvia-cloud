@@ -41,6 +41,11 @@
 //        („3 rezervări în interval”) dovedește că s-a căzut pe română. Mutația
 //        care pică: `formatReservationDay(..., rv.lang)` readus (ar ieși
 //        „ro-RO”).
+//   RV15 lotul C2e: santinela „fără telefon” (mig 340) se afișează tradusă și
+//        NU ca link `tel:` (control pozitiv: telefonul real rămâne link);
+//        „Rezervare la telefon” deschide formularul (dialogul leneș).
+//        Mutația care pică: `tel:` randat necondiționat.
+//   RV16 aceleași în engleză + „Next 7 days”.
 //   RV14 lotul G2b: cu `timeZone` = America/New_York, rezervările de la 13 nov
 //        03:30Z (22:30 pe 12 la New York) și 12 nov 15:00Z (10:00) stau sub UN
 //        SINGUR antet „joi, 12 noiembrie”, cu orele locale „22:30” / „10:00” —
@@ -319,7 +324,7 @@ describe('fila Rezervări în limba personalului', () => {
     expect(screen.getByRole('button', { name: 'Finalizează' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'No-show' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Anulează' })).toHaveLength(3)
-    for (const f of ['Azi', 'Mâine', 'Săptămâna asta', 'Reîmprospătează'])
+    for (const f of ['Azi', 'Mâine', 'Următoarele 7 zile', 'Reîmprospătează'])
       expect(screen.getByRole('button', { name: f })).toBeInTheDocument()
     expect(screen.getByLabelText('Alege o zi anume')).toBeInTheDocument()
     expect(screen.getByText('Doar în așteptare')).toBeInTheDocument()
@@ -362,7 +367,7 @@ describe('fila Rezervări în limba personalului', () => {
     expect(badge).toHaveAttribute('title', 'This phone number has 2 no-shows on record')
     expect(screen.getByText('· requested area: Terasă')).toBeInTheDocument()
     expect(screen.getByText('“Lângă fereastră”')).toBeInTheDocument()
-    for (const b of ['Confirm', 'Complete', 'No-show', 'Today', 'Tomorrow', 'This week', 'Refresh'])
+    for (const b of ['Confirm', 'Complete', 'No-show', 'Today', 'Tomorrow', 'Next 7 days', 'Refresh'])
       expect(screen.getByRole('button', { name: b })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Seat at a table' })).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(3)
@@ -536,5 +541,30 @@ describe('fila Rezervări în limba personalului', () => {
       await preloadNamespace(reservationsNs, 'en')
       warn.mockRestore()
     }
+  })
+
+  it('RV15 lotul C2e: „fără telefon” fără tel:, butoanele de adăugare deschid formularul', async () => {
+    const user = userEvent.setup()
+    h.reservations = [
+      resv({ id: 'np', customer_name: 'Fara Telefon', customer_phone: '—', source: 'walk_in', status: 'seated' }),
+      resv({ id: 'wp', customer_name: 'Cu Telefon', customer_phone: '+40722111222', status: 'confirmed' }),
+    ]
+    const { container } = inLang(null, tab())
+    expect(await screen.findByText('fără telefon')).toBeInTheDocument()
+    // Control pozitiv: telefonul real e tot un link `tel:`; santinela nu.
+    const links = [...container.querySelectorAll('a[href^="tel:"]')].map((a) => a.getAttribute('href'))
+    expect(links).toEqual(['tel:+40722111222'])
+    expect(screen.getByRole('button', { name: 'Walk-in' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Rezervare la telefon' }))
+    expect(await screen.findByRole('dialog', { name: 'Rezervare la telefon' })).toBeInTheDocument()
+  })
+
+  it('RV16 lotul C2e: butoanele și „fără telefon” în engleză', async () => {
+    h.reservations = [resv({ id: 'np', customer_phone: '—', status: 'confirmed' })]
+    inLang('en', tab())
+    expect(await screen.findByText('no phone')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Phone reservation' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Walk-in' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next 7 days' })).toBeInTheDocument()
   })
 })

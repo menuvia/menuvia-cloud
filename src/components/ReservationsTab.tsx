@@ -1,6 +1,6 @@
 // Reservations admin tab — list, filter, status flow + settings card.
 // Owner/manager only (RLS).
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { D } from '../lib/constants'
 import { supabase } from '../lib/supabase'
@@ -33,6 +33,11 @@ import {
 } from '../lib/reservationsLang'
 import { activeRangePreset } from '../lib/reservationRanges'
 import { DEFAULT_RESTAURANT_TZ, isoToZonedYMD } from '../lib/dates'
+import { isDialablePhone, isNoPhone, type StaffReservationSource } from '../lib/staffReservation'
+
+// Formularul de rezervare al personalului (lotul C2e, mig 340): LENEȘ — aduce
+// PhoneInput + publicMenuStrings, care nu trebuie să încarce fila de la început.
+const StaffReservationSheet = lazy(() => import('./StaffReservationSheet'))
 
 // Cheia de telefon pentru badge-ul de recidivist — ACEEAȘI normalizare ca
 // get_reservation_no_show_counts (mig 234) și rate-limit-ul din mig 115/129:
@@ -99,6 +104,7 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
   const { lang: uiLang } = useUiLang()
   const { range, setToday, setTomorrow, setWeek, setSpecificDate } = useDateRange(timeZone)
   const [pendingOnly, setPendingOnly] = useState(false)
+  const [addSource, setAddSource] = useState<StaffReservationSource | null>(null)
   const { reservations, loading, error, refetch, updateStatus } = useReservations(
     restaurantId,
     range,
@@ -206,7 +212,28 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
         <div style={{ fontSize: 13, color: D.t2 }}>
           {reservationCountT(rv, 'count_inRange', filtered.length)}
         </div>
+        {/* Rezervare la telefon / walk-in introdusă de personal (lotul C2e). */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <AddButton onClick={() => setAddSource('phone')}>{rv.t('add_phone')}</AddButton>
+          <AddButton onClick={() => setAddSource('walk_in')}>{rv.t('add_walkIn')}</AddButton>
+        </div>
       </div>
+
+      {addSource && (
+        <Suspense fallback={null}>
+          <StaffReservationSheet
+            restaurantId={restaurantId}
+            timeZone={timeZone}
+            source={addSource}
+            onClose={() => setAddSource(null)}
+            onCreated={() => {
+              setAddSource(null)
+              // Realtime aduce rândul nou; refetch-ul acoperă un canal căzut.
+              void refetch()
+            }}
+          />
+        </Suspense>
+      )}
 
       <GoogleLinkCard restaurantId={restaurantId} />
 
@@ -441,6 +468,32 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
 
       <SettingsSection restaurantId={restaurantId} />
     </div>
+  )
+}
+
+function AddButton({ children, onClick }: { children: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="pressable"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        minHeight: 44,
+        padding: '8px 14px',
+        border: `1px solid ${D.gold}`,
+        borderRadius: 10,
+        background: D.s2,
+        color: D.t1,
+        cursor: 'pointer',
+        fontSize: 13,
+        fontWeight: 600,
+      }}
+    >
+      <Icon name="plus" size={15} />
+      {children}
+    </button>
   )
 }
 
@@ -717,23 +770,32 @@ function ReservationCard({
           marginBottom: 10,
         }}
       >
-        <a
-          href={'tel:' + r.customer_phone}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            color: D.t2,
-            textDecoration: 'none',
-            // flexWrap mută doar item-uri ÎNTREGI pe rândul următor; valorile
-            // lungi neîntrerupte (email) au nevoie și de break la nivel de item.
-            overflowWrap: 'anywhere',
-            minWidth: 0,
-          }}
-        >
-          <Icon name="phone" size={13} />
-          {r.customer_phone}
-        </a>
+        {/* Santinela „fără telefon” (mig 340) și pseudonimizarea (280) n-au
+            cifre: nu se randează ca `tel:` (ar suna la „—”). */}
+        {isDialablePhone(r.customer_phone) ? (
+          <a
+            href={'tel:' + r.customer_phone}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              color: D.t2,
+              textDecoration: 'none',
+              // flexWrap mută doar item-uri ÎNTREGI pe rândul următor; valorile
+              // lungi neîntrerupte (email) au nevoie și de break la nivel de item.
+              overflowWrap: 'anywhere',
+              minWidth: 0,
+            }}
+          >
+            <Icon name="phone" size={13} />
+            {r.customer_phone}
+          </a>
+        ) : (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: D.t3 }}>
+            <Icon name="phone" size={13} />
+            {isNoPhone(r.customer_phone) ? rv.t('noPhone') : r.customer_phone}
+          </span>
+        )}
         {r.customer_email && (
           <a
             href={'mailto:' + r.customer_email}

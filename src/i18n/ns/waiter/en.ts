@@ -70,6 +70,10 @@ const en: Translation<typeof ro> = {
   resv_noShowConfirm: 'Mark as a no-show?',
   resv_tablesError: 'We couldn’t load the table list: {error}',
   resv_tablesErrorFallback: 'We couldn’t load the tables.',
+  resv_addPhone: 'Phone reservation',
+  resv_addWalkIn: 'Walk-in',
+  resv_noPhone: 'no phone',
+  resv_titleEmpty: 'Today’s reservations',
 
   section_ready: 'Ready to serve',
   section_calls: 'Waiter calls',

@@ -74,6 +74,10 @@ const de: Translation<typeof ro> = {
   resv_noShowConfirm: 'Als No-Show markieren?',
   resv_tablesError: 'Die Tischliste konnte nicht geladen werden: {error}',
   resv_tablesErrorFallback: 'Die Tische konnten nicht geladen werden.',
+  resv_addPhone: 'Telefonreservierung',
+  resv_addWalkIn: 'Walk-in',
+  resv_noPhone: 'ohne Telefon',
+  resv_titleEmpty: 'Reservierungen heute',
 
   section_ready: 'Bereit zum Servieren',
   section_calls: 'Service-Rufe',
