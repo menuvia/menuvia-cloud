@@ -29,6 +29,7 @@ import { useInView, revealStyle } from '../lib/motion'
 import type { ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useToast } from '../components/ui/useToast'
+import { alpha } from '../lib/color'
 // OPT-10: sheet-urile/modalele condiționale sunt lazy (pattern QrMenuPage) —
 // ~2.000+ LOC amânate din chunk-ul inițial al paginii de ospătar. WaiterEntry
 // rămâne static (partajează ModifierSheet, folosit imediat la comanda nouă).
@@ -116,7 +117,7 @@ function SectionHeading({
       </span>
       <span
         style={{
-          background: `${color}1F`,
+          background: alpha(color, 12),
           color,
           borderRadius: 20,
           padding: '1px 8px',

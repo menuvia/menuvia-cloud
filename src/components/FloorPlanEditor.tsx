@@ -11,6 +11,7 @@ import type { StringKey } from '../i18n/core'
 import { floorplanNs } from '../i18n/ns/floorplan'
 import { commonNs } from '../i18n/ns/common'
 import type floorplanRo from '../i18n/ns/floorplan/ro'
+import { alpha } from '../lib/color'
 // Tipurile + constantele canvas trăiesc acum în lib/floorPlan.ts (partajate cu
 // vizualizatorul public FloorPlanViewer). Re-exportăm FloorLayout ca importurile
 // existente (`import type { FloorLayout } from '../components/FloorPlanEditor'`)
@@ -119,7 +120,7 @@ const navBtn = (active: boolean, mobile = false): React.CSSProperties => ({
   padding: '8px 11px',
   // Țintă touch ≥44px pe mobil (WCAG 2.5.5); pe desktop rămâne compact.
   minHeight: mobile ? 44 : undefined,
-  border: `1px solid ${active ? D.gold + '44' : D.border}`,
+  border: `1px solid ${active ? alpha(D.gold, 27) : D.border}`,
   borderRadius: 8,
   cursor: 'pointer',
   background: active ? D.goldA : 'transparent',
@@ -138,7 +139,7 @@ const navBtn = (active: boolean, mobile = false): React.CSSProperties => ({
 // vizibilă. Nu afectează elementele care au deja boxShadow propriu.
 const focusRing = {
   onFocus: (e: React.FocusEvent<HTMLElement>) => {
-    e.currentTarget.style.boxShadow = `0 0 0 2px ${D.gold}55`
+    e.currentTarget.style.boxShadow = `0 0 0 2px ${alpha(D.gold, 33)}`
   },
   onBlur: (e: React.FocusEvent<HTMLElement>) => {
     e.currentTarget.style.boxShadow = ''
@@ -831,7 +832,7 @@ export default function FloorPlanEditor({
                       fontSize: '0.72rem',
                       background: seats === n ? D.goldA : D.s3,
                       color: seats === n ? D.goldL : D.t2,
-                      border: `1px solid ${seats === n ? D.gold + '44' : D.border}`,
+                      border: `1px solid ${seats === n ? alpha(D.gold, 27) : D.border}`,
                     })}
                     {...focusRing}
                   >
@@ -1003,7 +1004,7 @@ export default function FloorPlanEditor({
               // modul 'select'.
               touchAction: tool !== 'select' && !live ? 'none' : undefined,
               background: showGrid
-                ? `linear-gradient(${D.t1}04 1px, transparent 1px), linear-gradient(90deg, ${D.t1}04 1px, transparent 1px), ${D.bg}`
+                ? `linear-gradient(${alpha(D.t1, 2)} 1px, transparent 1px), linear-gradient(90deg, ${alpha(D.t1, 2)} 1px, transparent 1px), ${D.bg}`
                 : D.bg,
               backgroundSize: showGrid ? `${GRID}px ${GRID}px` : undefined,
             }}
@@ -1034,7 +1035,7 @@ export default function FloorPlanEditor({
                   height: z.h,
                   borderRadius: 10,
                   background: D.goldA,
-                  border: `1px dashed ${D.gold}33`,
+                  border: `1px dashed ${alpha(D.gold, 20)}`,
                   display: 'flex',
                   alignItems: 'flex-start',
                   padding: 6,
@@ -1116,7 +1117,7 @@ export default function FloorPlanEditor({
                   top: Math.min(zoneDraw.y1, zoneDraw.y2),
                   width: Math.abs(zoneDraw.x2 - zoneDraw.x1),
                   height: Math.abs(zoneDraw.y2 - zoneDraw.y1),
-                  border: `2px dashed ${D.gold}44`,
+                  border: `2px dashed ${alpha(D.gold, 27)}`,
                   borderRadius: 10,
                   background: D.goldA,
                   pointerEvents: 'none',
@@ -1207,7 +1208,7 @@ export default function FloorPlanEditor({
                     width: t.w,
                     height: t.h,
                     borderRadius: t.shape === 'round' ? '50%' : t.shape === 'square' ? 10 : 8,
-                    background: live ? st.bg + '18' : isSel ? D.goldA : `${D.t1}06`,
+                    background: live ? alpha(st.bg, 9) : isSel ? D.goldA : alpha(D.t1, 2),
                     border: `2px solid ${live ? st.bg : isSel ? D.gold : D.border}`,
                     boxShadow: live ? st.glow : isSel ? `0 0 14px ${D.goldA}` : 'none',
                     display: 'flex',

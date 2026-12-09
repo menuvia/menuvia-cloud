@@ -60,6 +60,7 @@ import { kitchenNs } from '../i18n/ns/kitchen'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { elapsedT } from '../i18n/elapsed'
+import { alpha } from '../lib/color'
 // Panoul „Epuizate” (mig 313): încărcat doar la deschidere.
 const StaffSoldOutSheet = lazy(() => import('../components/StaffSoldOutSheet'))
 // Dialogul de anulare al ospătarului (lotul C3a, doar owner/manager): același
@@ -163,9 +164,9 @@ function ElapsedTimer({ createdAt }: { createdAt: string }) {
         display: 'inline-flex',
         alignItems: 'center',
         gap: 5,
-        background: calm ? D.s3 : `${color}1F`,
+        background: calm ? D.s3 : alpha(color, 12),
         color: calm ? D.t2 : color,
-        border: `1px solid ${calm ? D.border : `${color}55`}`,
+        border: `1px solid ${calm ? D.border : alpha(color, 33)}`,
         borderRadius: 10,
         padding: '5px 10px',
         fontSize: 18,
@@ -289,9 +290,9 @@ const OrderCard = memo(function OrderCard({
         : level === 'warn'
           ? D.amberA
           : D.s2,
-    // `color-mix`, nu `${accent}99`: un sufix de alfa lipit de un `var(...)` e
-    // CSS invalid — bordura de urgență dispărea tăcut (lotul V).
-    border: `1.5px solid ${accent != null ? `color-mix(in srgb, ${accent} 60%, transparent)` : D.s3}`,
+    // `alpha` (color-mix), nu un sufix de alfa lipit de un `var(...)` — CSS
+    // invalid, bordura de urgență dispărea tăcut (lotul V).
+    border: `1.5px solid ${accent != null ? alpha(accent, 60) : D.s3}`,
     boxShadow: level === 'late' ? `0 0 0 1px ${D.redBorder}, 0 4px 16px ${D.redA}` : 'none',
     borderRadius: 12,
     padding: 16,

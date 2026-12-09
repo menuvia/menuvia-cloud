@@ -10,6 +10,7 @@ import { ActionErrorNote } from './ActionErrorNote'
 import { OrderLineDetails } from './OrderLineDetails'
 import { useT } from '../i18n/useT'
 import { ordersNs } from '../i18n/ns/orders'
+import { alpha } from '../lib/color'
 
 interface ReadyOrderCardProps {
   order: Order
@@ -33,7 +34,7 @@ function ReadyOrderCardInner({
         className="hover-lift"
         style={{
           background: D.greenA,
-          border: `1px solid ${D.green}55`,
+          border: `1px solid ${alpha(D.green, 33)}`,
           borderRadius: 12,
           padding: 16,
           display: 'flex',

@@ -53,6 +53,7 @@ import { staffLocale } from '../i18n/format'
 import { describeStaffError } from '../i18n/staffErrors'
 import { reportsNs } from '../i18n/ns/reports'
 import { commonNs } from '../i18n/ns/common'
+import { alpha } from '../lib/color'
 
 // Pagina unei interogări PostgREST (`fetchAllPages` din `load`).
 interface PageResult<T> {
@@ -137,7 +138,7 @@ const btn = (active?: boolean): React.CSSProperties => ({
   fontSize: '0.8rem',
   fontFamily: 'DM Sans,sans-serif',
   fontWeight: active ? 600 : 400,
-  border: `1px solid ${active ? D.gold + '55' : D.border}`,
+  border: `1px solid ${active ? alpha(D.gold, 33) : D.border}`,
   borderRadius: 8,
   cursor: 'pointer',
   outline: 'none',

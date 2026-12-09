@@ -108,6 +108,33 @@ function alphaSuffixes(src) {
   return stripComments(src).match(ALPHA_SUFFIX_RE) || []
 }
 
+// Forma GENERALĂ a sufixului de alfa (lotul V2, dec 2026): ORICE expresie
+// interpolată urmată de două cifre hex (`${color}1F`, `${a ? D.x : D.y}44`,
+// inclusiv imbricat `${c ? `${x}55` : y}`) și ORICE identificator concatenat cu
+// un șir de două cifre hex (`meta.color + '55'`). ALPHA_SUFFIX_RE de mai sus
+// vede doar `D.x` scris direct — un alias (`const color = D.red`) îi scăpa, așa
+// că `${color}1F` din KitchenPage trecea de clichetul unui fișier „migrat".
+// Întoarce textul potrivit (`${color}1F`, `D.red + '22'`).
+const ALPHA_ANY_RE = /\$\{((?:[^{}`]|`[^`]*`)*)\}([0-9a-fA-F]{2})(?![\w])|([A-Za-z_][\w.]*)\s*\+\s*['"]([0-9a-fA-F]{2})['"]/g
+
+function alphaAny(src) {
+  const out = []
+  for (const line of stripComments(src).split('\n')) {
+    for (const m of line.matchAll(ALPHA_ANY_RE)) {
+      out.push(m[0])
+      // potrivirea exterioară poate ascunde una imbricată (`${c ? `${x}55` : y}`)
+      if (m[1] && /`/.test(m[1])) out.push(...alphaAny(m[1].replace(/^[^`]*`|`[^`]*$/g, '')))
+    }
+  }
+  return out
+}
+
+// `color-mix(` scris de mână: mecanismul are o singură sursă, `alpha()` din
+// src/lib/color.ts.
+function colorMixLiterals(src) {
+  return stripComments(src).match(/color-mix\(/g) || []
+}
+
 // ── Butoane stilizate de mână ───────────────────────────────────────────
 /**
  * Câte taguri `<button …>` au `style=` între atributele lor (și forma pe mai
@@ -284,6 +311,8 @@ module.exports = {
   hexColors,
   fnColors,
   alphaSuffixes,
+  alphaAny,
+  colorMixLiterals,
   styledButtons,
   coloredButtons,
   visibleTexts,

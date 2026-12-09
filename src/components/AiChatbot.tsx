@@ -21,6 +21,7 @@ import { describeStaffError } from '../i18n/staffErrors'
 import { assistantNs } from '../i18n/ns/assistant'
 import { commonNs } from '../i18n/ns/common'
 import { useUiLang } from '../i18n/UiLangContext'
+import { alpha } from '../lib/color'
 
 // ── Protocolul de acțiuni ────────────────────────────────────
 type AiAction =
@@ -349,7 +350,7 @@ function AiChatbotPanel({
               style={{
                 maxWidth: '85%',
                 background: t.role === 'user' ? D.goldA : D.s2,
-                border: `1px solid ${t.role === 'user' ? D.gold + '44' : D.border}`,
+                border: `1px solid ${t.role === 'user' ? alpha(D.gold, 27) : D.border}`,
                 color: D.t1,
                 borderRadius: 12,
                 padding: '9px 13px',
@@ -381,7 +382,7 @@ function AiChatbotPanel({
           </div>
         )}
         {error && (
-          <div style={{ background: D.redA, border: `1px solid ${D.red}44`, color: D.red, borderRadius: 9, padding: '9px 12px', fontSize: '0.82rem' }}>
+          <div style={{ background: D.redA, border: `1px solid ${alpha(D.red, 27)}`, color: D.red, borderRadius: 9, padding: '9px 12px', fontSize: '0.82rem' }}>
             {describeAiError(error.cause, ta, tc, ta.t('err_chat'))}
           </div>
         )}
@@ -443,7 +444,7 @@ function ActionCard({
   const done = pending.status !== 'pending'
 
   return (
-    <div style={{ width: '100%', maxWidth: '95%', background: D.s2, border: `1px solid ${pending.status === 'applied' ? D.green + '55' : pending.status === 'error' ? D.red + '55' : D.gold + '44'}`, borderRadius: 12, padding: 12 }}>
+    <div style={{ width: '100%', maxWidth: '95%', background: D.s2, border: `1px solid ${pending.status === 'applied' ? alpha(D.green, 33) : pending.status === 'error' ? alpha(D.red, 33) : alpha(D.gold, 27)}`, borderRadius: 12, padding: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
         <span style={{ fontSize: '0.7rem', fontWeight: 700, color: D.gold, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{ta.t(ACTION_LABEL_KEY[a.type])}</span>
         {pending.status === 'applied' && <span style={{ fontSize: '0.72rem', color: D.green }}>{ta.t('status_applied')}</span>}
