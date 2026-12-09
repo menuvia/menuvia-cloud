@@ -10,6 +10,8 @@ import {
   updateOrderItems,
   fetchOrderById,
   describeEditOrderError,
+  isServedNewRoundError,
+  servedLineCap,
   MAX_LINE_QTY,
   type Order,
   type CartItem,
@@ -27,6 +29,10 @@ interface Props {
   order: Order
   onClose: () => void
   onSaved: () => void
+  // mig 341 (lotul C3d): pe o comandă SERVITĂ produsele noi nu se mai adaugă
+  // peste ea — pleacă într-o rundă nouă pe aceeași masă (WaiterEntry cu
+  // `initialTableId`). Omis = fără buton de rundă nouă (doar scădere/scoatere).
+  onNewRound?: (order: Order) => void
 }
 
 // Extindem CartItem local cu flag pentru produse orfane (șterse din meniu).
@@ -100,7 +106,7 @@ function lineTotal(item: EditCartItem, products: ReadonlyMap<string, Product>): 
   return (item.unit_price_snapshot + modD + exD) * item.quantity
 }
 
-export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
+export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: Props) {
   const tr = useT(ordersNs)
   const { t } = tr
   const tc = useT(commonNs)
@@ -128,6 +134,11 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
   // lock). Trimis la save; dacă DB-ul are alt total, alt user a editat între
   // timp → RPC respinge cu mesaj de redeschidere.
   const [baselineTotal, setBaselineTotal] = useState<number>(order.total)
+  // mig 341: comanda a ajuns `served` (prop-ul viu, refetch-ul de la
+  // deschidere sau refuzul serverului) → doar scădere/scoatere; produsele noi
+  // pleacă într-o rundă nouă.
+  const [servedSeen, setServedSeen] = useState(false)
+  const isServed = order.status === 'served' || servedSeen
 
   // Doar cel mai nou fetch al meniului scrie starea (încărcarea inițială și
   // reîmprospătarea de la deschiderea selectorului pot fi suprapuse).
@@ -187,7 +198,10 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
     let cancelled = false
     fetchOrderById(order.id)
       .then((fresh) => {
-        if (cancelled || dirtyRef.current) return
+        if (cancelled) return
+        // Starea contează și pe un coș deja editat: cel servit nu mai crește.
+        if (fresh.status === 'served') setServedSeen(true)
+        if (dirtyRef.current) return
         setCart(orderItemsToCart(fresh))
         setBaselineTotal(fresh.total)
       })
@@ -201,7 +215,8 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
 
   /** Plafonul serverului pe linie: 20, sau cantitatea veche a liniei păstrate. */
   function lineQtyCap(item: EditCartItem): number {
-    return Math.max(MAX_LINE_QTY, item._srcQty ?? 0)
+    const cap = Math.max(MAX_LINE_QTY, item._srcQty ?? 0)
+    return isServed ? servedLineCap(item, cap) : cap
   }
 
   function updateQty(key: string, delta: number): void {
@@ -263,6 +278,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
       // Motivul serverului, în română (ex. „comanda a fost modificată între
       // timp" — lock-ul optimist), nu „Eroare la salvare" generic.
       setSubmitError(describeEditOrderError(e, tr))
+      if (isServedNewRoundError(e)) setServedSeen(true)
       setSubmitting(false)
     }
   }
@@ -465,26 +481,54 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
             </div>
           )}
 
-          <button
-            onClick={openPicker}
-            disabled={categories.length === 0}
-            style={{
-              marginTop: 16,
-              width: '100%',
-              padding: '12px 0',
-              background: 'transparent',
-              border: `1px dashed ${D.gold}88`,
-              borderRadius: 10,
-              color: D.gold,
-              fontFamily: 'DM Sans, sans-serif',
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: categories.length === 0 ? 'not-allowed' : 'pointer',
-              opacity: categories.length === 0 ? 0.5 : 1,
-            }}
-          >
-            {t('edit_addProduct')}
-          </button>
+          {isServed ? (
+            <>
+              <div style={{ marginTop: 16, fontSize: 12, color: D.t2, lineHeight: 1.45 }}>
+                {t('edit_servedNotice')}
+              </div>
+              {onNewRound && (
+                <button
+                  onClick={() => onNewRound(order)}
+                  style={{
+                    marginTop: 10,
+                    width: '100%',
+                    padding: '12px 0',
+                    background: 'transparent',
+                    border: `1px dashed ${D.gold}88`,
+                    borderRadius: 10,
+                    color: D.gold,
+                    fontFamily: 'DM Sans, sans-serif',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t('edit_newRound')}
+                </button>
+              )}
+            </>
+          ) : (
+            <button
+              onClick={openPicker}
+              disabled={categories.length === 0}
+              style={{
+                marginTop: 16,
+                width: '100%',
+                padding: '12px 0',
+                background: 'transparent',
+                border: `1px dashed ${D.gold}88`,
+                borderRadius: 10,
+                color: D.gold,
+                fontFamily: 'DM Sans, sans-serif',
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: categories.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: categories.length === 0 ? 0.5 : 1,
+              }}
+            >
+              {t('edit_addProduct')}
+            </button>
+          )}
         </div>
 
         {/* Footer */}

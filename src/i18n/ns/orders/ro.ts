@@ -96,6 +96,10 @@ const ro = {
   edit_orphanTitle: 'Produs șters din meniu',
   edit_orphanHint: 'Produs șters din meniu — doar elimină',
   edit_addProduct: '+ Adaugă produs',
+  // mig 341: pe o comandă servită nu se mai adaugă produse — rundă nouă.
+  edit_servedNotice:
+    'Comanda a fost servită: aici poți doar scădea sau scoate produse. Produsele noi pleacă la bucătărie ca rundă nouă.',
+  edit_newRound: '+ Rundă nouă la masă',
   edit_newSubtotal: 'Subtotal nou',
   edit_discountRecalc: '(reducerea de {amount} lei va fi recalculată)',
   edit_saveChanges: 'Salvează modificările',
@@ -124,6 +128,8 @@ const ro = {
   edit_errKeepOnly: 'Poți păstra doar cantitatea deja comandată.',
   edit_errPartialPayments: 'Comanda are plăți înregistrate și nu mai poate fi editată.',
   edit_errTerminal: 'Comanda e deja finalizată și nu mai poate fi editată.',
+  edit_errServedNewRound:
+    'Comanda a fost deja servită. Produsele noi se trimit ca rundă nouă: „+ Rundă nouă la masă”.',
   edit_errRole: 'Rolul tău nu permite editarea comenzii.',
   edit_errNotFound: 'Comanda nu mai există.',
   edit_errProductGone:
