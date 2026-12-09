@@ -18,7 +18,7 @@ import { BridgeOfflineBanner } from '../components/BridgeOfflineBanner'
 import { planSurface } from '../lib/planSurface'
 import { useReservations, type Reservation } from '../hooks/useReservations'
 import { useRestaurantModules } from '../hooks/useRestaurantModules'
-import { isUnarrived, waiterReservationsView } from '../lib/waiterReservations'
+import { isUnarrived, takenTablesFor, waiterReservationsView } from '../lib/waiterReservations'
 import { confirm as confirmDialog } from '../components/ui/confirm'
 import { useOfflineOrderQueue } from '../hooks/useOfflineOrderQueue'
 import { useAudioUnlock } from '../hooks/useAudioUnlock'
@@ -459,9 +459,10 @@ export default function WaiterPage() {
   // Garda de dublu-tap ține doar `STAFF_TAP_GUARD_MS`, dar „Așezat” e OPTIMIST
   // (useReservations.seat pune `seated` înaintea răspunsului), deci
   // „Finalizează” apare înainte ca așezarea să fie confirmată. Un tap pe el cu
-  // cererea încă în aer ar trece: ospătarul nu poate schimba masa (mig 143,
-  // `waiter_field_locked`), dar poate trece statusul direct în `completed` —
-  // rezervarea s-ar încheia deși așezarea a eșuat. De aceea „Finalizează” stă
+  // cererea încă în aer ar trece: masa se alege DOAR prin `seat_reservation`
+  // (mig 343; UPDATE-ul direct al ospătarului rămâne blocat pe coloane de 143),
+  // dar statusul poate trece direct în `completed` — rezervarea s-ar încheia
+  // deși așezarea a eșuat. De aceea „Finalizează” stă
   // blocat pe rezervarea respectivă până când cererea de așezare se termină,
   // indiferent de rezultat. Ref-ul blochează sincron; starea doar randează.
   const seatingReservationsRef = useRef<Set<string>>(new Set())
@@ -478,13 +479,22 @@ export default function WaiterPage() {
       try {
         await seatReservation(r.id, tableId)
       } catch (e: unknown) {
-        toast.error(describeStaffError(e, tc))
+        // Refuzurile lui `seat_reservation` (mig 343) vin pe HINT, traduse aici.
+        toast.error(
+          describeStaffError(e, tc, {
+            hints: {
+              table_unavailable: tw.t('resv_err_tableTaken'),
+              table_invalid: tw.t('resv_err_tableInvalid'),
+              reservation_not_seatable: tw.t('resv_err_notSeatable'),
+            },
+          }),
+        )
       } finally {
         seatingReservationsRef.current.delete(r.id)
         setSeatingReservationIds(new Set(seatingReservationsRef.current))
       }
     },
-    [seatReservation, tapGuard, toast, tc],
+    [seatReservation, tapGuard, toast, tc, tw],
   )
   const handleFinishReservation = useCallback(
     (r: Reservation): void => {
@@ -528,6 +538,17 @@ export default function WaiterPage() {
       ),
     [reservations],
   )
+
+  // Mesele ocupate pentru fiecare rezervare nesosită (mig 343): calculate pe
+  // TOATĂ lista zilei — inclusiv `completed`, care ține masa pe intervalul ei
+  // exact ca EXCLUDE-ul 121/289. Serverul rămâne autoritatea.
+  const takenTables = useMemo<TakenTables>(() => {
+    const out: TakenTables = {}
+    for (const r of reservations) {
+      if (isUnarrived(r.status)) out[r.id] = takenTablesFor(r, reservations)
+    }
+    return out
+  }, [reservations])
 
   // Mese disponibile pentru alocare manuală la așezare
   const [tables, setTables] = useState<{ id: string; name: string; seats: number | null }[]>([])
@@ -1541,6 +1562,7 @@ export default function WaiterPage() {
             tables={tables}
             timeZone={localTz}
             seatTablePick={seatTablePick}
+            takenTables={takenTables}
             onPickTable={handlePickSeatTable}
             onSeat={(r, tableId) => void handleSeatReservation(r, tableId)}
             onNoShow={handleNoShowReservation}
@@ -1734,12 +1756,17 @@ interface SeatTable {
   seats: number | null
 }
 
+/** rezervare → id-urile meselor ocupate pentru ea (mig 343). Alias numit, ca
+ *  props-ul să nu se termine în `>` (fals pozitiv al scanerului SK5). */
+type TakenTables = Record<string, readonly string[]>
+
 interface WaiterReservationsSectionProps {
   /** Rezervările ACTIVE ale zilei (nesosite + așezate). */
   reservations: readonly Reservation[]
   tables: readonly SeatTable[]
   timeZone: string
   seatTablePick: Record<string, string>
+  takenTables: TakenTables
   onPickTable: (reservationId: string, tableId: string) => void
   onSeat: (r: Reservation, tableId: string) => void
   onNoShow: (r: Reservation) => void
@@ -1756,6 +1783,7 @@ function WaiterReservationsSection({
   tables,
   timeZone,
   seatTablePick,
+  takenTables,
   onPickTable,
   onSeat,
   onNoShow,
@@ -1933,12 +1961,17 @@ function WaiterReservationsSection({
                   // O singură sursă de adevăr pentru pickul de masă:
                   // pickul manual al ospătarului, fallback la masa pre-alocată.
                   const pick = seatTablePick[r.id] ?? r.table_id ?? ''
-                  const canSeat = pick.length > 0
+                  // Mig 343: ospătarul poate alege ORICE masă liberă; cele
+                  // ocupate de alte rezervări pe același interval apar
+                  // dezactivate (serverul le-ar refuza cu `table_unavailable`).
+                  const taken = takenTables[r.id] ?? []
+                  const canSeat = pick.length > 0 && !taken.includes(pick)
                   return (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
                       <select
                         value={pick}
                         onChange={(e) => onPickTable(r.id, e.target.value)}
+                        aria-label={tw.t('resv_pickTableLabel', { name: r.customer_name })}
                         style={{
                           flex: '0 0 auto',
                           maxWidth: 120,
@@ -1951,12 +1984,16 @@ function WaiterReservationsSection({
                         }}
                       >
                         <option value="">{tw.t('resv_pickTable')}</option>
-                        {tables.map((tb) => (
-                          <option key={tb.id} value={tb.id}>
-                            {tb.name}
-                            {tb.seats ? ` (${tb.seats})` : ''}
-                          </option>
-                        ))}
+                        {tables.map((tb) => {
+                          const isTaken = taken.includes(tb.id)
+                          return (
+                            <option key={tb.id} value={tb.id} disabled={isTaken}>
+                              {tb.name}
+                              {tb.seats ? ` (${tb.seats})` : ''}
+                              {isTaken ? tw.t('resv_tableTakenSuffix') : ''}
+                            </option>
+                          )
+                        })}
                       </select>
                       <Button
                         variant="primary"

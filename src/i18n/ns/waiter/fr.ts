@@ -86,6 +86,11 @@ const fr: Translation<typeof ro> = {
   resv_noneDue: 'Aucune réservation dans les 2 prochaines heures.',
   resv_finish: 'Terminer',
   resv_noShowDesc: 'Cette action ne peut pas être annulée depuis l’application.',
+  resv_pickTableLabel: 'Table pour {name}',
+  resv_tableTakenSuffix: ' · occupée',
+  resv_err_tableTaken: 'Cette table est occupée par une autre réservation sur le même créneau. Choisissez une autre table.',
+  resv_err_tableInvalid: 'Cette table n’existe plus ou n’est pas active. Rechargez la liste des tables.',
+  resv_err_notSeatable: 'Cette réservation ne peut plus être marquée comme installée (annulée ou terminée).',
 
   section_ready: 'Prêtes à servir',
   section_calls: 'Appels serveur',

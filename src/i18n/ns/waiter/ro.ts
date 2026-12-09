@@ -117,6 +117,12 @@ const ro = {
   // Rezervarea așezată se încheie (seated → completed, permis de mig 143).
   resv_finish: 'Finalizează',
   resv_noShowDesc: 'Acțiunea nu poate fi anulată din aplicație.',
+  // Mig 343: ospătarul alege masa la „Așezat”; refuzurile serverului pe hint.
+  resv_pickTableLabel: 'Masa pentru {name}',
+  resv_tableTakenSuffix: ' · ocupată',
+  resv_err_tableTaken: 'Masa aleasă e ocupată de altă rezervare în același interval. Alege altă masă.',
+  resv_err_tableInvalid: 'Masa aleasă nu mai există sau nu e activă. Reîncarcă lista meselor.',
+  resv_err_notSeatable: 'Rezervarea nu mai poate fi marcată ca așezată (a fost anulată sau încheiată).',
 
   // ── Secțiunile listei ──
   section_ready: 'Gata de servit',

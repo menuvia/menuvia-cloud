@@ -76,6 +76,11 @@ const en: Translation<typeof ro> = {
   resv_noneDue: 'No reservations in the next 2 hours.',
   resv_finish: 'Complete',
   resv_noShowDesc: 'This can’t be undone from the app.',
+  resv_pickTableLabel: 'Table for {name}',
+  resv_tableTakenSuffix: ' · taken',
+  resv_err_tableTaken: 'That table is taken by another reservation at the same time. Choose another table.',
+  resv_err_tableInvalid: 'That table no longer exists or isn’t active. Reload the table list.',
+  resv_err_notSeatable: 'This reservation can no longer be marked as seated (it was cancelled or completed).',
 
   section_ready: 'Ready to serve',
   section_calls: 'Waiter calls',

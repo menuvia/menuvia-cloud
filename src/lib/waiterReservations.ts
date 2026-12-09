@@ -71,3 +71,44 @@ export function waiterReservationsView<R extends ReservationLike>(
   const next = unarrived.find((r) => at(r) >= nowMs) ?? null
   return { due, all, next }
 }
+
+// ── Mesele ocupate la „Așezat” (mig 343) ──────────────────────────────────────
+// Ospătarul alege masa la sosire (`seat_reservation`). Serverul e autoritatea
+// (refuz `table_unavailable`), dar selectorul nu are voie să ofere ca liberă o
+// masă pe care serverul o va refuza: aici se oglindește EXACT predicatul
+// constrângerii `excl_reservations_no_overlap` (121 → 289) — aceeași masă, alt
+// rând, status în afara lui cancelled/no_show/expired, intervale `[)`
+// suprapuse. `completed` blochează (ca în constrângere).
+
+/** Statusurile care NU țin masa ocupată (predicatul EXCLUDE-ului, mig 289). */
+export const NON_BLOCKING_RESERVATION_STATUSES: readonly ReservationStatus[] = [
+  'cancelled',
+  'no_show',
+  'expired',
+]
+
+interface SeatConflictLike {
+  id: string
+  table_id: string | null
+  status: ReservationStatus
+  starts_at: string
+  ends_at: string
+}
+
+/** Id-urile meselor pe care `target` NU poate fi așezată (ocupate de alte rezervări). */
+export function takenTablesFor<R extends SeatConflictLike>(target: R, all: readonly R[]): string[] {
+  const s = Date.parse(target.starts_at)
+  const e = Date.parse(target.ends_at)
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return []
+  const out = new Set<string>()
+  for (const r of all) {
+    if (r.id === target.id || r.table_id == null) continue
+    if (NON_BLOCKING_RESERVATION_STATUSES.includes(r.status)) continue
+    const rs = Date.parse(r.starts_at)
+    const re = Date.parse(r.ends_at)
+    if (!Number.isFinite(rs) || !Number.isFinite(re)) continue
+    // `[)`: una care începe EXACT la sfârșitul celeilalte nu se suprapune.
+    if (rs < e && s < re) out.add(r.table_id)
+  }
+  return [...out]
+}

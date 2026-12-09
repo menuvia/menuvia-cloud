@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { pickAllowed } from '../lib/sanitize'
 import { playSound } from '../lib/utils'
-import { buildStaleReservationsFilter } from '../lib/reservations'
+import { buildStaleReservationsFilter, seatReservationOnTable } from '../lib/reservations'
 import { reservationDayRange, reservationPresets } from '../lib/reservationRanges'
 
 export type ReservationStatus =
@@ -245,7 +245,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     [fetchReservations],
   )
 
-  // Combinat: alocă masa + marchează seated într-un singur update (evită
+  // Combinat: alocă masa + marchează seated într-un singur apel (evită
   // 2 round-trips și starea intermediară). Folosit de ospătar la sosire.
   // `tableId` e OBLIGATORIU non-null la apel — semantica „seated" cere masă;
   // caller-ul (WaiterPage) blochează butonul când nu există masă selectată.
@@ -255,10 +255,13 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       const patch = { status: 'seated' as ReservationStatus, table_id: tableId }
       const prev = reservations
       setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
-      const { error: e } = await supabase.from('reservations').update(patch).eq('id', id)
-      if (e) {
+      try {
+        // Mig 343: RPC-ul `seat_reservation` (ospătarul poate alege masa);
+        // eroarea păstrează `hint`-ul, pe care WaiterPage îl traduce.
+        await seatReservationOnTable(id, tableId)
+      } catch (e: unknown) {
         setReservations(prev)
-        throw new Error(e.message)
+        throw e
       }
     },
     [reservations],

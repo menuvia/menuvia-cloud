@@ -80,6 +80,11 @@ const de: Translation<typeof ro> = {
   resv_noneDue: 'Keine Reservierungen in den nächsten 2 Stunden.',
   resv_finish: 'Abschließen',
   resv_noShowDesc: 'Diese Aktion kann in der App nicht rückgängig gemacht werden.',
+  resv_pickTableLabel: 'Tisch für {name}',
+  resv_tableTakenSuffix: ' · belegt',
+  resv_err_tableTaken: 'Dieser Tisch ist zur selben Zeit durch eine andere Reservierung belegt. Wählen Sie einen anderen Tisch.',
+  resv_err_tableInvalid: 'Dieser Tisch existiert nicht mehr oder ist nicht aktiv. Laden Sie die Tischliste neu.',
+  resv_err_notSeatable: 'Diese Reservierung kann nicht mehr als platziert markiert werden (storniert oder abgeschlossen).',
 
   section_ready: 'Bereit zum Servieren',
   section_calls: 'Service-Rufe',
