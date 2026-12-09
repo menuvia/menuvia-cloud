@@ -10,7 +10,8 @@ import {
 } from '../lib/sanitize'
 import { createRestaurant } from '../lib/restaurants'
 import { getFounderView } from '../lib/founder'
-import { zeroRowsAsDenied } from '../lib/userMessages'
+import { zeroRowsAsDenied, MSG_NO_PERMISSION } from '../lib/userMessages'
+import { chunkIds, bulkOutcomeError, type BulkResult } from '../lib/productBulk'
 import { setProductSoldOut, isMissingSoldOutRpc, type SoldOutSource } from '../lib/soldOut'
 
 export interface Restaurant {
@@ -608,6 +609,67 @@ export function useProducts(restaurantId: string | null) {
     return { error: denied }
   }
 
+  // Acțiunile în LOT (lotul C4e): activează/dezactivează, mută în categorie,
+  // șterge. Aceleași căi RLS ca acțiunile pe un singur produs (politica
+  // „products: admin write”, care include și partenerul cu acces acordat —
+  // mig 286), DOAR pe tabela `products`, deci suprafața partenerului nu se
+  // lărgește. Un UPDATE/DELETE per bucată de id-uri (`.in`), nu N cereri;
+  // bucățile pleacă pe rând și lotul se OPREȘTE la prima eroare a serverului
+  // (ex. plafonul de plan pe activare). Un refuz RLS nu dă eroare, ci mai
+  // puține rânduri — numărul scris se compară cu cel cerut. La final lista se
+  // reîncarcă din server: ce s-a aplicat parțial se vede așa cum e.
+  const runBulk = async (
+    ids: readonly string[],
+    write: (chunk: string[]) => PromiseLike<{
+      data: readonly unknown[] | null
+      error: { message: string; code?: string } | null
+    }>,
+  ): Promise<BulkResult> => {
+    let done = 0
+    let serverError: { message: string; code?: string } | null = null
+    for (const chunk of chunkIds(ids)) {
+      const r = await write(chunk)
+      if (r.error) {
+        serverError = r.error
+        break
+      }
+      done += r.data?.length ?? 0
+    }
+    if (ids.length > 0) await load()
+    return {
+      done,
+      requested: ids.length,
+      error: bulkOutcomeError(done, ids.length, serverError, MSG_NO_PERMISSION),
+    }
+  }
+  const bulkSetActive = (ids: readonly string[], active: boolean) =>
+    runBulk(ids, (chunk) =>
+      supabase
+        .from('products')
+        .update({ is_active: active })
+        .eq('restaurant_id', restaurantId)
+        .in('id', chunk)
+        .select('id'),
+    )
+  const bulkMove = (ids: readonly string[], categoryId: string | null) =>
+    runBulk(ids, (chunk) =>
+      supabase
+        .from('products')
+        .update({ category_id: categoryId })
+        .eq('restaurant_id', restaurantId)
+        .in('id', chunk)
+        .select('id'),
+    )
+  const bulkRemove = (ids: readonly string[]) =>
+    runBulk(ids, (chunk) =>
+      supabase
+        .from('products')
+        .delete()
+        .eq('restaurant_id', restaurantId)
+        .in('id', chunk)
+        .select('id'),
+    )
+
   return {
     products,
     loading,
@@ -621,5 +683,8 @@ export function useProducts(restaurantId: string | null) {
     toggleSoldOut,
     toggleDailySpecial,
     reorder,
+    bulkSetActive,
+    bulkMove,
+    bulkRemove,
   }
 }

@@ -286,6 +286,25 @@ const en: Translation<typeof ro> = {
   order_up: 'Move “{name}” up',
   order_down: 'Move “{name}” down',
   order_save: 'Save sort order',
+
+  // ── Bulk actions (lot C4e, ProductBulkBar) ──
+  bulk_toolbar: 'Actions on the selected products',
+  bulk_selectOne: 'Select “{name}”',
+  bulk_selectAll: 'Select all ({n} shown)',
+  bulk_selected: { one: '{n} product selected', other: '{n} products selected' },
+  bulk_activate: 'Activate',
+  bulk_deactivate: 'Deactivate',
+  bulk_moveTo: 'Move to category…',
+  bulk_delete: 'Delete',
+  bulk_clear: 'Clear selection',
+  bulk_deleteTitle: { one: 'Delete {n} product?', other: 'Delete {n} products?' },
+  bulk_deleteDesc: 'The products disappear from the menu and the dashboard. Past orders keep their names. This cannot be undone.',
+  bulk_doneActivated: { one: '✓ {n} product activated', other: '✓ {n} products activated' },
+  bulk_doneDeactivated: { one: '✓ {n} product deactivated', other: '✓ {n} products deactivated' },
+  bulk_doneMoved: { one: '✓ {n} product moved to “{cat}”', other: '✓ {n} products moved to “{cat}”' },
+  bulk_doneDeleted: { one: '✓ {n} product deleted', other: '✓ {n} products deleted' },
+  bulk_partial: 'Only {done} of {total} products were changed.',
+  bulk_err: 'The action on the selected products failed.',
 }
 
 export default en

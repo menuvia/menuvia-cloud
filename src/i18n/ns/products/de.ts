@@ -299,6 +299,25 @@ const de: Translation<typeof ro> = {
   order_up: '„{name}“ nach oben verschieben',
   order_down: '„{name}“ nach unten verschieben',
   order_save: 'Reihenfolge speichern',
+
+  // ── Sammelaktionen (Lot C4e, ProductBulkBar) ──
+  bulk_toolbar: 'Aktionen für die ausgewählten Produkte',
+  bulk_selectOne: '„{name}“ auswählen',
+  bulk_selectAll: 'Alle auswählen ({n} angezeigt)',
+  bulk_selected: { one: '{n} Produkt ausgewählt', other: '{n} Produkte ausgewählt' },
+  bulk_activate: 'Aktivieren',
+  bulk_deactivate: 'Deaktivieren',
+  bulk_moveTo: 'In Kategorie verschieben…',
+  bulk_delete: 'Löschen',
+  bulk_clear: 'Auswahl aufheben',
+  bulk_deleteTitle: { one: '{n} Produkt löschen?', other: '{n} Produkte löschen?' },
+  bulk_deleteDesc: 'Die Produkte verschwinden aus der Speisekarte und dem Dashboard. Frühere Bestellungen behalten ihre Namen. Dies kann nicht rückgängig gemacht werden.',
+  bulk_doneActivated: { one: '✓ {n} Produkt aktiviert', other: '✓ {n} Produkte aktiviert' },
+  bulk_doneDeactivated: { one: '✓ {n} Produkt deaktiviert', other: '✓ {n} Produkte deaktiviert' },
+  bulk_doneMoved: { one: '✓ {n} Produkt nach „{cat}“ verschoben', other: '✓ {n} Produkte nach „{cat}“ verschoben' },
+  bulk_doneDeleted: { one: '✓ {n} Produkt gelöscht', other: '✓ {n} Produkte gelöscht' },
+  bulk_partial: 'Nur {done} von {total} Produkten wurden geändert.',
+  bulk_err: 'Die Aktion für die ausgewählten Produkte ist fehlgeschlagen.',
 }
 
 export default de
