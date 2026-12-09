@@ -11,8 +11,13 @@
 //        „0,995” → 100; o sumă care nu încape într-un întreg sigur de cenți e
 //        NaN, nu Infinity. Mutațiile care pică: `Math.round(n * 100)` readus;
 //        garda `Number.isSafeInteger` scoasă.
+//   DC6  `roundToStoredCents` dă valoarea pe care o PĂSTREAZĂ `numeric(…, 2)`
+//        pentru un număr deja parsat: 0.005 → 0.01, 1.005 → 1.01, 12.345 →
+//        12.35, 0.004 → 0; control pozitiv: 5 și 9.99 rămân neschimbate;
+//        ne-finit → NaN. Mutația care pică: `Math.round(n * 100) / 100` (dă
+//        1.00 și 12.34).
 import { describe, it, expect } from 'vitest'
-import { parseDecimalInput, parseDecimalCents, priceInputText } from '../decimal'
+import { parseDecimalInput, parseDecimalCents, priceInputText, roundToStoredCents } from '../decimal'
 
 describe('parseDecimalInput', () => {
   it('DC1 forme valide', () => {
@@ -68,5 +73,19 @@ describe('parseDecimalInput', () => {
     expect(priceInputText(0)).toBe('')
     expect(priceInputText(null)).toBe('')
     expect(priceInputText(32.5)).toBe('32.5')
+  })
+})
+
+describe('roundToStoredCents', () => {
+  it('DC6 valoarea păstrată de numeric(…, 2), zecimal cu jumătatea în sus', () => {
+    expect(roundToStoredCents(0.005)).toBe(0.01)
+    expect(roundToStoredCents(1.005)).toBe(1.01)
+    expect(roundToStoredCents(12.345)).toBe(12.35)
+    expect(roundToStoredCents(0.004)).toBe(0)
+    expect(roundToStoredCents(5)).toBe(5)
+    expect(roundToStoredCents(9.99)).toBe(9.99)
+    expect(roundToStoredCents(0.1 + 0.2)).toBe(0.3)
+    expect(Number.isNaN(roundToStoredCents(Number.NaN))).toBe(true)
+    expect(Number.isNaN(roundToStoredCents(Number.POSITIVE_INFINITY))).toBe(true)
   })
 })

@@ -19,6 +19,7 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import type { Order } from '../lib/orders'
 import { applyOrderDiscount, removeOrderDiscount, orderSubtotal } from '../lib/orders'
 import { D } from '../lib/constants'
+import { roundToStoredCents } from '../lib/decimal'
 import { useT } from '../i18n/useT'
 import { paymentsNs } from '../i18n/ns/payments'
 import { commonNs } from '../i18n/ns/common'
@@ -74,13 +75,20 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
   const [err, setErr] = useState<string | null>(null)
 
   const numValue = Number(value.replace(',', '.'))
-  const validValue = !isNaN(numValue) && numValue > 0 && (mode === 'amount' || numValue <= 100)
+  // `orders.discount_value` e numeric(10,2): serverul PĂSTREAZĂ valoarea
+  // rotunjită la cenți și calculează totalul din ea (`_refresh_order_totals`,
+  // mig 031). Previzualizarea pornește din aceeași valoare, altfel 0,005 lei
+  // arăta „− 0,01” dar „Total nou: 10,00” (salvat: 9,99). O valoare care se
+  // rotunjește la 0 ar fi respinsă de CHECK-ul `discount_value > 0`.
+  const storedValue = roundToStoredCents(numValue)
+  const validValue =
+    !isNaN(numValue) && numValue > 0 && storedValue > 0 && (mode === 'amount' || numValue <= 100)
 
   const previewDiscount = useMemo(() => {
     if (!validValue) return 0
-    if (mode === 'percent') return Math.round(subtotal * numValue) / 100
-    return Math.min(subtotal, numValue)
-  }, [mode, numValue, validValue, subtotal])
+    if (mode === 'percent') return roundToStoredCents((subtotal * storedValue) / 100)
+    return Math.min(subtotal, storedValue)
+  }, [mode, storedValue, validValue, subtotal])
 
   const previewTotal = Math.max(0, subtotal - previewDiscount)
 

@@ -245,8 +245,9 @@ export default function ModifierSheet({
                         }}
                       >
                         {opt.name}
+                        {/* Semnul și „nimic pe 0” rămân; suma e în forma limbii (M2). */}
                         {opt.price_delta !== 0
-                          ? ` ${opt.price_delta > 0 ? '+' : '−'}${Math.abs(opt.price_delta)}`
+                          ? ` ${opt.price_delta > 0 ? '+' : '−'}${fmt.amount(Math.abs(opt.price_delta))}`
                           : ''}
                       </button>
                     )
@@ -282,7 +283,7 @@ export default function ModifierSheet({
                     >
                       {ex.emoji ? `${ex.emoji} ` : ''}
                       {ex.name}
-                      {ex.price > 0 ? ` +${ex.price}` : ''}
+                      {ex.price > 0 ? ` +${fmt.amount(ex.price)}` : ''}
                     </button>
                   )
                 })}

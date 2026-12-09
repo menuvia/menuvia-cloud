@@ -55,3 +55,20 @@ export function parseDecimalCents(text: string): number | null {
 export function priceInputText(price: number | null | undefined): string {
   return price != null && price !== 0 ? String(price) : ''
 }
+
+/**
+ * Valoarea pe care o PĂSTREAZĂ o coloană `numeric(…, 2)` pentru un număr deja
+ * parsat: rotunjire ZECIMALĂ la cenți, cu jumătatea în sus (aceeași regulă ca
+ * `parseDecimalCents`; pe valori pozitive Postgres rotunjește identic). Folosit
+ * la PREVIZUALIZĂRI care trebuie să dea exact cifra salvată (reducerea fixă de
+ * 0,005 lei e păstrată ca 0,01 → totalul 9,99, nu 10,00). Ne-finit → NaN.
+ */
+export function roundToStoredCents(value: number): number {
+  if (!Number.isFinite(value)) return Number.NaN
+  const sign = value < 0 ? -1 : 1
+  const cents = parseDecimalCents(String(Math.abs(value)))
+  // `String` dă notație exponențială sub 1e-6 / peste 1e21: acolo nu există
+  // un rest de jumătate de cent ambiguu, deci rotunjirea binară e exactă.
+  const c = cents === null || Number.isNaN(cents) ? Math.round(Math.abs(value) * 100) : cents
+  return (sign * c) / 100
+}
