@@ -93,14 +93,14 @@ begin
     -- oaspete QR / pickup, fără cont (QrMenuPage, OrderTracker, PaymentConfirmedScreen)
     ('call_waiter(uuid,text,numeric)'),                 -- lib/orders.ts, QrMenuPage
     ('create_order(uuid,text,uuid,uuid,text,jsonb,uuid,timestamp with time zone,text,text,uuid)'), -- QR + pickup
-    ('get_loyalty_state(uuid,text,text)'),              -- lib/loyalty.ts (rate-limit 258)
+    ('get_loyalty_state(uuid,text,text,text)'),         -- lib/loyalty.ts (rate-limit 258; cod de card 337)
     ('get_menu_by_slug(text)'),                         -- /m/:slug (245)
     ('get_menu_for_restaurant(uuid)'),                  -- meniul pe un RTT (212→253)
     ('get_menu_version(uuid)'),                         -- QrMenuPage la visibilitychange (313): doar un hash, NULL pe local inactiv
     ('get_order_public_status(uuid,uuid)'),             -- OrderTracker
     ('get_restaurant_by_slug(text)'),                   -- proiecție publică (217/219/281)
     ('get_table_payment_public_status(text,uuid,text)'), -- PayTableSheet: „Plătit” doar după server (312); doar {status}, anti-oracle, rate-limit per masă
-    ('loyalty_attach_order(uuid,uuid,text,text)'),      -- lib/loyalty.ts
+    ('loyalty_attach_order(uuid,uuid,text,text,text)'), -- lib/loyalty.ts (cod de card 337)
     ('open_table_session(text)'),                       -- sesiunea de masă QR (088)
     ('public_happy_hour_now(uuid)'),                    -- badge HH pe meniu
     ('record_page_view(uuid,uuid)'),                    -- analytics anon, plafonat (261)

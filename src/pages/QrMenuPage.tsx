@@ -57,8 +57,6 @@ import { addOrMergeCartItem, callWaiter, MAX_LINE_QTY } from '../lib/orders'
 import {
   fetchLoyaltyState,
   attachOrderToLoyalty,
-  getStoredLoyaltyPhone,
-  storeLoyaltyPhone,
   type LoyaltyState,
 } from '../lib/loyalty'
 
@@ -86,6 +84,7 @@ import ProductCard from '../components/menu/ProductCard'
 import ProductGridCard from '../components/menu/ProductGridCard'
 import ProductMinimalRow from '../components/menu/ProductMinimalRow'
 import ProductPhotoCard from '../components/menu/ProductPhotoCard'
+import LoyaltyIdentityForm, { type LoyaltyIdentity } from '../components/LoyaltyIdentityForm'
 import MenuHeader from '../components/menu/MenuHeader'
 import { MenuLoading, MenuError, MenuCatalogEmpty } from '../components/menu/MenuStates'
 
@@ -494,9 +493,12 @@ export default function QrMenuPage({ token }: Props) {
         // Loyalty (mig 226): legăm comanda de cardul de puncte — best-effort,
         // eșecul nu are voie să atingă confirmarea. Punctele se acordă
         // server-side abia la închiderea/plata comenzii.
-        void attachOrderToLoyalty(result.id, ctx.token.id).then((r) => {
+        // Identitatea confirmată în forma de card pleacă EXPLICIT (RESID-15:
+        // un storage care aruncă dădea p_phone/p_short_code null → fără puncte).
+        const lid = loyaltyIdentityRef.current
+        void attachOrderToLoyalty(result.id, ctx.token.id, ctx.restaurant.id, lid?.phone, lid?.code).then((r) => {
           if (r.ok && ctx.token.id) {
-            void fetchLoyaltyState(ctx.token.id).then(setLoyalty)
+            void fetchLoyaltyState(ctx.token.id, ctx.restaurant.id, lid?.code, lid?.phone).then(setLoyalty)
           }
         })
         return
@@ -553,30 +555,25 @@ export default function QrMenuPage({ token }: Props) {
   // null = necunoscut/RPC nedeployat (secțiunea nu se afișează);
   // {enabled:false} = program inactiv/plan sub growth.
   const [loyalty, setLoyalty] = useState<LoyaltyState | null>(null)
-  const [loyaltyPhone, setLoyaltyPhone] = useState(() => getStoredLoyaltyPhone())
-  const [loyaltyPhoneSaved, setLoyaltyPhoneSaved] = useState(false)
+  // Telefon + cod confirmate în LoyaltyIdentityForm, ținute în MEMORIE (nu doar
+  // în localStorage, care poate arunca — RESID-15) pentru legarea comenzii.
+  const loyaltyIdentityRef = useRef<LoyaltyIdentity | null>(null)
 
+  const loyaltyTokenId = ctx?.token.id
+  const loyaltyRestaurantId = ctx?.restaurant.id
   useEffect(() => {
-    if (!ctx?.token.id) return
+    // Codul cardului e per local: la schimbarea mesei/localului identitatea din
+    // memorie nu se mai aplică (fallback-ul pe storage rămâne).
+    loyaltyIdentityRef.current = null
+    if (!loyaltyTokenId || !loyaltyRestaurantId) return
     let cancelled = false
-    void fetchLoyaltyState(ctx.token.id).then((s) => {
+    void fetchLoyaltyState(loyaltyTokenId, loyaltyRestaurantId).then((s) => {
       if (!cancelled) setLoyalty(s)
     })
     return () => {
       cancelled = true
     }
-  }, [ctx?.token.id])
-
-  function saveLoyaltyPhone(): void {
-    const p = loyaltyPhone.trim()
-    if (p.replace(/\D/g, '').length < 8) return
-    storeLoyaltyPhone(p)
-    setLoyaltyPhoneSaved(true)
-    // Re-citim starea cu telefonul — dacă există deja un wallet pe număr
-    // (alt device), punctele lui apar imediat.
-    if (ctx?.token.id) void fetchLoyaltyState(ctx.token.id).then(setLoyalty)
-    setTimeout(() => setLoyaltyPhoneSaved(false), 2500)
-  }
+  }, [loyaltyTokenId, loyaltyRestaurantId])
 
   async function handleRequestBill(tipAmount?: number | null): Promise<void> {
     if (!ctx || requestingBill || billRequested) return
@@ -1158,7 +1155,7 @@ export default function QrMenuPage({ token }: Props) {
 
         {/* Loyalty v1 (mig 226): cardul de puncte — progres spre recompensă,
             cod de arătat staff-ului, telefon opțional (anti-pierdere puncte). */}
-        {loyalty?.enabled && !loyalty.rate_limited && (
+        {ctx && loyalty?.enabled && !loyalty.rate_limited && (
           <div
             style={{
               margin: '16px 0 4px',
@@ -1232,54 +1229,22 @@ export default function QrMenuPage({ token }: Props) {
                 {T(lang, 'loyalty_points_word')} {loyalty.reward_description}.
               </div>
             )}
-            {getStoredLoyaltyPhone() === '' ? (
-              <div style={{ marginTop: 10 }}>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    value={loyaltyPhone}
-                    onChange={(e) => setLoyaltyPhone(e.target.value)}
-                    placeholder={T(lang, 'loyalty_phone_opt')}
-                    aria-label={T(lang, 'loyalty_phone_aria')}
-                    style={{
-                      flex: 1,
-                      minHeight: 40,
-                      padding: '8px 12px',
-                      borderRadius: 10,
-                      border: `1.5px solid ${PUB.border}`,
-                      background: PUB.bg,
-                      color: PUB.text,
-                      // 16px minim: sub 16 iOS face zoom la focus (ux-guest-5).
-                      fontSize: 16,
-                      fontFamily: theme.fonts.body,
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                  <button
-                    onClick={saveLoyaltyPhone}
-                    className="pressable"
-                    style={{
-                      minHeight: 40,
-                      padding: '8px 14px',
-                      borderRadius: 10,
-                      border: `1.5px solid ${PUB.border}`,
-                      background: PUB.surface,
-                      color: PUB.text,
-                      fontSize: 13,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      fontFamily: theme.fonts.body,
-                    }}
-                  >
-                    {loyaltyPhoneSaved ? T(lang, 'saved') : T(lang, 'save')}
-                  </button>
-                </div>
-                <div style={{ fontSize: 11, color: PUB.text3, marginTop: 6, lineHeight: 1.45 }}>
-                  {T(lang, 'loyalty_phone_hint')}
-                </div>
-              </div>
-            ) : null}
+            {/* C8c (mig 337): telefon în E.164 cu confirmare + codul cardului. */}
+            <LoyaltyIdentityForm
+              lang={lang}
+              qrTokenId={ctx.token.id}
+              restaurantId={ctx.restaurant.id}
+              colors={PUB}
+              fontFamily={theme.fonts.body}
+              shortCode={loyalty.short_code ?? null}
+              showCode={!loyalty.reward_available}
+              onState={(s) => {
+                if (s) setLoyalty(s)
+              }}
+              onIdentity={(id) => {
+                loyaltyIdentityRef.current = id
+              }}
+            />
           </div>
         )}
 
