@@ -64,9 +64,6 @@ const fr: Translation<typeof ro> = {
   view_tables: 'État des tables',
 
   resv_title: 'Réservations du jour ({n})',
-  resv_seated: 'INSTALLÉE',
-  resv_confirmed: 'CONFIRMÉE',
-  resv_pending: 'EN ATTENTE',
   resv_party: { one: '{n} personne', many: '{n} de personnes', other: '{n} personnes' },
   resv_atTable: 'Table {table}',
   resv_noTable: 'sans table',
@@ -81,7 +78,6 @@ const fr: Translation<typeof ro> = {
   resv_tablesError: 'Impossible de charger la liste des tables : {error}',
   resv_tablesErrorFallback: 'Impossible de charger les tables.',
 
-  section_ready: 'Prêtes à servir',
   section_calls: 'Appels serveur',
   section_open: 'Toutes les commandes ouvertes',
   group_orders: { one: '{n} commande', many: '{n} de commandes', other: '{n} commandes' },
@@ -155,11 +151,6 @@ const fr: Translation<typeof ro> = {
   loyalty_inactive: 'Le programme de fidélité n’est pas actif.',
   loyalty_err: 'Impossible de vérifier le code. Réessayez.',
 
-  state_bill: 'Demande l’addition',
-  state_calling: 'Appelle le serveur',
-  state_ready: 'À servir',
-  state_occupied: 'Occupée',
-  state_free: 'Libre',
   board_openMin: 'depuis {n} min',
   board_openH: 'depuis {h} h',
   board_openHM: 'depuis {h} h {m} min',

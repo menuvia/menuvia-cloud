@@ -15,8 +15,10 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('../supabase', () => ({ supabase: { rpc: vi.fn() } }))
 
+import commonRo from '../../i18n/ns/common/ro'
+import { makeTranslator } from '../../i18n/core'
+import { reservationStatusLabel } from '../statusLabels'
 import {
-  RESERVATION_STATUS_LABEL,
   STALE_CONFIRMED_HOURS,
   STALE_EXPIRED_DAYS,
   TERMINAL_RESERVATION_STATUSES,
@@ -34,12 +36,15 @@ describe('rezervări expirate (mig 289)', () => {
   })
 
   it('E2: eticheta „Expirată” există și e distinctă de anulată/no-show', () => {
-    expect(RESERVATION_STATUS_LABEL.expired).toBe('Expirată')
-    expect(RESERVATION_STATUS_LABEL.expired).not.toBe(RESERVATION_STATUS_LABEL.cancelled)
-    expect(RESERVATION_STATUS_LABEL.expired).not.toBe(RESERVATION_STATUS_LABEL.no_show)
-    // niciun status fără etichetă (Record-ul e exhaustiv, dar o valoare goală ar trece de tipuri)
-    for (const label of Object.values(RESERVATION_STATUS_LABEL)) {
-      expect(label.trim().length).toBeGreaterThan(0)
+    // Numele vin din sursa unică (lib/statusLabels → `common.status_resv_*`, lotul C2f).
+    const tc = makeTranslator<typeof commonRo>(commonRo, 'ro')
+    const label = (s: Parameters<typeof reservationStatusLabel>[1]) => reservationStatusLabel(tc, s)
+    expect(label('expired')).toBe('Expirată')
+    expect(label('expired')).not.toBe(label('cancelled'))
+    expect(label('expired')).not.toBe(label('no_show'))
+    // niciun status fără etichetă (harta e exhaustivă, dar o valoare goală ar trece de tipuri)
+    for (const s of ['pending', 'confirmed', 'seated', 'completed', 'cancelled', 'no_show', 'expired'] as const) {
+      expect(label(s).trim().length).toBeGreaterThan(0)
     }
   })
 

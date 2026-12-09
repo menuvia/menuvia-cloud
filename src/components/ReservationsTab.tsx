@@ -29,8 +29,8 @@ import {
   formatReservationTime,
   publicReservationUrl,
   reservationCountT,
-  reservationStatusLabelT,
 } from '../lib/reservationsLang'
+import { reservationStatusLabel } from '../lib/statusLabels'
 import { activeRangePreset } from '../lib/reservationRanges'
 import { DEFAULT_RESTAURANT_TZ, isoToZonedYMD } from '../lib/dates'
 
@@ -622,6 +622,7 @@ function ReservationCard({
 }: CardProps) {
   // Namespace-ul filei (deja încărcat de ReservationsTab): nicio suspendare.
   const rv = useT(reservationsNs)
+  const tc = useT(commonNs)
   const { lang: uiLang } = useUiLang()
   const status = STATUS_COLOR[r.status]
   return (
@@ -704,7 +705,7 @@ function ReservationCard({
             textTransform: 'uppercase',
           }}
         >
-          {reservationStatusLabelT(rv, r.status)}
+          {reservationStatusLabel(tc, r.status)}
         </div>
       </div>
       <div

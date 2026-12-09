@@ -16,7 +16,6 @@
 
 import { supabase } from './supabase'
 import { createIdempotencyKeyStore } from './idempotency'
-import type { ReservationStatus } from '../hooks/useReservations'
 
 const reservationKeys = createIdempotencyKeyStore('menuvia_idem_resv:')
 
@@ -139,20 +138,8 @@ function firstRow(data: unknown, args: CreateReservationArgs): CreatedReservatio
  */
 export const TERMINAL_RESERVATION_STATUSES = ['cancelled', 'no_show', 'expired']
 
-/**
- * Etichetele de status din dashboard. `expired` (mig 289) = rezervare `pending`
- * rămasă în trecut, pe care nimeni nu a confirmat-o — NU „anulată" (nu a anulat
- * nimeni) și NU „no-show" (clientul nu a ratat nimic confirmat).
- */
-export const RESERVATION_STATUS_LABEL: Record<ReservationStatus, string> = {
-  pending: 'În așteptare',
-  confirmed: 'Confirmată',
-  seated: 'La masă',
-  completed: 'Finalizată',
-  cancelled: 'Anulată',
-  no_show: 'No-show',
-  expired: 'Expirată',
-}
+// Numele statusurilor (inclusiv `expired`, mig 289 — distinct de „Anulată” și
+// de „No-show”) sunt în sursa unică `lib/statusLabels` (lotul C2f).
 
 /** Pragul peste care o rezervare `confirmed` rămasă neînchisă e „nerezolvată" (mig 289: nu se rescrie automat). */
 export const STALE_CONFIRMED_HOURS = 48

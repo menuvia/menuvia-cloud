@@ -12,13 +12,6 @@ const de: Translation<typeof ro> = {
   },
   party: { one: '{n} Person', other: '{n} Personen' },
 
-  status_pending: 'Ausstehend',
-  status_confirmed: 'Bestätigt',
-  status_seated: 'Platziert',
-  status_completed: 'Abgeschlossen',
-  status_cancelled: 'Storniert',
-  status_no_show: 'No-Show',
-  status_expired: 'Abgelaufen',
 
   stale_aria: 'Unbestätigte oder abgelaufene Reservierungen',
   stale_show: 'Anzeigen',

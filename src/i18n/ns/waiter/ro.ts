@@ -91,9 +91,6 @@ const ro = {
 
   // ── Rezervările zilei ──
   resv_title: 'Rezervări azi ({n})',
-  resv_seated: 'AȘEZAT',
-  resv_confirmed: 'CONFIRMAT',
-  resv_pending: 'ÎN AȘTEPTARE',
   // Româna: „persoană” doar la 1 (textul de dinainte, fără „de”).
   resv_party: { one: '{n} persoană', few: '{n} persoane', other: '{n} persoane' },
   resv_atTable: 'Masa {table}',
@@ -110,7 +107,6 @@ const ro = {
   resv_tablesErrorFallback: 'Nu am putut încărca mesele.',
 
   // ── Secțiunile listei ──
-  section_ready: 'Gata de servit',
   section_calls: 'Apeluri ospătar',
   section_open: 'Toate comenzile deschise',
   // Româna păstrează „comenzi” fără „de” pentru orice n ≥ 2 (textul de dinainte).
@@ -197,12 +193,7 @@ const ro = {
   loyalty_inactive: 'Programul de fidelizare nu e activ.',
   loyalty_err: 'Nu am putut verifica codul. Încearcă din nou.',
 
-  // ── Panoul „Stadiu mese” — cele 5 stări ale mesei (ordinea = prioritatea) ──
-  state_bill: 'Cere nota',
-  state_calling: 'Cheamă ospătar',
-  state_ready: 'De servit',
-  state_occupied: 'Ocupată',
-  state_free: 'Liberă',
+  // ── Panoul „Stadiu mese” (numele stărilor mesei = `common.status_table_*`, C2f) ──
   // „de 45 min” / „de 1h 20m” / „de 2h” — de cât timp e deschisă masa.
   board_openMin: 'de {n} min',
   board_openH: 'de {h}h',

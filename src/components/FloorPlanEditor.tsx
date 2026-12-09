@@ -27,6 +27,7 @@ import type {
   FloorLayout,
 } from '../lib/floorPlan'
 import { CANVAS_W, CANVAS_H, floorDefaults } from '../lib/floorPlan'
+import { tableStateLabel } from '../lib/statusLabels'
 // Re-export local (binding-ul importat mai sus) — nu introduce dublă declarație.
 export type { FloorLayout }
 
@@ -47,11 +48,13 @@ const TABLE_SHAPES: Record<TableShape, { label: FpKey; icon: string; w: number; 
   bar: { label: 'shape_bar', icon: '━', w: 200, h: 50 },
 }
 
-const STATUS_META: Record<TableStatus, { bg: string; label: FpKey; glow: string }> = {
-  free: { bg: D.green, label: 'status_free', glow: '0 0 12px rgba(76,175,110,.35)' },
-  occupied: { bg: D.amber, label: 'status_occupied', glow: '0 0 12px rgba(232,160,32,.35)' },
-  calling: { bg: D.red, label: 'status_calling', glow: '0 0 14px rgba(224,85,85,.4)' },
-  reserved: { bg: '#9B72CF', label: 'status_reserved', glow: '0 0 12px rgba(155,114,207,.35)' },
+// NUMELE stării mesei vine din sursa unică `lib/statusLabels` (lotul C2f) —
+// același nume ca în „Stadiu mese” al Ospătarului; aici doar culorile.
+const STATUS_COLORS: Record<TableStatus, { bg: string; glow: string }> = {
+  free: { bg: D.green, glow: '0 0 12px rgba(76,175,110,.35)' },
+  occupied: { bg: D.amber, glow: '0 0 12px rgba(232,160,32,.35)' },
+  calling: { bg: D.red, glow: '0 0 14px rgba(224,85,85,.4)' },
+  reserved: { bg: '#9B72CF', glow: '0 0 12px rgba(155,114,207,.35)' },
 }
 
 const WALL_META: Record<WallType, { label: FpKey; color: string; h: number }> = {
@@ -1179,7 +1182,7 @@ export default function FloorPlanEditor({
               const effectiveStatus: TableStatus = live
                 ? (liveStatus[t.id] ?? 'free')
                 : t.status || 'free'
-              const st = STATUS_META[effectiveStatus]
+              const st = STATUS_COLORS[effectiveStatus]
               return (
                 <div
                   key={t.id}
@@ -1259,10 +1262,12 @@ export default function FloorPlanEditor({
                         borderRadius: 4,
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
+                        // „Cheamă ospătar” (C2f) e mai lung decât vechiul „Cheamă”: pe un rând.
+                        whiteSpace: 'nowrap',
                         transform: `rotate(-${t.rotation || 0}deg)`,
                       }}
                     >
-                      {ft.t(st.label)}
+                      {tableStateLabel(tc, effectiveStatus)}
                     </span>
                   )}
                 </div>

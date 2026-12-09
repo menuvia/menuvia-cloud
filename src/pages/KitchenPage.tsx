@@ -55,6 +55,7 @@ import { SignOutButton } from '../components/SignOutButton'
 import { UiLanguageSelect } from '../components/UiLanguageSelect'
 import { isScheduledPickupAhead, sortByDue, urgencyAnchor } from '../lib/pickupOrders'
 import { restaurantTimeZone } from '../lib/dates'
+import { orderStatusLabel } from '../lib/statusLabels'
 import { useT } from '../i18n/useT'
 import { kitchenNs } from '../i18n/ns/kitchen'
 import { ordersNs } from '../i18n/ns/orders'
@@ -89,14 +90,16 @@ type ColumnId = 'new' | 'preparing' | 'ready'
 interface KitchenColumn {
   id: ColumnId
   statuses: OrderStatus[]
-  labelKey: 'col_new' | 'col_preparing' | 'col_ready'
+  // „Noi” e eticheta Bucătăriei (grupează new+confirmed); celelalte coloane
+  // poartă NUMELE stării din sursa unică (lib/statusLabels, lotul C2f).
+  label: 'col_new' | OrderStatus
   // Iconița stării goale a coloanei (înainte dedusă din eticheta românească).
   icon: IconName
 }
 const COLUMNS: KitchenColumn[] = [
-  { id: 'new', statuses: ['new', 'confirmed'], labelKey: 'col_new', icon: 'receipt' },
-  { id: 'preparing', statuses: ['preparing'], labelKey: 'col_preparing', icon: 'utensils' },
-  { id: 'ready', statuses: ['ready'], labelKey: 'col_ready', icon: 'check' },
+  { id: 'new', statuses: ['new', 'confirmed'], label: 'col_new', icon: 'receipt' },
+  { id: 'preparing', statuses: ['preparing'], label: 'preparing', icon: 'utensils' },
+  { id: 'ready', statuses: ['ready'], label: 'ready', icon: 'check' },
 ]
 
 // Acțiunea MUTĂ cardul în altă coloană? Atunci cardul de dedesubt urcă sub
@@ -515,7 +518,7 @@ export default function KitchenPage() {
   // Toate trei SUS, înaintea oricărui return timpuriu (vezi antetul fișierului).
   const { t, tp } = useT(kitchenNs)
   const to = useT(ordersNs)
-  useT(commonNs)
+  const tc = useT(commonNs)
   // Owner/manager ajung aici din panou și au nevoie de drumul înapoi;
   // bucătarul nu are panou (lib/roleRouting.ts îl trimite oricum aici).
   // Tot ei (și DOAR ei) au „Anulează” pe carduri (lotul C3a).
@@ -1018,7 +1021,7 @@ export default function KitchenPage() {
                     letterSpacing: '0.05em',
                   }}
                 >
-                  {t(col.labelKey)}
+                  {col.label === 'col_new' ? t('col_new') : orderStatusLabel(tc, col.label)}
                 </span>
                 {/* Totalul coloanei: în „Gata” include și comenzile strânse în
                     rândul „așteaptă ospătarul” (sunt tot în starea asta). */}

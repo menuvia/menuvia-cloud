@@ -19,7 +19,9 @@ import type { FloorLayout } from '../lib/floorPlan'
 import TableStatusMap, { type MapTableState } from './TableStatusMap'
 import { useT } from '../i18n/useT'
 import { waiterNs } from '../i18n/ns/waiter'
-import type { StringKey, Translator } from '../i18n/core'
+import { commonNs } from '../i18n/ns/common'
+import { tableStateLabel } from '../lib/statusLabels'
+import type { Translator } from '../i18n/core'
 import type waiterRo from '../i18n/ns/waiter/ro'
 
 type WaiterT = Translator<typeof waiterRo>
@@ -43,16 +45,17 @@ interface TableStatusBoardProps {
 
 // Meta per stare: culoare, etichetă, icon. Ordinea de mai jos = și prioritatea
 // de sortare (worst-first): cere nota → cheamă → de servit → ocupată → liberă.
-// Eticheta e cheia din namespace-ul `waiter` (lotul L4b), tradusă la randare.
+// NUMELE stării vine din sursa unică `lib/statusLabels` (lotul C2f): același
+// nume ca pe harta sălii din editor.
 const STATE_META: Record<
   TableState,
-  { labelKey: StringKey<typeof waiterRo>; color: string; icon: IconName; priority: number }
+  { color: string; icon: IconName; priority: number }
 > = {
-  bill: { labelKey: 'state_bill', color: D.red, icon: 'receipt', priority: 0 },
-  calling: { labelKey: 'state_calling', color: D.amber, icon: 'bell', priority: 1 },
-  ready: { labelKey: 'state_ready', color: D.green, icon: 'check', priority: 2 },
-  occupied: { labelKey: 'state_occupied', color: D.gold, icon: 'utensils', priority: 3 },
-  free: { labelKey: 'state_free', color: D.t3, icon: 'table', priority: 4 },
+  bill: { color: D.red, icon: 'receipt', priority: 0 },
+  calling: { color: D.amber, icon: 'bell', priority: 1 },
+  ready: { color: D.green, icon: 'check', priority: 2 },
+  occupied: { color: D.gold, icon: 'utensils', priority: 3 },
+  free: { color: D.t3, icon: 'table', priority: 4 },
 }
 
 // „de 45 min" / „de 1h 20m" din cel mai vechi created_at al rundelor.
@@ -93,6 +96,7 @@ const BoardTableCard = memo(function BoardTableCard({
   renderOrderCard: (order: Order) => ReactNode
 }) {
   const { t, tp } = useT(waiterNs)
+  const tc = useT(commonNs)
   const meta = STATE_META[c.state]
   const occupied = c.rounds > 0
   return (
@@ -146,7 +150,7 @@ const BoardTableCard = memo(function BoardTableCard({
           }}
         >
           <Icon name={meta.icon} size={12} color={meta.color} />
-          {t(meta.labelKey)}
+          {tableStateLabel(tc, c.state)}
         </span>
       </div>
 
@@ -229,6 +233,7 @@ export default function TableStatusBoard({
   floorLayout,
 }: TableStatusBoardProps) {
   const { t } = useT(waiterNs)
+  const tc = useT(commonNs)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [mapMode, setMapMode] = useState<'grid' | 'map'>('grid')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -370,7 +375,7 @@ export default function TableStatusBoard({
     const meta = STATE_META[c.state]
     stateById.set(c.id, {
       color: meta.color,
-      label: t(meta.labelKey),
+      label: tableStateLabel(tc, c.state),
       occupied: c.rounds > 0,
       total: c.total,
     })
