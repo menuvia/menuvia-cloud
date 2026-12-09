@@ -1,0 +1,115 @@
+// „Anulate recent” (mig 342): cine a anulat comanda, vizibil întregului
+// personal (ospătar + bucătărie). Prefixul RC — verificat cu grep, nefolosit.
+//   RC1  TRISTATE: cât lista e necunoscută (încărcare / eroare) nu se randează
+//        NIMIC; o listă goală tot nimic. Mutația care pică: `rows ?? []` cu un
+//        „0 anulări” randat, sau panoul arătat pe eroare.
+//   RC2  numele celui care a anulat + motivul; anularea AUTOMATĂ (fără autor)
+//        și colegul fără nume au texte proprii — nu „Anulată de null”.
+//        Mutația care pică: `t('recentCancel_by', { name: r.cancelled_by_name })`
+//        direct, fără describeCanceller.
+//   RC3  `refreshKey` schimbat (o comandă a ieșit din listă) → reîncărcare.
+//        Mutația care pică: `refreshKey` scos din dependențele efectului.
+//   RC4  describeCanceller e pur și tratează numele gol ca „fără nume”.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+
+const h = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../lib/cancellations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/cancellations')>()
+  return { ...actual, fetchRecentCancellations: h.fetch }
+})
+
+import RecentCancellations from '../RecentCancellations'
+import { describeCanceller, type RecentCancellation } from '../../lib/cancellations'
+
+const ROWS: RecentCancellation[] = [
+  {
+    order_id: '00000000-0000-4000-8000-00000000abc1',
+    table_name: '4',
+    source: 'waiter',
+    total: 45,
+    cancelled_at: '2026-12-09T10:30:00Z',
+    cancel_reason: 'clientul a plecat',
+    cancelled_by: 'u-waiter',
+    cancelled_by_name: 'Ion Ospătar',
+  },
+  {
+    order_id: '00000000-0000-4000-8000-00000000abc2',
+    table_name: null,
+    source: 'qr',
+    total: 12.5,
+    cancelled_at: '2026-12-09T10:00:00Z',
+    cancel_reason: 'Expirată automat (neprocesată)',
+    cancelled_by: null,
+    cancelled_by_name: null,
+  },
+  {
+    order_id: '00000000-0000-4000-8000-00000000abc3',
+    table_name: '7',
+    source: 'waiter',
+    total: 20,
+    cancelled_at: '2026-12-09T09:00:00Z',
+    cancel_reason: null,
+    cancelled_by: 'u-ghost',
+    cancelled_by_name: null,
+  },
+]
+
+beforeEach(() => {
+  h.fetch.mockReset()
+})
+
+describe('RecentCancellations', () => {
+  it('RC1 necunoscut (în zbor / eroare) sau gol → nimic randat', async () => {
+    h.fetch.mockReturnValue(new Promise(() => {}))
+    const a = render(<RecentCancellations restaurantId="r1" />)
+    expect(a.container).toBeEmptyDOMElement()
+    a.unmount()
+
+    h.fetch.mockRejectedValue(new Error('PGRST202'))
+    const b = render(<RecentCancellations restaurantId="r1" />)
+    await waitFor(() => expect(h.fetch).toHaveBeenCalled())
+    await act(async () => {})
+    expect(b.container).toBeEmptyDOMElement()
+    b.unmount()
+
+    h.fetch.mockResolvedValue([])
+    const c = render(<RecentCancellations restaurantId="r1" />)
+    await act(async () => {})
+    expect(c.container).toBeEmptyDOMElement()
+  })
+
+  it('RC2 cine a anulat și de ce; automat și coleg fără nume au textul lor', async () => {
+    h.fetch.mockResolvedValue(ROWS)
+    render(<RecentCancellations restaurantId="r1" timeZone="Europe/Bucharest" />)
+    const toggle = await screen.findByRole('button', { name: /anulate recent · 3/i })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    const lines = screen.getAllByTestId('recent-cancel-by').map((n) => n.textContent)
+    expect(lines).toEqual([
+      'Anulată de Ion Ospătar · clientul a plecat',
+      'Anulată automat · Expirată automat (neprocesată)',
+      'Anulată de un coleg',
+    ])
+    // Antetul: id scurt, masa, suma și ora în fusul localului (10:30Z = 12:30).
+    expect(screen.getByText('#00ABC1 · Masa 4 · 45.00 lei · 12:30')).toBeInTheDocument()
+    expect(screen.getByText(/#00ABC2 · Fără masă · 12\.50 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/null/)).toBeNull()
+  })
+
+  it('RC3 refreshKey schimbat → lista se reîncarcă', async () => {
+    h.fetch.mockResolvedValue(ROWS)
+    const { rerender } = render(<RecentCancellations restaurantId="r1" refreshKey="a,b" />)
+    await screen.findByRole('button', { name: /anulate recent/i })
+    expect(h.fetch).toHaveBeenCalledTimes(1)
+    rerender(<RecentCancellations restaurantId="r1" refreshKey="a" />)
+    await waitFor(() => expect(h.fetch).toHaveBeenCalledTimes(2))
+    expect(h.fetch).toHaveBeenLastCalledWith('r1')
+  })
+
+  it('RC4 describeCanceller', () => {
+    expect(describeCanceller({ cancelled_by: null, cancelled_by_name: 'X' })).toEqual({ kind: 'auto' })
+    expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: '   ' })).toEqual({ kind: 'unnamed' })
+    expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: ' Ana ' })).toEqual({ kind: 'named', name: 'Ana' })
+  })
+})

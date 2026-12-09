@@ -55,6 +55,7 @@ import { SignOutButton } from '../components/SignOutButton'
 import { UiLanguageSelect } from '../components/UiLanguageSelect'
 import { isScheduledPickupAhead, sortByDue, urgencyAnchor } from '../lib/pickupOrders'
 import { restaurantTimeZone } from '../lib/dates'
+import RecentCancellations from '../components/RecentCancellations'
 import { useT } from '../i18n/useT'
 import { kitchenNs } from '../i18n/ns/kitchen'
 import { ordersNs } from '../i18n/ns/orders'
@@ -562,6 +563,8 @@ export default function KitchenPage() {
     actionErrors,
     dismissActionError,
   } = useOrders(restaurantId, 'kitchen')
+  // Mig 342: o anulare scoate comanda din listă → „Anulate recent” se reîncarcă.
+  const openOrdersKey = useMemo(() => orders.map((o) => o.id).join(','), [orders])
   // Sunetul pentru comandă nouă: deblocat la PRIMA atingere a ecranului;
   // până atunci un banner o cere (altfel beep-ul era mut fără niciun semn).
   const sound = useAudioUnlock()
@@ -952,6 +955,17 @@ export default function KitchenPage() {
             }}
           />
         </Suspense>
+      )}
+
+      {/* Mig 342: bucătăria NU anulează, dar vede cine a anulat și de ce —
+          altfel cardul îi dispare de sub mâini fără nicio explicație. */}
+      {restaurantId != null && (
+        <RecentCancellations
+          restaurantId={restaurantId}
+          refreshKey={openOrdersKey}
+          timeZone={localTz}
+          style={{ margin: '8px 12px' }}
+        />
       )}
 
       {/* Kanban */}
