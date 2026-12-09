@@ -56,6 +56,17 @@ export interface LoyaltyIdentityFormProps {
   showCode: boolean
   /** Starea nouă după salvarea telefonului / verificarea codului. */
   onState: (s: LoyaltyState | null) => void
+  /**
+   * Identitatea CONFIRMATĂ (telefon + cod verificat), urcată la părinte ca să
+   * plece explicit și la legarea comenzii / reîmprospătări — localStorage poate
+   * arunca (RESID-15), deci nu e canal de transport între componente.
+   */
+  onIdentity?: (id: LoyaltyIdentity) => void
+}
+
+export interface LoyaltyIdentity {
+  phone: string
+  code?: string
 }
 
 export default function LoyaltyIdentityForm({
@@ -67,6 +78,7 @@ export default function LoyaltyIdentityForm({
   shortCode,
   showCode,
   onState,
+  onIdentity,
 }: LoyaltyIdentityFormProps) {
   const [storedPhone, setStoredPhone] = useState(() => getStoredLoyaltyPhone())
   const [storedCode, setStoredCode] = useState(() => getStoredLoyaltyCode(restaurantId))
@@ -119,6 +131,7 @@ export default function LoyaltyIdentityForm({
     storeLoyaltyPhone(phone)
     setStoredPhone(phone)
     setPending(null)
+    onIdentity?.({ phone, code: storedCode || undefined })
     await lookupPhone(phone)
   }
 
@@ -150,6 +163,7 @@ export default function LoyaltyIdentityForm({
       } else if (s.short_code === c) {
         storeLoyaltyCode(restaurantId, c)
         setStoredCode(c)
+        if (storedPhone) onIdentity?.({ phone: storedPhone, code: c })
         setCodeMsg('ok')
         setPhoneRetry(false)
         onState(s)

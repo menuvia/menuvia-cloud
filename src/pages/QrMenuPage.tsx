@@ -84,7 +84,7 @@ import ProductCard from '../components/menu/ProductCard'
 import ProductGridCard from '../components/menu/ProductGridCard'
 import ProductMinimalRow from '../components/menu/ProductMinimalRow'
 import ProductPhotoCard from '../components/menu/ProductPhotoCard'
-import LoyaltyIdentityForm from '../components/LoyaltyIdentityForm'
+import LoyaltyIdentityForm, { type LoyaltyIdentity } from '../components/LoyaltyIdentityForm'
 import MenuHeader from '../components/menu/MenuHeader'
 import { MenuLoading, MenuError, MenuCatalogEmpty } from '../components/menu/MenuStates'
 
@@ -493,9 +493,12 @@ export default function QrMenuPage({ token }: Props) {
         // Loyalty (mig 226): legăm comanda de cardul de puncte — best-effort,
         // eșecul nu are voie să atingă confirmarea. Punctele se acordă
         // server-side abia la închiderea/plata comenzii.
-        void attachOrderToLoyalty(result.id, ctx.token.id, ctx.restaurant.id).then((r) => {
+        // Identitatea confirmată în forma de card pleacă EXPLICIT (RESID-15:
+        // un storage care aruncă dădea p_phone/p_short_code null → fără puncte).
+        const lid = loyaltyIdentityRef.current
+        void attachOrderToLoyalty(result.id, ctx.token.id, ctx.restaurant.id, lid?.phone, lid?.code).then((r) => {
           if (r.ok && ctx.token.id) {
-            void fetchLoyaltyState(ctx.token.id, ctx.restaurant.id).then(setLoyalty)
+            void fetchLoyaltyState(ctx.token.id, ctx.restaurant.id, lid?.code, lid?.phone).then(setLoyalty)
           }
         })
         return
@@ -552,10 +555,16 @@ export default function QrMenuPage({ token }: Props) {
   // null = necunoscut/RPC nedeployat (secțiunea nu se afișează);
   // {enabled:false} = program inactiv/plan sub growth.
   const [loyalty, setLoyalty] = useState<LoyaltyState | null>(null)
+  // Telefon + cod confirmate în LoyaltyIdentityForm, ținute în MEMORIE (nu doar
+  // în localStorage, care poate arunca — RESID-15) pentru legarea comenzii.
+  const loyaltyIdentityRef = useRef<LoyaltyIdentity | null>(null)
 
   const loyaltyTokenId = ctx?.token.id
   const loyaltyRestaurantId = ctx?.restaurant.id
   useEffect(() => {
+    // Codul cardului e per local: la schimbarea mesei/localului identitatea din
+    // memorie nu se mai aplică (fallback-ul pe storage rămâne).
+    loyaltyIdentityRef.current = null
     if (!loyaltyTokenId || !loyaltyRestaurantId) return
     let cancelled = false
     void fetchLoyaltyState(loyaltyTokenId, loyaltyRestaurantId).then((s) => {
@@ -1231,6 +1240,9 @@ export default function QrMenuPage({ token }: Props) {
               showCode={!loyalty.reward_available}
               onState={(s) => {
                 if (s) setLoyalty(s)
+              }}
+              onIdentity={(id) => {
+                loyaltyIdentityRef.current = id
               }}
             />
           </div>

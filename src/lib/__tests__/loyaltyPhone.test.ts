@@ -18,6 +18,10 @@
 //          fără argument rămâne fallback-ul pe localStorage (control pozitiv).
 //          [PICĂ: `fetchLoyaltyState` ignoră argumentul și recitește storage-ul
 //          → cu un storage care aruncă pleca `p_phone: null`]
+//   C8cL7  `attachOrderToLoyalty` trimite telefonul + codul date explicit (și
+//          normalizează codul); fără ele rămâne fallback-ul pe storage.
+//          [PICĂ: legarea comenzii citește doar localStorage → cu storage care
+//          aruncă, comanda nu se leagă de wallet și nu primește puncte]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn() }))
@@ -86,5 +90,15 @@ describe('loyalty client (C8c)', () => {
     expect(rpcMock.mock.calls[0][1]).toMatchObject({ p_phone: '+46701234567' })
     await fetchLoyaltyState('tok', 'rest-a')
     expect(rpcMock.mock.calls[1][1]).toMatchObject({ p_phone: '+40700000000' })
+  })
+
+  it('C8cL7 legarea comenzii folosește identitatea explicită, cu fallback pe storage', async () => {
+    localStorage.setItem('menuvia_loyalty_phone', '+40700000000')
+    storeLoyaltyCode('rest-a', 'OLD111')
+    rpcMock.mockResolvedValue({ data: { ok: true }, error: null })
+    await attachOrderToLoyalty('ord', 'tok', 'rest-a', '+46701234567', ' ab c123 ')
+    expect(rpcMock.mock.calls[0][1]).toMatchObject({ p_phone: '+46701234567', p_short_code: 'ABC123' })
+    await attachOrderToLoyalty('ord', 'tok', 'rest-a')
+    expect(rpcMock.mock.calls[1][1]).toMatchObject({ p_phone: '+40700000000', p_short_code: 'OLD111' })
   })
 })

@@ -141,11 +141,15 @@ export async function fetchLoyaltyState(
 
 // Leagă o comandă proaspăt creată de wallet (creează/upgrade-ază wallet-ul).
 // Best-effort: eșecul nu are voie să afecteze fluxul de comandă.
+// `phone`/`code` = identitatea confirmată în forma de card (QrMenuPage o ține
+// în memorie): cu un storage care ARUNCĂ (RESID-15) recitirea dădea null pe
+// ambele, iar comanda nu se lega de wallet-ul tocmai regăsit — fără puncte.
 export async function attachOrderToLoyalty(
   orderId: string,
   qrTokenId: string,
   restaurantId: string,
   phone?: string,
+  code?: string,
 ): Promise<{ ok: boolean; points?: number; short_code?: string }> {
   const { data, error } = await rpcWithCode<{ ok: boolean; points?: number; short_code?: string }>(
     'loyalty_attach_order',
@@ -155,7 +159,7 @@ export async function attachOrderToLoyalty(
       p_anon_id: getLoyaltyAnonId(),
       p_phone: phone?.trim() || getStoredLoyaltyPhone() || null,
     },
-    getStoredLoyaltyCode(restaurantId),
+    code ? normalizeLoyaltyCode(code) : getStoredLoyaltyCode(restaurantId),
   )
   if (error || !data) {
     if (error) console.warn('[loyalty] attachOrder:', error.code, error.message)

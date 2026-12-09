@@ -29,9 +29,17 @@
 //          părinte (care ar ascunde tot cardul, cu intrarea codului): mesaj +
 //          „Reîncearcă”, intrarea codului rămâne; reîncercarea reușită dă starea
 //          părintelui. [PICĂ: `onState` primește răspunsul incomplet]
+//   C8cF11 Identitatea CONFIRMATĂ urcă la părinte prin `onIdentity`: telefonul
+//          după confirmare, apoi {telefon, cod} după un cod confirmat de server;
+//          un cod greșit NU urcă. [PICĂ: părintele leagă comanda doar din
+//          localStorage → cu storage care aruncă, comanda nu primește puncte]
+//   C8cF12 Clichet pe QrMenuPage: `onIdentity` e cablat, iar legarea comenzii
+//          și reîmprospătarea de după ea primesc identitatea din memorie.
 // Control pozitiv: C8cF1 verifică întâi că RPC-ul NU a fost chemat înainte de
 // confirmare, apoi că a fost chemat cu E.164.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -44,7 +52,7 @@ const COLORS = { bg: 'white', surface: 'white', text: 'black', text2: 'gray', te
 const PHONE_KEY = 'menuvia_loyalty_phone'
 const CODE_KEY = 'menuvia_loyalty_code:rest-1'
 
-function renderForm(lang = 'ro', onState = vi.fn()) {
+function renderForm(lang = 'ro', onState = vi.fn(), onIdentity?: (id: { phone: string; code?: string }) => void) {
   render(
     <LoyaltyIdentityForm
       lang={lang}
@@ -55,6 +63,7 @@ function renderForm(lang = 'ro', onState = vi.fn()) {
       shortCode={null}
       showCode
       onState={onState}
+      onIdentity={onIdentity}
     />,
   )
   return onState
@@ -237,5 +246,41 @@ describe('LoyaltyIdentityForm (C8c)', () => {
     expect(h.rpc).toHaveBeenCalledTimes(2)
     expect(h.rpc.mock.calls[1][1]).toMatchObject({ p_phone: '+40712345678' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('C8cF11 identitatea confirmată urcă la părinte; codul greșit nu', async () => {
+    h.rpc.mockImplementation((_fn: string, args: Record<string, unknown>) =>
+      Promise.resolve({
+        data: { enabled: true, points: 3, short_code: args.p_short_code === 'ABC123' ? 'ABC123' : 'ZZZ999' },
+        error: null,
+      }),
+    )
+    const onIdentity = vi.fn()
+    renderForm('ro', vi.fn(), onIdentity)
+    await userEvent.type(screen.getByPlaceholderText('Telefon (opțional)'), '0712345678')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvează' }))
+    expect(onIdentity).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Da, e numărul meu' }))
+    await waitFor(() => expect(onIdentity).toHaveBeenCalledWith({ phone: '+40712345678', code: undefined }))
+
+    await userEvent.click(screen.getByRole('button', { name: /Introdu codul cardului/ }))
+    const input = screen.getByRole('textbox', { name: /Codul cardului/ })
+    await userEvent.type(input, 'WRONG1')
+    await userEvent.click(screen.getByRole('button', { name: 'Verifică' }))
+    expect(await screen.findByText('Codul nu se potrivește cu acest număr.')).toBeInTheDocument()
+    expect(onIdentity).toHaveBeenCalledTimes(1)
+
+    await userEvent.clear(input)
+    await userEvent.type(input, 'ABC123')
+    await userEvent.click(screen.getByRole('button', { name: 'Verifică' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Card regăsit ✓')
+    expect(onIdentity).toHaveBeenLastCalledWith({ phone: '+40712345678', code: 'ABC123' })
+  })
+
+  it('C8cF12 QrMenuPage leagă comanda cu identitatea din memorie', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/pages/QrMenuPage.tsx'), 'utf8')
+    expect(src).toMatch(/onIdentity=\{\(id\) => \{\s*loyaltyIdentityRef\.current = id/)
+    expect(src).toMatch(/attachOrderToLoyalty\(result\.id, ctx\.token\.id, ctx\.restaurant\.id, lid\?\.phone, lid\?\.code\)/)
+    expect(src).toMatch(/fetchLoyaltyState\(ctx\.token\.id, ctx\.restaurant\.id, lid\?\.code, lid\?\.phone\)/)
   })
 })
