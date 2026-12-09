@@ -42,6 +42,11 @@ vi.mock('../../lib/supabase', () => ({
         Promise.resolve(h.result(table)).then(ok, ko)
       return b
     },
+    // Top produse + bon mediu din sursa unică (mig 338, lotul C6c).
+    rpc: (fn: string) => ({
+      then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+        Promise.resolve(h.result(fn)).then(ok, ko),
+    }),
   },
 }))
 vi.mock('recharts', async () => {
@@ -119,10 +124,11 @@ const DATA: Record<string, { data: unknown[]; error: null }> = {
     ],
     error: null,
   },
-  v_product_performance: {
-    data: [{ product_name: 'Ciorbă de burtă', total_quantity: 3, order_appearances: 2, revenue: 75 }],
+  get_top_products: {
+    data: [{ product_id: 'p1', product_name: 'Ciorbă de burtă', emoji: null, quantity: 3, order_count: 2, revenue: 75 }],
     error: null,
   },
+  get_average_ticket: { data: [{ paid_orders: 4, revenue: 200, avg_ticket: 50 }], error: null },
   v_waiter_performance: {
     data: [{ user_id: 'u-anon', orders_entered: 3, orders_served: 2, revenue_collected: 150 }],
     error: null,
@@ -209,7 +215,8 @@ describe('Statistici în limba personalului', () => {
     expect(screen.getAllByText('12.5 Comenzi').length).toBe(2)
     const text = container.textContent ?? ''
     expect(text).toContain('Ore de vârf · ultimele 30 de zile')
-    expect(text).toContain('Top produse · total istoric')
+    // Topul e pe PERIOADA aleasă (lotul C6c), nu pe tot istoricul.
+    expect(text).toContain('Top produse · Ultimele 30 zile')
     expect(text).toContain('Performanță ospătar · total istoric')
     for (const s of ['Produs', 'Cant.', 'Introduse', 'Servite', 'Anonim', 'Ciorbă de burtă'])
       expect(screen.getByText(s), s).toBeInTheDocument()

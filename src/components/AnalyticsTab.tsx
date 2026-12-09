@@ -7,7 +7,8 @@ import { EmptyState } from './ui/EmptyState'
 import { Skeleton } from './ui/Skeleton'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { analyticsAccess } from '../lib/features'
-import { formatYmd, toRomaniaYMD } from '../lib/dates'
+import { DEFAULT_RESTAURANT_TZ, formatYmd, toRomaniaYMD, zonedDayRange } from '../lib/dates'
+import { fetchAverageTicket, fetchTopProducts, type TopProduct } from '../lib/salesReports'
 import {
   ANALYTICS_DEFAULT_PERIOD,
   ANALYTICS_LAST_DAYS,
@@ -216,7 +217,12 @@ function DataTable({
 // browser; la altă restaurantId cheia diferă, deci fără scurgeri cross-tenant.
 type AnalyticsSnapshot = {
   daily: Record<string, unknown>[]
-  products: Record<string, unknown>[]
+  products: TopProduct[]
+  // true = topul e pe PERIOADA aleasă (`get_top_products`, mig 338); false =
+  // rezerva pe `v_product_performance` (bază fără migrație, total istoric).
+  productsInPeriod: boolean
+  // Bonul mediu din definiția UNICĂ din bază (`get_average_ticket`, mig 338).
+  avgTicket: number | null
   waiters: Record<string, unknown>[]
   hourly: Record<string, unknown>[]
   staffNames: Record<string, { full_name: string | null; email: string }>
@@ -271,7 +277,9 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   const { lang: uiLang } = useUiLang()
   const isMobile = useIsMobile()
   const [daily, setDaily] = useState<Record<string, unknown>[]>([])
-  const [products, setProducts] = useState<Record<string, unknown>[]>([])
+  const [products, setProducts] = useState<TopProduct[]>([])
+  const [productsInPeriod, setProductsInPeriod] = useState(true)
+  const [avgTicket, setAvgTicket] = useState<number | null>(null)
   const [waiters, setWaiters] = useState<Record<string, unknown>[]>([])
   // Nume ospătari pe user_id — embed-ul profiles din view-ul agregat nu rezolvă
   // FK-ul, deci numele veneau „Anonim". Mapăm separat din restaurant_memberships
@@ -323,6 +331,8 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
     if (cached && Date.now() - cached.ts < ANALYTICS_TTL_MS) {
       setDaily(cached.data.daily)
       setProducts(cached.data.products)
+      setProductsInPeriod(cached.data.productsInPeriod)
+      setAvgTicket(cached.data.avgTicket)
       setWaiters(cached.data.waiters)
       setHourly(cached.data.hourly)
       setStaffNames(cached.data.staffNames)
@@ -333,7 +343,12 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
     setLoading(true)
     setError(null)
     try {
-      const [d, p, w, h, m] = await Promise.all([
+      // Top produse + bon mediu din sursa unică din bază (mig 338, lotul C6c):
+      // VÂNZĂRILE din perioadă (nu tot istoricul, nu comenzile deschise), cu
+      // opțiuni/extra și reducerea de comandă; bonul mediu = venit încasat /
+      // comenzi plătite, ACEEAȘI definiție ca în Vânzări. Granițele de zi sunt
+      // ale zilei românești, ca `day` din `v_daily_orders`.
+      const [d, top, avg, w, h, m] = await Promise.all([
         supabase
           .from('v_daily_orders')
           .select('*')
@@ -341,12 +356,13 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           .gte('day', from)
           .lte('day', to)
           .order('day', { ascending: true }),
-        supabase
-          .from('v_product_performance')
-          .select('*')
-          .eq('restaurant_id', restaurantId)
-          .order('revenue', { ascending: false })
-          .limit(10),
+        fetchTopProducts(
+          restaurantId,
+          zonedDayRange(from, DEFAULT_RESTAURANT_TZ).from,
+          zonedDayRange(to, DEFAULT_RESTAURANT_TZ).to,
+          { limit: 10, sort: 'revenue' },
+        ),
+        fetchAverageTicket(restaurantId, from, to),
         supabase.from('v_waiter_performance').select('*').eq('restaurant_id', restaurantId),
         supabase.from('v_hourly_distribution').select('*').eq('restaurant_id', restaurantId),
         supabase
@@ -358,11 +374,34 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
       // supabase-js NU aruncă pe eroare — fără verificare explicită, un blip
       // RLS/rețea colapsează tăcut totul la [] și pagina minte cu „Nicio comandă".
       // Aruncăm prima eroare găsită ca să activeze QueryError + Reîncearcă.
-      for (const r of [d, p, w, h, m]) {
+      for (const r of [d, w, h, m]) {
         if (r.error) throw r.error
       }
+      // Bază fără mig 338 → rezerva pe view-ul vechi (total istoric).
+      let topProducts = top
+      if (!topProducts) {
+        const p = await supabase
+          .from('v_product_performance')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('revenue', { ascending: false })
+          .limit(10)
+        if (p.error) throw p.error
+        topProducts = ((p.data || []) as Record<string, unknown>[]).map((r) => ({
+          productId: typeof r.product_id === 'string' ? r.product_id : null,
+          name: String(r.product_name ?? ''),
+          emoji: null,
+          qty: Number(r.total_quantity || 0),
+          orders: Number(r.order_appearances || 0),
+          revenue: Number(r.revenue || 0),
+        }))
+      }
+      if (seq !== loadSeqRef.current) return
+      const inPeriod = top !== null
       setDaily(d.data || [])
-      setProducts(p.data || [])
+      setProducts(topProducts)
+      setProductsInPeriod(inPeriod)
+      setAvgTicket(avg.avgTicket)
       setWaiters(w.data || [])
       setHourly(h.data || [])
       // Map user_id → nume (pentru tabelul „Performanță ospătar").
@@ -385,7 +424,9 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
         ts: Date.now(),
         data: {
           daily: d.data || [],
-          products: p.data || [],
+          products: topProducts,
+          productsInPeriod: inPeriod,
+          avgTicket: avg.avgTicket,
           waiters: w.data || [],
           hourly: h.data || [],
           staffNames: names,
@@ -429,7 +470,8 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
 
   const totalOrders = daily.reduce((s, d) => s + Number(d.total_orders || 0), 0)
   const totalRevenue = daily.reduce((s, d) => s + Number(d.revenue || 0), 0)
-  const avgTicket = totalOrders > 0 ? (totalRevenue / totalOrders).toFixed(2) : '—'
+  // „Bon mediu” NU se mai calculează aici (venit / TOATE comenzile create,
+  // inclusiv cele deschise): vine din definiția unică din bază, ca în Vânzări.
   const qrOrders = daily.reduce((s, d) => s + Number(d.qr_orders || 0), 0)
   const qrRate = totalOrders > 0 ? Math.round((qrOrders / totalOrders) * 100) : 0
   const cashRev = daily.reduce((s, d) => s + Number(d.cash_revenue || 0), 0)
@@ -593,7 +635,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           >
             <Stat label={ta.t('stat_orders')} value={totalOrders} />
             <Stat label={ta.t('stat_revenue')} value={`${totalRevenue.toFixed(0)} lei`} color={D.gold} />
-            <Stat label={ta.t('stat_avgTicket')} value={avgTicket !== '—' ? `${avgTicket} lei` : '—'} />
+            <Stat label={ta.t('stat_avgTicket')} value={avgTicket != null ? `${avgTicket.toFixed(2)} lei` : '—'} />
             <Stat label={ta.t('stat_qrRate')} value={`${qrRate}%`} />
           </div>
 
@@ -820,7 +862,10 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           {products.length > 0 && (
             <>
               <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
-                {ta.t('top_title')} <span style={{ fontWeight: 400, color: D.t3 }}>{ta.t('sub_allTime')}</span>
+                {ta.t('top_title')}{' '}
+                <span style={{ fontWeight: 400, color: D.t3 }}>
+                  {productsInPeriod ? ta.t('sub_period', { period: periodLabel }) : ta.t('sub_allTime')}
+                </span>
               </div>
               <div
                 style={{
@@ -836,11 +881,11 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
                   gridCols="1fr 70px 70px 80px"
                   headers={[ta.t('col_product'), ta.t('col_qty'), ta.t('col_orders'), ta.t('col_revenue')]}
                   rows={products.map((p) => ({
-                    name: p.product_name as string,
+                    name: p.name,
                     cells: [
-                      { text: String(p.total_quantity as number) },
-                      { text: String(p.order_appearances as number) },
-                      { text: `${Number(p.revenue).toFixed(0)} lei`, accent: true },
+                      { text: String(p.qty) },
+                      { text: String(p.orders) },
+                      { text: p.revenue != null ? `${p.revenue.toFixed(0)} lei` : '—', accent: true },
                     ],
                   }))}
                 />

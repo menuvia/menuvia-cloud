@@ -66,6 +66,12 @@ vi.mock('../../lib/supabase', () => ({
         ).then(ok, ko)
       return b
     },
+    // Top produse + bon mediu (mig 338, lotul C6c): gol aici — testele de
+    // perioadă privesc `v_daily_orders`.
+    rpc: () => ({
+      then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+        Promise.resolve({ data: [], error: null }).then(ok, ko),
+    }),
   },
 }))
 vi.mock('recharts', () => {

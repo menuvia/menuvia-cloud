@@ -55,6 +55,9 @@ const ro = {
   hourly_sub: '· ultimele 30 de zile',
   top_title: 'Top produse',
   sub_allTime: '· total istoric',
+  // Top produse pe PERIOADA aleasă (lotul C6c, mig 338); `sub_allTime`
+  // rămâne doar pentru rezerva pe o bază fără migrație.
+  sub_period: '· {period}',
   col_product: 'Produs',
   col_qty: 'Cant.',
   col_orders: 'Comenzi',

@@ -38,6 +38,7 @@ const en: Translation<typeof ro> = {
   hourly_sub: '· last 30 days',
   top_title: 'Top products',
   sub_allTime: '· all time',
+  sub_period: '· {period}',
   col_product: 'Product',
   col_qty: 'Qty',
   col_orders: 'Orders',

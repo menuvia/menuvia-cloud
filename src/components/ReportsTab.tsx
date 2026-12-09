@@ -29,6 +29,7 @@ import { useIsMobile } from '../hooks/useIsMobile'
 import { DEFAULT_RESTAURANT_TZ, isoToZonedYMD, toZonedYMD, zonedDayRange } from '../lib/dates'
 import { patchPdfDiacritics } from '../lib/pdf'
 import { fetchDailyPaymentsByMethod } from '../lib/dailyPayments'
+import { averageTicket, fetchAverageTicket, fetchTopProducts } from '../lib/salesReports'
 import {
   fetchWaiterSales,
   fetchHourlySales,
@@ -337,10 +338,21 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           // 47 cash / 41 card drept 88 lei „Alte metode", TĂCUT.
           fetchDailyPaymentsByMethod(restaurantId, range.from, range.to)
         : Promise.resolve([])
-      const [ordersRaw, paidRaw, breakdownRows] = await Promise.all([
+      // „Top produse” și „Bon mediu” din sursa unică din bază (mig 338, lotul
+      // C6c): VÂNZĂRILE (plătite; pe Planurile 1/2 și cele închise), cu
+      // opțiuni/extra și reducerea de comandă; bonul mediu = venit încasat /
+      // comenzi plătite, ACEEAȘI definiție ca în Statistici. Topul se cere pe
+      // orice plan (cantitățile sunt evidență operațională; venitul vine NULL
+      // fără bon), bonul mediu doar pe planul cu bani. `null` pe top = bază
+      // fără 338 → calea veche, mai jos.
+      const topP = fetchTopProducts(restaurantId, startISO, endISO, { limit: 10, sort: 'quantity' })
+      const avgP = fiscalReports ? fetchAverageTicket(restaurantId, range.from, range.to) : Promise.resolve(null)
+      const [ordersRaw, paidRaw, breakdownRows, topRows, avgRow] = await Promise.all([
         ordersP,
         paidP,
         breakdownP,
+        topP,
+        avgP,
       ])
 
       // `as unknown as` — select-ul condiționat (ternar) face ca tipul rândului dedus de
@@ -393,8 +405,10 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
         : bucketLegacy('other')
       const qrOrders = allOrders.filter((o) => o.source === 'qr').length
       const waiterOrders = totalOrders - qrOrders
-      // Bon mediu = venit încasat / număr comenzi plătite (nu împărți la comenzi deschise).
-      const avgTicket = paidOrders.length > 0 ? revenue / paidOrders.length : 0
+      // Bon mediu = venit încasat / comenzi plătite — definiția UNICĂ din bază
+      // (`get_average_ticket`, mig 338; rezerva fără migrație calculează
+      // aceeași formulă). Pe Planurile 1/2 nu există (nicio sumă).
+      const avgTicket = avgRow ? (avgRow.avgTicket ?? 0) : (averageTicket(revenue, paidOrders.length) ?? 0)
 
       if (seq !== loadSeqRef.current) return
       setMetrics({
@@ -433,10 +447,23 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       }
       setChartData(Array.from(dayMap.entries()).map(([zi, v]) => ({ zi, ...v })))
 
-      // ── Top products — same orders, consistent data ──
-      const orderIds = allOrders.map((o) => o.id as string)
+      // ── Top produse ──
+      // Calea principală: `get_top_products` (mig 338). Mai jos, calea VECHE,
+      // păstrată DOAR pentru o bază fără migrație (PGRST202): toate comenzile
+      // ne-anulate, `quantity × unit_price_snapshot` — cifrele de dinainte.
+      const orderIds = topRows ? [] : allOrders.map((o) => o.id as string)
 
-      if (orderIds.length > 0) {
+      if (topRows) {
+        if (seq !== loadSeqRef.current) return
+        setTopProducts(
+          topRows.map((p) => ({
+            name: p.name,
+            qty: p.qty,
+            revenue: p.revenue ?? 0,
+            emoji: p.emoji ?? '🍽️',
+          })),
+        )
+      } else if (orderIds.length > 0) {
         // Step B: get order_items for those orders.
         // OPT-R2: order_id-urile se trimit în LOTURI — un singur `.in()` cu mii de
         // UUID-uri construia un URL de sute de KB care depășea limita de lungime
