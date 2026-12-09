@@ -33,6 +33,12 @@
 //         `discount_value > 0` l-ar respinge). Control pozitiv: 5 lei → 5,00 /
 //         „Aplică” activ. Mutația care pică: previzualizarea din `numValue`
 //         nerotunjit (forma de dinainte).
+//   M2S4  DiscountModal, procent: reducerea = `round(subtotal * procent / 100, 2)`
+//         ZECIMAL, ca serverul (mig 031): 1,14 × 75% → „− 0,86” și „Total nou:
+//         0,28 lei” (nu 0,85 / 0,29); 130,70 × 15% → „− 19,61” / „111,09”.
+//         Control pozitiv: 100 × 10% → „− 10,00” / „90,00”. Mutația care pică:
+//         produsul în virgulă mobilă `(subtotal * valoare) / 100` rotunjit după
+//         (forma din c1d5640, recenzie CodeRabbit pe #425).
 //   M2G2  prețul tăiat al Happy Hour (ProductCard) urmează și el limba:
 //         „1.234,50” barat + „1.111” + „,05” în română.
 import { Suspense, type ReactNode } from 'react'
@@ -166,6 +172,21 @@ describe('ospătarul și reducerea: sumele în forma limbii (M2)', () => {
     fireEvent.change(screen.getByPlaceholderText('ex: 10'), { target: { value: '12.345' } })
     expect(pct.container.textContent).toContain('Reducere:− 12,35 lei')
     expect(pct.container.textContent).toContain('Total nou:87,65 lei')
+  })
+
+  it('M2S4 procentul se rotunjește ca numeric-ul serverului, nu ca float-ul', () => {
+    const cases: Array<[number, string, string, string]> = [
+      [100, '10', 'Reducere:− 10,00 lei', 'Total nou:90,00 lei'],
+      [1.14, '75', 'Reducere:− 0,86 lei', 'Total nou:0,28 lei'],
+      [130.7, '15', 'Reducere:− 19,61 lei', 'Total nou:111,09 lei'],
+    ]
+    for (const [subtotal, pctText, disc, total] of cases) {
+      const view = inLang(null, discount(subtotal))
+      fireEvent.change(screen.getByPlaceholderText('ex: 10'), { target: { value: pctText } })
+      expect(view.container.textContent).toContain(disc)
+      expect(view.container.textContent).toContain(total)
+      view.unmount()
+    }
   })
 })
 

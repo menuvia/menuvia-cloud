@@ -64,11 +64,43 @@ export function priceInputText(price: number | null | undefined): string {
  * 0,005 lei e păstrată ca 0,01 → totalul 9,99, nu 10,00). Ne-finit → NaN.
  */
 export function roundToStoredCents(value: number): number {
+  const c = toStoredCents(value)
+  return Number.isNaN(c) ? Number.NaN : c / 100
+}
+
+/**
+ * Ca `roundToStoredCents`, dar întoarce CENȚII întregi (0.005 → 1, 12.345 →
+ * 1235). Ne-finit sau peste un întreg sigur → NaN.
+ */
+export function toStoredCents(value: number): number {
   if (!Number.isFinite(value)) return Number.NaN
   const sign = value < 0 ? -1 : 1
   const cents = parseDecimalCents(String(Math.abs(value)))
   // `String` dă notație exponențială sub 1e-6 / peste 1e21: acolo nu există
   // un rest de jumătate de cent ambiguu, deci rotunjirea binară e exactă.
   const c = cents === null || Number.isNaN(cents) ? Math.round(Math.abs(value) * 100) : cents
-  return (sign * c) / 100
+  return Number.isSafeInteger(c) ? sign * c : Number.NaN
+}
+
+/**
+ * Procentul dintr-o sumă, ÎN CENȚI, exact ca `round(v_subtotal * v_dvalue /
+ * 100, 2)` din `_refresh_order_totals` (mig 031): ambele valori sunt
+ * `numeric(10,2)`, deci serverul înmulțește ZECIMAL și rotunjește jumătatea
+ * departe de zero. Produsul în virgulă mobilă nu poate oglindi asta:
+ * 1,14 × 75% = 0,855 exact, dar `1.14 * 75 / 100` dă 0,85499… → 0,85, iar
+ * serverul salvează 0,86. De aceea calculul e pe ÎNTREGI: cenți × sutimi de
+ * procent = zeci de miimi de cent, rotunjite la cent.
+ *
+ * `amountCents` și `percentHundredths` sunt întregi (vezi `toStoredCents`);
+ * orice altceva, sau un produs peste un întreg sigur, → NaN.
+ */
+export function percentOfCents(amountCents: number, percentHundredths: number): number {
+  if (!Number.isSafeInteger(amountCents) || !Number.isSafeInteger(percentHundredths)) {
+    return Number.NaN
+  }
+  const sign = Math.sign(amountCents) * Math.sign(percentHundredths)
+  const n = Math.abs(amountCents) * Math.abs(percentHundredths)
+  if (!Number.isSafeInteger(n)) return Number.NaN
+  const rounded = Math.floor(n / 10000) + (n % 10000 >= 5000 ? 1 : 0)
+  return sign === 0 ? 0 : sign * rounded
 }

@@ -19,7 +19,7 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import type { Order } from '../lib/orders'
 import { applyOrderDiscount, removeOrderDiscount, orderSubtotal } from '../lib/orders'
 import { D } from '../lib/constants'
-import { roundToStoredCents } from '../lib/decimal'
+import { percentOfCents, toStoredCents } from '../lib/decimal'
 import { useT } from '../i18n/useT'
 import { paymentsNs } from '../i18n/ns/payments'
 import { commonNs } from '../i18n/ns/common'
@@ -80,17 +80,29 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
   // mig 031). Previzualizarea pornește din aceeași valoare, altfel 0,005 lei
   // arăta „− 0,01” dar „Total nou: 10,00” (salvat: 9,99). O valoare care se
   // rotunjește la 0 ar fi respinsă de CHECK-ul `discount_value > 0`.
-  const storedValue = roundToStoredCents(numValue)
+  const storedCents = toStoredCents(numValue)
   const validValue =
-    !isNaN(numValue) && numValue > 0 && storedValue > 0 && (mode === 'amount' || numValue <= 100)
+    !isNaN(numValue) && numValue > 0 && storedCents > 0 && (mode === 'amount' || numValue <= 100)
 
-  const previewDiscount = useMemo(() => {
-    if (!validValue) return 0
-    if (mode === 'percent') return roundToStoredCents((subtotal * storedValue) / 100)
-    return Math.min(subtotal, storedValue)
-  }, [mode, storedValue, validValue, subtotal])
+  // Totul în CENȚI întregi, ca aritmetica `numeric` a serverului: procentul
+  // e `round(v_subtotal * v_dvalue / 100, 2)` cu jumătatea departe de zero
+  // (1,14 × 75% → 0,86; produsul în virgulă mobilă dădea 0,85499… → 0,85),
+  // suma fixă e `least(v_subtotal, v_dvalue)`, totalul `greatest(0, …)`.
+  const subtotalCents = useMemo(() => toStoredCents(subtotal), [subtotal])
+  const previewDiscountCents = useMemo(() => {
+    if (!validValue || Number.isNaN(subtotalCents)) return 0
+    if (mode === 'percent') {
+      // Pe procent, „cenții” valorii sunt sutimi de procent (75 → 7500).
+      const c = percentOfCents(subtotalCents, storedCents)
+      return Number.isNaN(c) ? 0 : c
+    }
+    return Math.min(subtotalCents, storedCents)
+  }, [mode, storedCents, validValue, subtotalCents])
 
-  const previewTotal = Math.max(0, subtotal - previewDiscount)
+  const previewDiscount = previewDiscountCents / 100
+  const previewTotal = Number.isNaN(subtotalCents)
+    ? subtotal
+    : Math.max(0, subtotalCents - previewDiscountCents) / 100
 
   async function handleApply() {
     if (!validValue) return

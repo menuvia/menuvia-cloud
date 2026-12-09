@@ -16,8 +16,27 @@
 //        12.35, 0.004 → 0; control pozitiv: 5 și 9.99 rămân neschimbate;
 //        ne-finit → NaN. Mutația care pică: `Math.round(n * 100) / 100` (dă
 //        1.00 și 12.34).
+//   DC7  `percentOfCents` = `round(v_subtotal * v_dvalue / 100, 2)` din
+//        `_refresh_order_totals` (mig 031), jumătatea departe de zero:
+//        1,14 × 75% → 86 de bani (float-ul dădea 0,85499… → 85), 4,10 × 15% →
+//        62, 8,20 × 7,5% → 62, 33,30 × 15% → 500, 130,70 × 15% → 1961;
+//        `toStoredCents` dă cenții întregi (0.005 → 1). Control pozitiv:
+//        100 × 10% → 1000, 0 → 0; ne-întreg / produs peste întreg sigur → NaN.
+//        Mutațiile care pică: produsul în virgulă mobilă rotunjit după (forma
+//        din c1d5640, recenzie CodeRabbit pe #425); termenul `>= 5000` scos
+//        (trunchiere: 1,14 × 75% → 85).
+//   DC8  paritate exhaustivă cu o referință BigInt zecimală: toate subtotalurile
+//        0,01–200,00 × procentele uzuale. Pică pe forma float veche (439 de
+//        nepotriviri, măsurat).
 import { describe, it, expect } from 'vitest'
-import { parseDecimalInput, parseDecimalCents, priceInputText, roundToStoredCents } from '../decimal'
+import {
+  parseDecimalInput,
+  parseDecimalCents,
+  percentOfCents,
+  priceInputText,
+  roundToStoredCents,
+  toStoredCents,
+} from '../decimal'
 
 describe('parseDecimalInput', () => {
   it('DC1 forme valide', () => {
@@ -87,5 +106,45 @@ describe('roundToStoredCents', () => {
     expect(roundToStoredCents(0.1 + 0.2)).toBe(0.3)
     expect(Number.isNaN(roundToStoredCents(Number.NaN))).toBe(true)
     expect(Number.isNaN(roundToStoredCents(Number.POSITIVE_INFINITY))).toBe(true)
+  })
+})
+
+describe('percentOfCents', () => {
+  // Referința: aritmetică zecimală exactă (BigInt), rotunjire jumătatea-sus.
+  function reference(cents: number, hundredths: number): number {
+    const n = BigInt(cents) * BigInt(hundredths)
+    return Number(n / 10000n + (n % 10000n >= 5000n ? 1n : 0n))
+  }
+
+  it('DC7 procentul în cenți, ca numeric-ul din mig 031', () => {
+    const pct = (sub: number, p: number) => percentOfCents(toStoredCents(sub), toStoredCents(p))
+    expect(pct(1.14, 75)).toBe(86)
+    expect(pct(4.1, 15)).toBe(62)
+    expect(pct(8.2, 7.5)).toBe(62)
+    expect(pct(33.3, 15)).toBe(500)
+    expect(pct(130.7, 15)).toBe(1961)
+    // Control pozitiv.
+    expect(pct(100, 10)).toBe(1000)
+    expect(pct(0, 50)).toBe(0)
+    expect(pct(10, 100)).toBe(1000)
+    expect(toStoredCents(0.005)).toBe(1)
+    expect(toStoredCents(130.7)).toBe(13070)
+    expect(toStoredCents(0.1 + 0.2)).toBe(30)
+    expect(Number.isNaN(toStoredCents(Number.NaN))).toBe(true)
+    expect(Number.isNaN(percentOfCents(1.5, 100))).toBe(true)
+    expect(Number.isNaN(percentOfCents(Number.MAX_SAFE_INTEGER, 10000))).toBe(true)
+  })
+
+  it('DC8 paritate exhaustivă cu referința zecimală', () => {
+    const percents = [1, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 33.33, 40, 50, 66.67, 75, 90, 99.99, 100]
+    let mismatches = 0
+    for (let c = 1; c <= 20000; c++) {
+      const subtotal = c / 100
+      for (const p of percents) {
+        const got = percentOfCents(toStoredCents(subtotal), toStoredCents(p))
+        if (got !== reference(c, Math.round(p * 100))) mismatches++
+      }
+    }
+    expect(mismatches).toBe(0)
   })
 })
