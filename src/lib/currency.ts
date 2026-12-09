@@ -136,14 +136,16 @@ export function fmtPriceDelta(delta: number, currency: MenuCurrency = 'RON', lan
 }
 
 /** Doar numărul (fără simbol), în forma etichetei BCP 47 — pentru textele în
- *  care simbolul e deja în șablon („Total: {amount} lei”). */
+ *  care simbolul e deja în șablon („Total: {amount} lei”). `whole` = fără
+ *  zecimale (gradațiile axei de venit din Statistici). */
 export function formatAmountInLocale(
   amount: number | null | undefined,
   currency: MenuCurrency,
   locale: string,
+  opts?: { whole?: boolean },
 ): string {
   if (!isAmount(amount)) return INVALID_AMOUNT
-  return formatNumber(amount, DISPLAY[currency].decimals, locale)
+  return formatNumber(amount, opts?.whole ? 0 : DISPLAY[currency].decimals, locale)
 }
 
 /** Doar numărul (fără simbol), în limba meniului — prețul tăiat din carduri. */

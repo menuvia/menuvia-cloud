@@ -15,6 +15,13 @@
 //        formatul de dinainte (ZZ.LL); engleza/franceza/germana au formatul lor
 //        („03/11”, „03.11.”). Mutația care pică: `staffLocale` cu „en-US”
 //        pentru engleză (ar da „11/03”).
+//   AY9  clichet STRUCTURAL pe bani (lotul M2, decizie de fondator): în
+//        AnalyticsTab nicio sumă nu se mai compune cu `toFixed` lângă „lei”
+//        și niciun literal „lei” nu mai e în șabloane — sumele trec DOAR prin
+//        `fmt.money`/`fmt.amount` (forma limbii personalului). Procentele
+//        feliilor (`toFixed(0)}%`) rămân. Control pozitiv: regula prinde forma
+//        veche pe un fragment-martor. Mutația care pică: oricare dintre
+//        `${x.toFixed(0)} lei` readuse. AY8 (DOM) verifică forma randată.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -45,6 +52,17 @@ describe('Statistici — părțile pure', () => {
     expect(src).not.toContain("'ro-RO'")
     expect(src).toContain('staffLocale(uiLang)')
     expect(read('src/pages/DashboardPage.tsx')).toContain("lazy(() => import('../components/AnalyticsTab'))")
+  })
+
+  it('AY9: banii din Statistici trec doar prin formatorul personalului', () => {
+    const oldMoney = /toFixed\(\d+\)\}\s*lei|\blei`/
+    // Control pozitiv: forma de dinainte e prinsă.
+    expect(oldMoney.test('value={`${totalRevenue.toFixed(0)} lei`}')).toBe(true)
+    expect(oldMoney.test('[`${Number(v ?? 0).toFixed(2)} lei`, x]')).toBe(true)
+    const src = read('src/components/AnalyticsTab.tsx')
+    expect(oldMoney.test(src)).toBe(false)
+    expect(src).toContain('tc.fmt.money(')
+    expect(src).toContain('tickFormatter={(v: unknown) => tc.fmt.amount(')
   })
 
   it('AY7: ziua de pe axă — româna de dinainte, formatul celorlalte limbi', () => {

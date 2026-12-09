@@ -44,8 +44,9 @@ export interface StaffFormatters {
    *  Sumă nevalidă → „—”. Doar AFIȘARE: nu se parsează înapoi. */
   money: (amount: number | null | undefined, currency?: string | null, opts?: { whole?: boolean }) => string
   /** Doar numărul, cu zecimalele monedei și separatorii limbii — pentru
-   *  șabloanele care au deja simbolul („Total: {amount} lei”). */
-  amount: (amount: number | null | undefined, currency?: string | null) => string
+   *  șabloanele care au deja simbolul („Total: {amount} lei”). `whole` = fără
+   *  zecimale (gradațiile unei axe de grafic). */
+  amount: (amount: number | null | undefined, currency?: string | null, opts?: { whole?: boolean }) => string
   /** Ora (HH:mm în română) în fusul restaurantului; ISO invalid → ''. */
   time: (iso: string | null | undefined, timeZone?: string | null) => string
   /** Data scurtă în fusul restaurantului; ISO invalid → ''. */
@@ -62,7 +63,7 @@ export function makeFormatters(lang: StaffLang, country?: string | null): StaffF
   const locale = staffLocale(lang, country)
   return {
     money: (amount, currency, opts) => formatMoneyInLocale(amount, resolveMenuCurrency(currency), locale, opts),
-    amount: (amount, currency) => formatAmountInLocale(amount, resolveMenuCurrency(currency), locale),
+    amount: (amount, currency, opts) => formatAmountInLocale(amount, resolveMenuCurrency(currency), locale, opts),
     time: (iso, timeZone) => {
       const tz = safeTimeZone(timeZone ?? DEFAULT_RESTAURANT_TZ)
       if (lang === 'ro') return formatTimeInZone(iso, tz)

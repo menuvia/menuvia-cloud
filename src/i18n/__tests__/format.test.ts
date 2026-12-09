@@ -9,6 +9,10 @@
 //        sumă nevalidă → „—”. Control pozitiv: româna și engleza diferă pe
 //        aceeași sumă. Mutația care pică: `money` legat de „ro-RO” fix, sau
 //        revenirea la `Intl` cu `style: 'currency'` (dă „RON 1,234.50”).
+//   M2F9 `amount` cu `whole` (gradațiile axei de venit din Statistici): fără
+//        zecimale și fără simbol, cu separatorul de mii al limbii — „1.500” /
+//        „1,500”. Control pozitiv: fără opțiune rămân zecimalele monedei.
+//        Mutația care pică: opțiunea ignorată (dă „1.500,00”).
 import { describe, it, expect } from 'vitest'
 import { makeFormatters, staffLocale } from '../format'
 import { fmtPrice } from '../../lib/currency'
@@ -71,5 +75,15 @@ describe('format', () => {
     expect(ro.money(null)).toBe('—')
     expect(en.amount(undefined)).toBe('—')
     expect(ro.money(Number.NaN)).toBe('—')
+  })
+
+  it('M2F9 amount întreg pentru axele graficelor', () => {
+    const ro = makeFormatters('ro')
+    const en = makeFormatters('en')
+    expect(ro.amount(1500, null, { whole: true })).toBe('1.500')
+    expect(en.amount(1500, null, { whole: true })).toBe('1,500')
+    expect(ro.amount(1234.5, 'RON', { whole: true })).toBe('1.235')
+    expect(ro.amount(1500)).toBe('1.500,00')
+    expect(ro.amount(Number.NaN, null, { whole: true })).toBe('—')
   })
 })
