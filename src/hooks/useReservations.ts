@@ -3,7 +3,24 @@ import { supabase } from '../lib/supabase'
 import { pickAllowed } from '../lib/sanitize'
 import { playSound } from '../lib/utils'
 import { buildStaleReservationsFilter } from '../lib/reservations'
+import { zeroRowsAsDenied } from '../lib/userMessages'
 import { reservationDayRange, reservationPresets } from '../lib/reservationRanges'
+
+/**
+ * O scriere pe `reservations` refuzată de RLS NU întoarce eroare: PostgREST
+ * răspunde 200 cu ZERO rânduri. Cât timp un cont nu putea VEDEA rândul nu
+ * conta; din mig 339 fondatorul CITEȘTE rezervările (read-only) în
+ * founder-view, deci vede și butoanele — fără numărarea rândurilor, „Confirmă"
+ * ar fi arătat succes optimist pe un rând neatins. Aruncă un `Error` care
+ * păstrează `code` (42501), ca `describeStaffError` să dea textul de drepturi
+ * și în celelalte limbi.
+ */
+async function updateReservationRow(id: string, patch: Record<string, unknown>): Promise<void> {
+  const denied = zeroRowsAsDenied(
+    await supabase.from('reservations').update(patch).eq('id', id).select('id'),
+  )
+  if (denied) throw Object.assign(new Error(denied.message), { code: denied.code })
+}
 
 export type ReservationStatus =
   | 'pending'
@@ -224,10 +241,11 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     async (id: string, status: ReservationStatus) => {
       const prev = reservations
       setReservations((p) => p.map((r) => (r.id === id ? { ...r, status } : r)))
-      const { error: e } = await supabase.from('reservations').update({ status }).eq('id', id)
-      if (e) {
+      try {
+        await updateReservationRow(id, { status })
+      } catch (e) {
         setReservations(prev)
-        throw new Error(e.message)
+        throw e
       }
     },
     [reservations],
@@ -235,11 +253,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
 
   const assignTable = useCallback(
     async (id: string, tableId: string | null) => {
-      const { error: e } = await supabase
-        .from('reservations')
-        .update({ table_id: tableId })
-        .eq('id', id)
-      if (e) throw new Error(e.message)
+      await updateReservationRow(id, { table_id: tableId })
       await fetchReservations()
     },
     [fetchReservations],
@@ -255,10 +269,11 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       const patch = { status: 'seated' as ReservationStatus, table_id: tableId }
       const prev = reservations
       setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
-      const { error: e } = await supabase.from('reservations').update(patch).eq('id', id)
-      if (e) {
+      try {
+        await updateReservationRow(id, patch)
+      } catch (e) {
         setReservations(prev)
-        throw new Error(e.message)
+        throw e
       }
     },
     [reservations],

@@ -25,9 +25,9 @@
 -- în loc de funel), la poziția 339 pe replay — DOAR `table_sessions` e reparată
 -- aici (citire pură de staff, echivalentă cu `is_member`). Reziduu, NEatins:
 --   • reservations_admin (FOR ALL, owner/manager) + reservations_waiter_read
---     (SELECT, waiter) — fondatorul NU citește rezervările în founder-view;
---     reparația atinge o politică de SCRIERE (FOR ALL) → decizie separată.
---   • reservation_settings_admin (FOR ALL, owner/manager) — scriere.
+--     (SELECT, waiter) — rămân NEATINSE (scriere / semantică de rol); citirea
+--     fondatorului vine din politica DEDICATĂ de mai jos, nu din rescrierea lor.
+--   • reservation_settings_admin (FOR ALL, owner/manager) — scriere; idem.
 --   • restaurant_modules: modules_admin_write (FOR ALL, owner/manager/owner_id)
 --     — scriere.
 --   • reservations_waiter_update (UPDATE, PUBLIC, waiter) — scriere, și pe PUBLIC.
@@ -36,6 +36,19 @@
 --   • order_feedback_select_own (SELECT, PUBLIC, owner/manager) — semantică
 --     `is_admin`, pe rolul PUBLIC (o rescriere pe funel cere și `to
 --     authenticated`, disciplina 262/264).
+--
+-- Decizie de fondator (PR #429): fondatorul CITEȘTE rezervările oricărui
+-- restaurant, read-only — în founder-view tab-ul Rezervări era gol (lista) și
+-- secțiunea de setări afișa „eroare la încărcare" (`.single()` pe zero rânduri).
+-- Două politici NOI, DOAR `for select`, DOAR `to authenticated`, DOAR
+-- `(select public.is_platform_admin())` (InitPlan: o evaluare per interogare;
+-- MFA 235 se propagă — aal1 cu `mfa_enforced` = 0 rânduri):
+--   • „reservations: platform admin read"        pe public.reservations
+--   • „reservation_settings: platform admin read" pe public.reservation_settings
+-- NU: scriere (nicio politică UPDATE/DELETE/INSERT nouă — fondatorul rămâne
+-- refuzat de reservations_admin/_waiter_update, care cer membership REALĂ),
+-- partener (286: rezervările NU sunt în setul PO9), anon. Politicile de staff
+-- (admin/waiter) rămân byte-identice.
 -- =============================================================================
 
 begin;
@@ -43,6 +56,17 @@ begin;
 alter policy "table_sessions: staff select" on public.table_sessions
   to authenticated
   using (public.is_member(restaurant_id));
+
+-- Citire read-only a fondatorului pe rezervări + setările lor (decizie #429).
+drop policy if exists "reservations: platform admin read" on public.reservations;
+create policy "reservations: platform admin read" on public.reservations
+  for select to authenticated
+  using ((select public.is_platform_admin()));
+
+drop policy if exists "reservation_settings: platform admin read" on public.reservation_settings;
+create policy "reservation_settings: platform admin read" on public.reservation_settings
+  for select to authenticated
+  using ((select public.is_platform_admin()));
 
 -- ── Asserții fail-closed ─────────────────────────────────────────────────────
 do $$
@@ -90,6 +114,38 @@ begin
   if not exists (select 1 from pg_class
                   where oid = 'public.table_sessions'::regclass and relrowsecurity) then
     raise exception 'mig 339: RLS nu e pornit pe table_sessions';
+  end if;
+
+  -- Politicile fondatorului: EXACT o politică per tabelă, SELECT, authenticated,
+  -- qual = doar is_platform_admin(), fără partener, fără membership.
+  for v_qual, v_roles, v_n in
+    select pg_get_expr(p.polqual, p.polrelid),
+           array(select coalesce(r.rolname, 'PUBLIC')
+                   from unnest(p.polroles) x left join pg_roles r on r.oid = x
+                  order by 1)::text,
+           (p.polcmd = 'r')::int
+      from pg_policy p
+     where p.polrelid in ('public.reservations'::regclass, 'public.reservation_settings'::regclass)
+       and p.polname in ('reservations: platform admin read',
+                         'reservation_settings: platform admin read')
+  loop
+    if v_n <> 1 then
+      raise exception 'mig 339: politica fondatorului pe rezervări NU e doar SELECT'; end if;
+    if v_roles <> '{authenticated}' then
+      raise exception 'mig 339: politica fondatorului pe rezervări e pe %, nu doar authenticated', v_roles; end if;
+    if position('is_platform_admin()' in v_qual) = 0
+       or position('has_partner_access' in v_qual) > 0
+       or position('restaurant_memberships' in v_qual) > 0 then
+      raise exception 'mig 339: politica fondatorului pe rezervări are qual neașteptat: %', v_qual; end if;
+  end loop;
+  select count(*) into v_n
+    from pg_policy p
+   where p.polrelid in ('public.reservations'::regclass, 'public.reservation_settings'::regclass)
+     and position('is_platform_admin' in
+                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') ||
+                  coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')) > 0;
+  if v_n <> 2 then
+    raise exception 'mig 339: se așteptau exact 2 politici cu is_platform_admin pe rezervări (doar citirea fondatorului), sunt %', v_n;
   end if;
 end $$;
 
