@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { D } from '../lib/constants'
 import { Icon } from './ui/Icon'
@@ -20,7 +20,15 @@ import { modifiersNs } from '../i18n/ns/modifiers'
 import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
 import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/ItemEditControls'
-import { OPTION_PRICE_RULES, moveInOrder, priceEditText, validateItemEdit } from '../lib/optionEdit'
+import {
+  OPTION_PRICE_RULES,
+  createPendingEdits,
+  moveInOrder,
+  priceEditText,
+  reconcilePending,
+  restoreOrder,
+  validateItemEdit,
+} from '../lib/optionEdit'
 
 interface ModifierOption {
   id: string
@@ -153,6 +161,20 @@ export default function ModifiersTab({
     | null
   >(null)
 
+  // Editările optimiste încă în aer (salvarea unei opțiuni, pozițiile unei
+  // reordonări): o citire liniștită le suprapune peste rândurile întoarse, ca
+  // să nu readucă valorile DINAINTEA scrierii (recenzia CodeRabbit pe #421).
+  const [pending] = useState(() => createPendingEdits<ModifierOption>())
+  // Localul AFIȘAT acum. Componenta nu se remontează la schimbarea localului
+  // (DashboardPage n-are `key`), deci o citire sau o recuperare pornită pentru
+  // localul A poate răspunde după ce s-a ales B: rezultatul ei se aruncă, altfel
+  // lista lui B ar fi înlocuită cu rândurile lui A, iar editările următoare ar
+  // scrie pe id-urile lui A (recenzia CodeRabbit pe #421).
+  const shownRestaurant = useRef(restaurantId)
+  useEffect(() => {
+    shownRestaurant.current = restaurantId
+  }, [restaurantId])
+
   // `quiet`: reîncărcarea de după o acțiune păstrează lista pe ecran (înainte
   // fiecare bifă golea totul într-un schelet și pagina sărea sus).
   const load = useCallback(async (quiet = false) => {
@@ -186,6 +208,8 @@ export default function ModifiersTab({
     } catch (e) {
       lErr = e
     }
+    // Răspuns pentru alt local decât cel afișat acum: nu se aplică nimic.
+    if (shownRestaurant.current !== restaurantId) return
     if (gErr || oErr || lErr) {
       setLoadError(true)
       setLoading(false)
@@ -204,20 +228,23 @@ export default function ModifiersTab({
       max_select: g.max_select as number | null,
       display_order: (g.display_order as number) ?? 0,
       translations: (g.translations as Translations | null | undefined) ?? null,
-      modifier_options: opts
-        .filter((o: Record<string, unknown>) => o.modifier_group_id === g.id)
-        .map((o: Record<string, unknown>) => ({
-          id: o.id as string,
-          name: o.name as string,
-          price_delta: o.price_delta as number,
-          is_available: o.is_available as boolean,
-          display_order: (o.display_order as number) ?? 0,
-          translations: (o.translations as Translations | null | undefined) ?? null,
-        })),
+      modifier_options: reconcilePending(
+        opts
+          .filter((o: Record<string, unknown>) => o.modifier_group_id === g.id)
+          .map((o: Record<string, unknown>) => ({
+            id: o.id as string,
+            name: o.name as string,
+            price_delta: o.price_delta as number,
+            is_available: o.is_available as boolean,
+            display_order: (o.display_order as number) ?? 0,
+            translations: (o.translations as Translations | null | undefined) ?? null,
+          })),
+        pending,
+      ),
     }))
     setGroups(result)
     setLoading(false)
-  }, [restaurantId])
+  }, [restaurantId, pending])
 
   useEffect(() => {
     void load()
@@ -445,6 +472,7 @@ export default function ModifiersTab({
     // Optimist: lista arată imediat valorile noi; la refuz revin cele vechi,
     // cu mesajul sub rând (un UPDATE refuzat de RLS = 0 rânduri, fără eroare).
     patchOption(groupId, o.id, { name: v.name, price_delta: v.price })
+    pending.fields.set(o.id, { name: v.name, price_delta: v.price })
     const e = zeroRowsAsDenied(
       await supabase
         .from('modifier_options')
@@ -452,6 +480,7 @@ export default function ModifiersTab({
         .eq('id', o.id)
         .select('id'),
     )
+    pending.fields.delete(o.id)
     optionGuard.delete(o.id)
     setOptionPending(new Set(optionGuard))
     if (e) {
@@ -471,12 +500,15 @@ export default function ModifiersTab({
     const moved = moveInOrder(g.modifier_options, optionId, dir)
     if (!moved) return
     const prev = g.modifier_options
-    const setOpts = (opts: ModifierOption[]) =>
-      setGroups((gs) => gs.map((x) => (x.id === groupId ? { ...x, modifier_options: opts } : x)))
+    const rid = restaurantId
     reorderBusy.add(groupId)
     setReorderingFor((s) => new Set(s).add(groupId))
     setRowError(null)
-    setOpts(moved.items)
+    setGroups((gs) => gs.map((x) => (x.id === groupId ? { ...x, modifier_options: moved.items } : x)))
+    // Cât scrierile sunt în aer, o citire liniștită (o bifă pe altă opțiune)
+    // păstrează pozițiile noi: altfel, între două scrieri, lista arăta o
+    // ordine pe jumătate scrisă și rămânea așa după reușită.
+    for (const u of moved.updates) pending.order.set(u.id, u.display_order)
     let failure: { message: string; code: string } | null = null
     // Pe rând, nu în paralel: la primul refuz ne oprim (nu mai scriem peste).
     for (const u of moved.updates) {
@@ -489,11 +521,20 @@ export default function ModifiersTab({
       )
       if (failure) break
     }
+    for (const u of moved.updates) pending.order.delete(u.id)
     if (failure) {
-      setOpts(prev)
-      setRowError({ id: groupId, kind: 'server', err: failure, fallback: 'err_optionReorder' })
-      // O parte din poziții poate fi deja scrisă: lista se aliniază cu serverul.
-      await load(true)
+      // Doar ORDINEA revine: câmpurile editate între timp (un preț salvat)
+      // rămân — un `prev` brut le-ar fi șters de pe ecran.
+      setGroups((gs) =>
+        gs.map((x) => (x.id === groupId ? { ...x, modifier_options: restoreOrder(x.modifier_options, prev) } : x)),
+      )
+      // Recuperarea DOAR dacă localul e tot cel afișat (altfel ar citi lista
+      // lui A peste B).
+      if (shownRestaurant.current === rid) {
+        setRowError({ id: groupId, kind: 'server', err: failure, fallback: 'err_optionReorder' })
+        // O parte din poziții poate fi deja scrisă: lista se aliniază cu serverul.
+        await load(true)
+      }
     }
     reorderBusy.delete(groupId)
     setReorderingFor((s) => {

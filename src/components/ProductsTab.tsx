@@ -33,9 +33,12 @@ import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/I
 import {
   EXTRA_NAME_MAX,
   EXTRA_PRICE_RULES,
+  createPendingEdits,
   itemDraftDirty,
   moveInOrder,
   priceEditText,
+  reconcilePending,
+  restoreOrder,
   validateItemEdit,
   type ItemEditError,
 } from '../lib/optionEdit'
@@ -614,7 +617,7 @@ function ProductModal({
   const extraEditDirty = (() => {
     if (extraEditDraft == null || editingExtra !== extraEditDraft.id) return false
     const row = extras.find((x) => x.id === extraEditDraft.id)
-    return row != null && itemDraftDirty(extraEditDraft.draft, extraSavedDraft(row))
+    return row != null && itemDraftDirty(extraEditDraft.draft, extraSavedDraft(row), EXTRA_PRICE_RULES.emptyIsZero)
   })()
   const [extraEditError, setExtraEditError] = useState<{ id: string; error: ItemEditError } | null>(null)
   const [extrasReordering, setExtrasReordering] = useState(false)
@@ -622,11 +625,25 @@ function ProductModal({
   // Gărzile reale contra dublului click (starea dezactivează butoanele abia la
   // randarea următoare): obiecte MUTABILE, stabile pe viața componentei.
   const [extraGuard] = useState(() => ({ reordering: false, pending: new Set<string>() }))
+  // Câmpurile salvate optimist și încă în aer (preț, nume, disponibilitate): o
+  // recitire le suprapune peste rândurile întoarse (recenzia CodeRabbit pe #421).
+  const [extraPendingEdits] = useState(() => createPendingEdits<ExtraRow>())
 
   function extraSavedDraft(e: ExtraRow): ItemDraft {
     return { name: e.name, price: priceEditText(e.price, false), emoji: e.emoji ?? '' }
   }
-  function openExtraEditor(e: ExtraRow) {
+  async function openExtraEditor(e: ExtraRow) {
+    // Alt extra cu o ciornă nesalvată deschisă: întrebăm înainte s-o pierdem
+    // (recenzia CodeRabbit pe #421). Fără modificări, comutarea e imediată.
+    if (extraEditDirty && extraEditDraft?.id !== e.id) {
+      const ok = await confirmDialog({
+        title: t('extraEdit_title'),
+        description: t('extraSwitch_desc'),
+        confirmLabel: t('extraSwitch_confirm'),
+        cancelLabel: t('extraSwitch_stay'),
+      })
+      if (!ok) return
+    }
     setExtraEditError(null)
     setEditingExtra(e.id)
     setExtraEditDraft({ id: e.id, draft: extraSavedDraft(e) })
@@ -651,12 +668,15 @@ function ProductModal({
     const res = await supabase.from('product_extras').select('*').eq('product_id', product.id).order('display_order')
     if (!res.error && res.data)
       setExtras(
-        // `price` vine ca numeric din PostgREST: aceeași normalizare ca la încărcare.
-        res.data.map((e: ExtraRow) => ({
-          ...e,
-          price: Number(e.price),
-          translations: e.translations ?? null,
-        })),
+        reconcilePending(
+          // `price` vine ca numeric din PostgREST: aceeași normalizare ca la încărcare.
+          res.data.map((e: ExtraRow) => ({
+            ...e,
+            price: Number(e.price),
+            translations: e.translations ?? null,
+          })),
+          extraPendingEdits,
+        ),
       )
   }
 
@@ -673,6 +693,7 @@ function ProductModal({
     setExtraBusy(e.id, true)
     // Optimist: rândul arată imediat valorile noi; la refuz revin cele vechi.
     patchExtra(e.id, { name: v.name, price: v.price, emoji })
+    extraPendingEdits.fields.set(e.id, { name: v.name, price: v.price, emoji })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
@@ -680,6 +701,7 @@ function ProductModal({
         .eq('id', e.id)
         .select('id'),
     )
+    extraPendingEdits.fields.delete(e.id)
     setExtraBusy(e.id, false)
     if (error) {
       patchExtra(e.id, { name: e.name, price: e.price, emoji: e.emoji })
@@ -691,6 +713,7 @@ function ProductModal({
     if (extraGuard.pending.has(e.id)) return
     setExtraBusy(e.id, true)
     patchExtra(e.id, { is_available: !e.is_available })
+    extraPendingEdits.fields.set(e.id, { is_available: !e.is_available })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
@@ -698,6 +721,7 @@ function ProductModal({
         .eq('id', e.id)
         .select('id'),
     )
+    extraPendingEdits.fields.delete(e.id)
     setExtraBusy(e.id, false)
     if (error) {
       patchExtra(e.id, { is_available: e.is_available })
@@ -726,7 +750,9 @@ function ProductModal({
       if (failure) break
     }
     if (failure) {
-      setExtras(prev)
+      // Doar ORDINEA revine: un preț sau o disponibilitate schimbate în timpul
+      // reordonării rămân (un `setExtras(prev)` brut le ștergea de pe ecran).
+      setExtras((cur) => restoreOrder(cur, prev))
       pmToast(describeProductError(failure, { t }, tc, t('err_extraReorder')), 'error')
       // O parte din poziții poate fi deja scrisă: lista se aliniază cu serverul.
       await reloadExtras()
@@ -1982,7 +2008,7 @@ function ProductModal({
                                 aria-label={t('extra_edit', { name: e.name })}
                                 title={tc.t('edit')}
                                 disabled={extraPending.has(e.id)}
-                                onClick={() => openExtraEditor(e)}
+                                onClick={() => void openExtraEditor(e)}
                               >
                                 <Icon name="edit" size={14} />
                               </Button>

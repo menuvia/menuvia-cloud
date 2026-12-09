@@ -19,15 +19,28 @@
 //           ca valoare („5,00” = „5”), numele/emoji-ul tăiate. [PICĂ: comparare
 //           pe text — „5,00” cerea confirmare la ✕ pe un editor doar atins]
 //           Control pozitiv: un preț sau un nume schimbat contează.
+//   C4C-P6  la EXTRA (golul e invalid, `emptyIsZero=false`) un preț salvat 0
+//           șters e o modificare — altfel ✕ închidea fișa fără întrebare
+//           (recenzia CodeRabbit pe #421). [PICĂ: echivalența gol≡0
+//           necondiționată] Control pozitiv: la opțiune gol≡0 rămâne, iar
+//           „5,00”≡„5” rămâne la amândouă.
+//   C4C-P7  editările în aer se suprapun peste o citire: câmpurile și pozițiile
+//           unei reordonări (cu sortare stabilă); `restoreOrder` readuce DOAR
+//           ordinea, cu câmpurile actuale. [PICĂ: `reconcilePending` fără
+//           sortare / `restoreOrder` care întoarce `prev`] Control pozitiv:
+//           fără nimic în aer, citirea rămâne neatinsă.
 import { describe, expect, it } from 'vitest'
 import {
   EXTRA_NAME_MAX,
   EXTRA_PRICE_RULES,
   OPTION_PRICE_RULES,
+  createPendingEdits,
   itemDraftDirty,
   moveInOrder,
   parseItemPrice,
   priceEditText,
+  reconcilePending,
+  restoreOrder,
   validateItemEdit,
 } from '../optionEdit'
 
@@ -121,5 +134,63 @@ describe('ciorna unui editor deschis (recenzia C4c)', () => {
     expect(itemDraftDirty({ ...saved, emoji: '🥓' }, saved)).toBe(true)
     expect(itemDraftDirty({ ...saved, price: 'abc' }, saved)).toBe(true)
     expect(itemDraftDirty({ ...saved, price: '' }, saved)).toBe(true)
+  })
+})
+
+describe('ciorna extra-ului: golul nu e zero (recenzia CodeRabbit pe #421)', () => {
+  it('C4C-P6 prețul 0 șters la extra e o modificare', () => {
+    const saved = { name: 'Apă', price: '0', emoji: '' }
+    expect(itemDraftDirty({ ...saved, price: '' }, saved, false)).toBe(true)
+    expect(itemDraftDirty({ ...saved, price: '0' }, { ...saved, price: '' }, false)).toBe(true)
+    // Control pozitiv: la opțiune (implicit) golul rămâne „Inclus” = 0.
+    expect(itemDraftDirty({ ...saved, price: '' }, saved)).toBe(false)
+    expect(itemDraftDirty({ ...saved, price: '' }, saved, true)).toBe(false)
+    // Echivalența numerică rămâne la amândouă.
+    expect(itemDraftDirty({ ...saved, price: '5,00' }, { ...saved, price: '5' }, false)).toBe(false)
+    expect(itemDraftDirty({ ...saved, price: '0,00' }, saved, false)).toBe(false)
+  })
+})
+
+describe('editările în aer peste o citire (recenzia CodeRabbit pe #421)', () => {
+  type Row = { id: string; display_order: number; price: number }
+  const read: Row[] = [
+    { id: 'a', display_order: 0, price: 1 },
+    { id: 'b', display_order: 1, price: 2 },
+    { id: 'c', display_order: 2, price: 3 },
+  ]
+
+  it('C4C-P7 câmpuri, poziții și revenirea doar a ordinii', () => {
+    const p = createPendingEdits<Row>()
+    // Control pozitiv: nimic în aer → aceleași rânduri, aceeași ordine.
+    expect(reconcilePending(read, p)).toEqual(read)
+    p.fields.set('b', { price: 9 })
+    expect(reconcilePending(read, p).map((r) => r.price)).toEqual([1, 9, 3])
+    // Reordonare pe jumătate scrisă: citirea are încă ordinea veche.
+    p.order.set('c', 1)
+    p.order.set('b', 2)
+    const r = reconcilePending(read, p)
+    expect(r.map((x) => x.id)).toEqual(['a', 'c', 'b'])
+    expect(r.map((x) => x.display_order)).toEqual([0, 1, 2])
+    expect(r.find((x) => x.id === 'b')?.price).toBe(9)
+    // Intrarea nu se modifică.
+    expect(read.map((x) => x.id)).toEqual(['a', 'b', 'c'])
+
+    // restoreOrder: ordinea din `prev`, câmpurile din starea actuală.
+    const cur: Row[] = [
+      { id: 'a', display_order: 0, price: 1 },
+      { id: 'c', display_order: 1, price: 3 },
+      { id: 'b', display_order: 2, price: 9 },
+    ]
+    const back = restoreOrder(cur, read)
+    expect(back.map((x) => x.id)).toEqual(['a', 'b', 'c'])
+    expect(back.map((x) => x.display_order)).toEqual([0, 1, 2])
+    expect(back.find((x) => x.id === 'b')?.price).toBe(9)
+    // Un rând nou (absent din `prev`) rămâne la coadă.
+    expect(restoreOrder([...cur, { id: 'z', display_order: 5, price: 0 }], read).map((x) => x.id)).toEqual([
+      'a',
+      'b',
+      'c',
+      'z',
+    ])
   })
 })

@@ -42,6 +42,10 @@ const ro = {
   extraEdit_desc:
     'Ai schimbat un extra fără să apeși „Salvează” de lângă el. Se salvează separat și se pierde când se închide fișa.',
   extraEdit_confirm: 'Salvează fișa fără ea',
+  extraSwitch_desc:
+    'Ai schimbat extra-ul deschis fără să apeși „Salvează” de lângă el. Dacă treci la alt extra, modificarea se pierde.',
+  extraSwitch_confirm: 'Renunță la modificare',
+  extraSwitch_stay: 'Continui editarea',
   val_nameRequired: 'Numele produsului e obligatoriu',
   val_priceNegative: 'Prețul nu poate fi negativ',
   val_priceInvalid: 'Prețul nu e un număr valid (ex. 12,50)',

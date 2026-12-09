@@ -30,6 +30,10 @@ const de: Translation<typeof ro> = {
   extraEdit_desc:
     'Sie haben ein Extra geändert, ohne daneben auf „Speichern“ zu drücken. Es wird separat gespeichert und geht verloren, wenn das Formular geschlossen wird.',
   extraEdit_confirm: 'Formular ohne sie speichern',
+  extraSwitch_desc:
+    'Sie haben das geöffnete Extra geändert, ohne daneben auf „Speichern“ zu drücken. Wenn Sie zu einem anderen Extra wechseln, geht die Änderung verloren.',
+  extraSwitch_confirm: 'Änderung verwerfen',
+  extraSwitch_stay: 'Weiter bearbeiten',
   val_nameRequired: 'Der Produktname ist erforderlich',
   val_priceNegative: 'Der Preis darf nicht negativ sein',
   val_priceInvalid: 'Der Preis ist keine gültige Zahl (z. B. 12,50)',

@@ -82,14 +82,75 @@ export function priceEditText(price: number, emptyIsZero: boolean): string {
  * compară tăiate, prețul ca VALOARE („5” = „5,00” = „5.0”), ca un editor doar
  * deschis și lăsat neatins să nu ceară confirmare la închiderea fișei. Un preț
  * fără formă de număr, diferit ca text, contează ca modificare.
+ * Câmpul gol = 0 DOAR unde golul înseamnă „Inclus” (`emptyIsZero`, opțiunea):
+ * la extra golul e INVALID, deci un preț salvat 0 șters e o modificare
+ * (recenzia CodeRabbit pe #421 — altfel ✕ închidea fișa fără întrebare).
  */
-export function itemDraftDirty(draft: ItemDraft, saved: ItemDraft): boolean {
+export function itemDraftDirty(draft: ItemDraft, saved: ItemDraft, emptyIsZero = true): boolean {
   if (draft.name.trim() !== saved.name.trim()) return true
   if (draft.emoji.trim() !== saved.emoji.trim()) return true
   if (draft.price.trim() === saved.price.trim()) return false
   const a = parseItemPrice(draft.price, true)
   const b = parseItemPrice(saved.price, true)
-  return !(a === b || (a === 0 && b == null) || (a == null && b === 0))
+  if (a === b) return false
+  return !(emptyIsZero && ((a === 0 && b == null) || (a == null && b === 0)))
+}
+
+/**
+ * Editările OPTIMISTE încă în aer (lotul C4c, recenzia CodeRabbit pe #421):
+ * câmpurile salvate pe un rând și pozițiile unei reordonări neterminate. O
+ * citire „liniștită” a listei (după o bifă, o ștergere) poate întoarce rândul
+ * DINAINTEA scrierii; fără ele, valoarea nouă dispărea de pe ecran și, după ce
+ * scrierea reușea, rămânea afișată cea veche până la următoarea citire.
+ */
+export interface PendingEdits<T> {
+  fields: Map<string, Partial<T>>
+  order: Map<string, number>
+}
+
+export function createPendingEdits<T>(): PendingEdits<T> {
+  return { fields: new Map(), order: new Map() }
+}
+
+/**
+ * Suprapune editările în aer peste rândurile citite: câmpurile, apoi pozițiile
+ * reordonării, cu sortare STABILĂ pe `display_order` doar dacă o reordonare e
+ * în aer (altfel ordinea citirii rămâne neatinsă).
+ */
+export function reconcilePending<T extends { id: string; display_order: number }>(
+  rows: readonly T[],
+  pending: PendingEdits<T>,
+): T[] {
+  let touchedOrder = false
+  const out = rows.map((r) => {
+    const f = pending.fields.get(r.id)
+    const pos = pending.order.get(r.id)
+    if (f == null && pos == null) return r
+    if (pos != null) touchedOrder = true
+    return { ...r, ...(f ?? {}), ...(pos != null ? { display_order: pos } : {}) }
+  })
+  if (!touchedOrder) return out
+  return out
+    .map((r, i) => ({ r, i }))
+    .sort((x, y) => x.r.display_order - y.r.display_order || x.i - y.i)
+    .map((x) => x.r)
+}
+
+/**
+ * Revine la ordinea `prev` (dinaintea unei reordonări refuzate) PĂSTRÂND
+ * câmpurile actuale ale rândurilor: un `set(prev)` brut ar fi șters o editare
+ * de preț/disponibilitate făcută în timpul reordonării. Rândurile care nu erau
+ * în `prev` rămân la coadă, în ordinea lor.
+ */
+export function restoreOrder<T extends { id: string; display_order: number }>(
+  current: readonly T[],
+  prev: readonly T[],
+): T[] {
+  const at = new Map(prev.map((r, i) => [r.id, { i, pos: r.display_order }]))
+  return current
+    .map((r, k) => ({ r, k, p: at.get(r.id) }))
+    .sort((x, y) => (x.p?.i ?? prev.length + x.k) - (y.p?.i ?? prev.length + y.k))
+    .map(({ r, p }) => (p == null || p.pos === r.display_order ? r : { ...r, display_order: p.pos }))
 }
 
 export interface OrderUpdate {

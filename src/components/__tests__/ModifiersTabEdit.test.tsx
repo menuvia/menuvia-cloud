@@ -33,6 +33,18 @@
 //           [PICĂ: `disabled={optionPending.has(o.id)}` scos] Control pozitiv:
 //           după răspuns butonul e din nou activ, iar celelalte opțiuni nu
 //           sunt blocate în timpul salvării.
+//   C4C-M8  o citire liniștită (bifa altei opțiuni) cât salvarea unui preț e în
+//           aer NU readuce prețul vechi; după reușită rămâne cel nou (recenzia
+//           CodeRabbit pe #421). [PICĂ: `load` fără `reconcilePending` — citirea
+//           întoarce 3 lei și rândul rămâne pe 3 după reușită] Control pozitiv:
+//           bifa a plecat și o citire chiar a avut loc.
+//   C4C-M9  o citire liniștită ÎNTRE cele două scrieri ale unei reordonări nu
+//           strică ordinea afișată; după reușită lista arată ordinea salvată.
+//           [PICĂ: fără `pending.order` — lista revenea la ordinea citită]
+//   C4C-M10 o reordonare a localului A refuzată DUPĂ ce s-a ales localul B nu
+//           recitește lista lui A peste B. [PICĂ: fără garda `shownRestaurant`
+//           — rândurile lui A apăreau sub B] Control pozitiv: în același local
+//           refuzul recitește lista (C4C-M5).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -46,6 +58,10 @@ const h = vi.hoisted(() => ({
   updateResult: 'ok' as 'ok' | 'zero',
   // Un UPDATE care așteaptă (C4C-M5): rezolvat de test.
   gate: null as Promise<void> | null,
+  // Așteptare DOAR pentru anumite UPDATE-uri (C4C-M8/M9); celelalte trec.
+  gateIf: null as ((u: Upd) => Promise<void> | null) | null,
+  // Grupurile pe local (C4C-M10); implicit `tables.modifier_groups`.
+  groupsByRestaurant: null as Record<string, unknown[]> | null,
   selects: 0,
 }))
 
@@ -54,10 +70,17 @@ vi.mock('../../lib/supabase', () => {
     let op = 'select'
     let patch: Record<string, unknown> = {}
     let id: unknown = null
+    let rid: unknown = null
+    let inIds: unknown[] | null = null
     const b: Record<string, unknown> = {}
-    for (const m of ['select', 'in', 'order']) b[m] = () => b
+    for (const m of ['select', 'order']) b[m] = () => b
+    b.in = (_col: string, v: unknown[]) => {
+      inIds = v
+      return b
+    }
     b.eq = (col: string, v: unknown) => {
       if (col === 'id') id = v
+      if (col === 'restaurant_id') rid = v
       return b
     }
     b.update = (p: Record<string, unknown>) => {
@@ -67,12 +90,17 @@ vi.mock('../../lib/supabase', () => {
     }
     b.then = (resolve: (v: { data: unknown[]; error: null }) => unknown) => {
       if (op === 'update') {
-        h.updates.push({ table, patch, id })
-        const wait = h.gate ?? Promise.resolve()
+        const u = { table, patch, id }
+        h.updates.push(u)
+        const wait = h.gateIf?.(u) ?? h.gate ?? Promise.resolve()
         return wait.then(() => resolve({ data: h.updateResult === 'ok' ? [{ id }] : [], error: null }))
       }
       if (table === 'modifier_groups') h.selects += 1
-      return Promise.resolve({ data: h.tables[table] ?? [], error: null }).then(resolve)
+      let rows = h.tables[table] ?? []
+      if (table === 'modifier_groups' && h.groupsByRestaurant) rows = h.groupsByRestaurant[String(rid)] ?? []
+      if (table === 'modifier_options' && inIds)
+        rows = rows.filter((r) => (inIds ?? []).includes((r as { modifier_group_id: unknown }).modifier_group_id))
+      return Promise.resolve({ data: rows, error: null }).then(resolve)
     }
     return b
   }
@@ -99,6 +127,8 @@ beforeEach(() => {
   h.updates = []
   h.updateResult = 'ok'
   h.gate = null
+  h.gateIf = null
+  h.groupsByRestaurant = null
   h.selects = 0
 })
 
@@ -255,5 +285,97 @@ describe('ModifiersTab — o salvare în aer blochează redeschiderea (lotul C4c
       release()
     })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Editează opțiunea A' })).toBeEnabled())
+  })
+})
+
+describe('ModifiersTab — citirile liniștite nu strică editările în aer (recenzia CodeRabbit pe #421)', () => {
+  it('C4C-M8 prețul salvat rămâne după o citire făcută cât salvarea era în aer', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    h.gateIf = (u) => ('price_delta' in u.patch ? gate : null)
+    const user = userEvent.setup()
+    render(<ModifiersTab restaurantId="r1" />)
+    await user.click(await screen.findByRole('button', { name: 'Editează opțiunea Picant' }))
+    const price = screen.getByRole('textbox', { name: /Preț suplimentar \(lei/ })
+    await user.clear(price)
+    await user.type(price, '6')
+    await user.click(screen.getByRole('button', { name: 'Salvează' }))
+    expect(screen.getByText('+6 lei')).toBeInTheDocument()
+    const selectsBefore = h.selects
+    // Bifa altei opțiuni → UPDATE (trece) + citire liniștită cu prețul VECHI.
+    await user.click(screen.getAllByRole('button', { name: 'Marchează indisponibil' })[0]!)
+    await waitFor(() => expect(h.selects).toBeGreaterThan(selectsBefore))
+    expect(h.updates.some((u) => 'is_available' in u.patch)).toBe(true)
+    expect(screen.getByText('+6 lei')).toBeInTheDocument()
+    expect(screen.queryByText('+3 lei')).toBeNull()
+    await act(async () => {
+      release()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editează opțiunea Picant' })).toBeEnabled())
+    expect(screen.getByText('+6 lei')).toBeInTheDocument()
+    expect(screen.queryByText('+3 lei')).toBeNull()
+  })
+
+  it('C4C-M9 o citire între scrierile reordonării nu schimbă ordinea afișată', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    // A doua scriere (o-b → 2) așteaptă; prima (o-c → 1) trece.
+    h.gateIf = (u) => (u.id === 'o-b' && 'display_order' in u.patch ? gate : null)
+    const user = userEvent.setup()
+    render(<ModifiersTab restaurantId="r1" />)
+    await screen.findByRole('button', { name: 'Editează opțiunea Usturoi' })
+    await user.click(screen.getByRole('button', { name: 'Mută „Usturoi” mai sus' }))
+    await waitFor(() => expect(h.updates).toHaveLength(2))
+    const selectsBefore = h.selects
+    // Între scrieri: o bifă pe „Dulce” recitește lista (ordinea veche din bază).
+    await user.click(screen.getAllByRole('button', { name: 'Marchează indisponibil' })[0]!)
+    await waitFor(() => expect(h.selects).toBeGreaterThan(selectsBefore))
+    expect(optionNames()).toEqual(['Dulce', 'Usturoi', 'Picant'])
+    await act(async () => {
+      release()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mută „Dulce” mai jos' })).toBeEnabled())
+    expect(optionNames()).toEqual(['Dulce', 'Usturoi', 'Picant'])
+  })
+
+  it('C4C-M10 refuzul unei reordonări din alt local nu recitește lista peste cel ales', async () => {
+    h.groupsByRestaurant = {
+      r1: h.tables.modifier_groups ?? [],
+      r2: [{ id: 'g-ver', name: 'Garnitură', selection_type: 'single', is_required: false, min_select: 0, max_select: null, display_order: 0 }],
+    }
+    h.tables.modifier_options = [
+      ...(h.tables.modifier_options ?? []),
+      { id: 'o-x', modifier_group_id: 'g-ver', name: 'Verde', price_delta: 0, is_available: true, display_order: 0 },
+    ]
+    let release: () => void = () => {}
+    h.gate = new Promise<void>((r) => {
+      release = r
+    })
+    h.updateResult = 'zero'
+    const user = userEvent.setup()
+    const { rerender } = render(<ModifiersTab restaurantId="r1" />)
+    await screen.findByRole('button', { name: 'Editează opțiunea Usturoi' })
+    await user.click(screen.getByRole('button', { name: 'Mută „Usturoi” mai sus' }))
+    expect(h.updates).toHaveLength(1)
+    // Localul B e ales cât reordonarea lui A e în aer.
+    rerender(<ModifiersTab restaurantId="r2" />)
+    await screen.findByRole('button', { name: 'Editează opțiunea Verde' })
+    const selectsBefore = h.selects
+    await act(async () => {
+      release()
+    })
+    // Lăsăm promisiunile să se așeze (refuzul + o eventuală recitire).
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0))
+      })
+    }
+    expect(optionNames()).toEqual(['Verde'])
+    expect(screen.queryByText('Dulce')).toBeNull()
+    expect(h.selects).toBe(selectsBefore)
   })
 })

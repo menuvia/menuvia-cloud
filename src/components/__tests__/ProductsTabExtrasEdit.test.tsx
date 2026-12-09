@@ -30,6 +30,16 @@
 //   C4C-X7  două click-uri pe „mai jos” în același tick (fără randare între
 //           ele, deci butonul încă activ) scriu o singură reordonare.
 //           [PICĂ: garda mutabilă `extraGuard.reordering` scoasă]
+//   C4C-X8  trecerea la editorul ALTUI extra cu o ciornă modificată întreabă;
+//           „Continui editarea” păstrează ciorna (recenzia CodeRabbit pe #421).
+//           [PICĂ: `openExtraEditor` fără întrebarea pe `extraEditDirty` —
+//           ciorna lui Bacon se pierdea tăcut] Control pozitiv: un editor
+//           neatins comută imediat, fără întrebare.
+//   C4C-X9  o reordonare refuzată NU șterge o disponibilitate schimbată în aer:
+//           nici revenirea la ordinea veche, nici recitirea (care întoarce încă
+//           valoarea veche) nu o readuc. [PICĂ: `reloadExtras` fără
+//           `reconcilePending` — Ou apărea din nou disponibil] Control pozitiv:
+//           ordinea veche chiar revine.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -44,6 +54,9 @@ const h = vi.hoisted(() => ({
   updateResult: 'ok' as 'ok' | 'zero',
   // Un UPDATE care așteaptă (C4C-X7): rezolvat de test.
   gate: null as Promise<void> | null,
+  // Așteptare / refuz DOAR pentru anumite UPDATE-uri (C4C-X9).
+  gateIf: null as ((u: Upd) => Promise<void> | null) | null,
+  zeroIf: null as ((u: Upd) => boolean) | null,
   // Titlurile întrebărilor puse și răspunsul (C4C-X5/X6).
   confirmTitles: [] as string[],
   confirmAnswer: true,
@@ -105,9 +118,11 @@ vi.mock('../../lib/supabase', () => {
     }
     b.then = (resolve: (v: { data: unknown[]; error: null }) => unknown) => {
       if (op === 'update') {
-        h.updates.push({ table, patch, id })
-        const wait = h.gate ?? Promise.resolve()
-        return wait.then(() => resolve({ data: h.updateResult === 'ok' ? [{ id }] : [], error: null }))
+        const u = { table, patch, id }
+        h.updates.push(u)
+        const wait = h.gateIf?.(u) ?? h.gate ?? Promise.resolve()
+        const zero = h.zeroIf ? h.zeroIf(u) : h.updateResult === 'zero'
+        return wait.then(() => resolve({ data: zero ? [] : [{ id }], error: null }))
       }
       return Promise.resolve({ data: h.rows[table] ?? [], error: null }).then(resolve)
     }
@@ -177,6 +192,8 @@ beforeEach(() => {
   h.updates = []
   h.updateResult = 'ok'
   h.gate = null
+  h.gateIf = null
+  h.zeroIf = null
   h.confirmTitles = []
   h.confirmAnswer = true
   h.productUpdates = []
@@ -345,5 +362,70 @@ describe('ProductsTab — ordinea extra-urilor fără dublu-submit (lotul C4c)',
     })
     await waitFor(() => expect(h.updates).toHaveLength(2))
     expect(extraNames(dlg)).toEqual(['Ou', 'Bacon'])
+  })
+})
+
+describe('ProductsTab — editările extra-urilor nu se pierd tăcut (recenzia CodeRabbit pe #421)', () => {
+  it('C4C-X8 trecerea la alt extra cu o ciornă modificată întreabă', async () => {
+    h.confirmAnswer = false
+    const { user, dlg } = await openExtras()
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Bacon' }))
+    const price = within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })
+    await user.clear(price)
+    await user.type(price, '6,50')
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Ou' }))
+    expect(h.confirmTitles).toEqual(['Modificarea extra-ului nu e salvată'])
+    // „Continui editarea”: ciorna lui Bacon e tot acolo.
+    expect(within(dlg).getByRole('textbox', { name: 'Numele extra-ului' })).toHaveValue('Bacon')
+    expect(within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })).toHaveValue('6,50')
+
+    h.confirmAnswer = true
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Ou' }))
+    expect(await within(dlg).findByRole('textbox', { name: 'Numele extra-ului' })).toHaveValue('Ou')
+    expect(h.updates).toEqual([])
+
+    // Control pozitiv: editorul lui Ou e neatins → comutarea e imediată.
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Bacon' }))
+    expect(h.confirmTitles).toHaveLength(2)
+    expect(await within(dlg).findByRole('textbox', { name: 'Numele extra-ului' })).toHaveValue('Bacon')
+    expect(within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })).toHaveValue('5')
+  })
+
+  it('C4C-X9 reordonarea refuzată păstrează disponibilitatea schimbată în aer', async () => {
+    const { user, dlg } = await openExtras()
+    let releaseOrder: () => void = () => {}
+    const orderGate = new Promise<void>((r) => {
+      releaseOrder = r
+    })
+    let releaseAvail: () => void = () => {}
+    const availGate = new Promise<void>((r) => {
+      releaseAvail = r
+    })
+    h.gateIf = (u) => ('display_order' in u.patch ? orderGate : 'is_available' in u.patch ? availGate : null)
+    h.zeroIf = (u) => 'display_order' in u.patch
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Mută „Bacon” mai jos' }))
+    })
+    expect(extraNames(dlg)).toEqual(['Ou', 'Bacon'])
+    await user.click(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou indisponibil' }))
+    expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeInTheDocument()
+    // Refuzul reordonării: ordinea veche + recitirea (Ou încă disponibil în bază).
+    await act(async () => {
+      releaseOrder()
+    })
+    await waitFor(() => expect(extraNames(dlg)).toEqual(['Bacon', 'Ou']))
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0))
+      })
+    }
+    expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeInTheDocument()
+    await act(async () => {
+      releaseAvail()
+    })
+    await waitFor(() => expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeEnabled())
+    expect(h.updates.filter((u) => 'is_available' in u.patch)).toEqual([
+      { table: 'product_extras', patch: { is_available: false }, id: 'e2' },
+    ])
   })
 })

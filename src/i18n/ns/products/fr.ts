@@ -30,6 +30,10 @@ const fr: Translation<typeof ro> = {
   extraEdit_desc:
     'Vous avez modifié un supplément sans cliquer sur « Enregistrer » à côté. Il s’enregistre séparément et sera perdu à la fermeture de la fiche.',
   extraEdit_confirm: 'Enregistrer la fiche sans elles',
+  extraSwitch_desc:
+    'Vous avez modifié le supplément ouvert sans cliquer sur « Enregistrer » à côté. Si vous passez à un autre supplément, la modification sera perdue.',
+  extraSwitch_confirm: 'Abandonner la modification',
+  extraSwitch_stay: 'Continuer la modification',
   val_nameRequired: 'Le nom du produit est obligatoire',
   val_priceNegative: 'Le prix ne peut pas être négatif',
   val_priceInvalid: 'Le prix n’est pas un nombre valide (ex. 12,50)',
