@@ -10,6 +10,11 @@
 //        404 garantat pe thumb.
 //   C4T5  o poză NOUĂ pe același rând reia lanțul (thumb întâi), nu rămâne pe
 //        emoji-ul eșecului vechi.
+//   C4T6  A eșuează complet → B se încarcă → revenirea pe A reia lanțul (thumb-ul
+//        lui A e cerut din nou), nu restaurează eșecul epuizat. [PICĂ: starea de
+//        eșec cheiată doar derivat pe URL, fără reset la tranziție — la revenirea
+//        pe A se arată direct emoji-ul]. Control pozitiv: B (fără erori) își
+//        arată thumb-ul, iar după reluare lanțul A merge tot thumb → original.
 import { describe, it, expect } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { ProductThumb } from '../ProductThumb'
@@ -56,5 +61,20 @@ describe('ProductThumb', () => {
     expect(container.querySelector('img')).toBeNull()
     rerender(<ProductThumb imageUrl={`${BASE}2.webp`} emoji="🍕" />)
     expect(container.querySelector('img')?.getAttribute('src')).toBe(`${BASE}2_t.webp`)
+  })
+
+  it('C4T6 A → B → A reia lanțul pentru A', () => {
+    const A = `${BASE}.webp`
+    const B = `${BASE}2.webp`
+    const { container, rerender } = render(<ProductThumb imageUrl={A} emoji="🍕" />)
+    fireEvent.error(container.querySelector('img') as HTMLImageElement)
+    fireEvent.error(container.querySelector('img') as HTMLImageElement)
+    expect(container.querySelector('img')).toBeNull()
+    rerender(<ProductThumb imageUrl={B} emoji="🍕" />)
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(`${BASE}2_t.webp`)
+    rerender(<ProductThumb imageUrl={A} emoji="🍕" />)
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(`${BASE}_t.webp`)
+    fireEvent.error(container.querySelector('img') as HTMLImageElement)
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(A)
   })
 })

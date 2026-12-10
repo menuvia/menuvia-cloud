@@ -15,6 +15,12 @@
 //        [PICĂ: rezultatul fără comparația cerut/scris]
 //   BKH5  mutarea scrie `category_id`, ștergerea e DELETE pe aceleași filtre —
 //        niciuna nu atinge alt tabel (suprafața partenerului, mig 286).
+//   BKH6  lot pornit în restaurantul A, comutare pe B ÎNAINTE ca scrierea să se
+//        termine: la final lista rămâne a lui B, iar `done` rămâne al lotului
+//        original. [PICĂ: load() fără verificarea restaurantului activ — cel
+//        capturat al lui A ia o secvență mai nouă și instalează produsele lui
+//        A sub B]. Control pozitiv: înainte de rezolvare, B și-a încărcat
+//        lista (comutarea chiar a avut loc).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -29,12 +35,14 @@ type Call = {
 
 const m = vi.hoisted(() => ({
   loads: 0,
+  // Lista întoarsă de load(), după restaurant (implicit goală).
+  byRestaurant: {} as Record<string, unknown[]>,
   calls: [] as Call[],
   // Răspunsul unei scrieri, după indexul bucății (0, 1, …).
   respond: ((_i: number, ids: string[]): Res => ({
     data: ids.map((id) => ({ id })),
     error: null,
-  })) as (i: number, ids: string[]) => Res,
+  })) as (i: number, ids: string[]) => Res | Promise<Res>,
 }))
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
@@ -60,18 +68,25 @@ vi.mock('../../lib/supabase', () => {
     }
     return b
   }
-  const loader = {
-    eq: () => loader,
-    order: () => loader,
-    then: (resolve: (v: Res) => unknown) => {
-      m.loads += 1
-      return Promise.resolve({ data: [], error: null }).then(resolve)
-    },
+  const makeLoader = () => {
+    let rid = ''
+    const loader = {
+      eq: (_col: string, v: string) => {
+        rid = v
+        return loader
+      },
+      order: () => loader,
+      then: (resolve: (v: Res) => unknown) => {
+        m.loads += 1
+        return Promise.resolve({ data: m.byRestaurant[rid] ?? [], error: null }).then(resolve)
+      },
+    }
+    return loader
   }
   return {
     supabase: {
       from: (table: string) => ({
-        select: () => loader,
+        select: () => makeLoader(),
         update: (patch: unknown) => writer(table, 'update', patch),
         delete: () => writer(table, 'delete', null),
       }),
@@ -92,6 +107,7 @@ const ok = (_i: number, ids: string[]): Res => ({ data: ids.map((id) => ({ id })
 
 beforeEach(() => {
   m.respond = ok
+  m.byRestaurant = {}
 })
 
 describe('useProducts — acțiuni în lot', () => {
@@ -171,5 +187,30 @@ describe('useProducts — acțiuni în lot', () => {
       ['restaurant_id', 'r1'],
       ['id', 'in'],
     ])
+  })
+  it('BKH6 lotul terminat după comutarea pe alt restaurant nu-i suprascrie lista', async () => {
+    m.byRestaurant = { r1: [{ id: 'pa', display_order: 0 }], r2: [{ id: 'pb', display_order: 0 }] }
+    const h = renderHook(({ rid }: { rid: string }) => useProducts(rid), {
+      initialProps: { rid: 'r1' },
+    })
+    await waitFor(() => expect(h.result.current.products.map((p) => p.id)).toEqual(['pa']))
+    let release: (v: Res) => void = () => undefined
+    m.respond = () =>
+      new Promise<Res>((resolve) => {
+        release = resolve
+      })
+    let pending: ReturnType<typeof h.result.current.bulkSetActive> | null = null
+    act(() => {
+      pending = h.result.current.bulkSetActive(['pa'], false)
+    })
+    h.rerender({ rid: 'r2' })
+    await waitFor(() => expect(h.result.current.products.map((p) => p.id)).toEqual(['pb']))
+    let r: { done: number; error: unknown } = { done: -1, error: 'x' }
+    await act(async () => {
+      release({ data: [{ id: 'pa' }], error: null })
+      r = await (pending as unknown as Promise<{ done: number; error: unknown }>)
+    })
+    expect(r).toMatchObject({ done: 1, error: null })
+    expect(h.result.current.products.map((p) => p.id)).toEqual(['pb'])
   })
 })

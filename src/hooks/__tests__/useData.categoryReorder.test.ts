@@ -12,6 +12,16 @@
 //        reîncărcare — starea pe jumătate a serverului]
 //   CRB3  și readucerea pică → abia atunci se reîncarcă ordinea reală.
 //   CRB4  refuzul RLS tăcut (0 rânduri, fără eroare) contează ca eșec.
+//   CRB5  o categorie NOUĂ și o redenumire ajunse în listă (reîncărcare) cât
+//        reordonarea era în zbor supraviețuiesc rollback-ului: se readuc doar
+//        pozițiile mutate, pe rândurile curente. [PICĂ: rollback-ul care
+//        înlocuiește lista cu instantaneul de dinainte de apăsare — „d” dispare
+//        și „c” revine la numele vechi]. Control pozitiv: pozițiile mutate
+//        („a”, „b”) revin exact.
+//   CRB6  readucerea pică DUPĂ comutarea pe alt restaurant → reîncărcarea
+//        capturată a vechiului restaurant NU-i instalează categoriile sub cel
+//        nou. [PICĂ: load() fără verificarea restaurantului activ]. Control
+//        pozitiv: lista noului restaurant e încărcată înainte de eșec.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import type { Category } from '../useData'
@@ -20,10 +30,15 @@ type Res = { data: unknown[] | null; error: { message: string; code?: string } |
 
 const m = vi.hoisted(() => ({
   list: [] as unknown[],
+  // Liste per restaurant (CRB6); altfel se întoarce `list`.
+  byRestaurant: {} as Record<string, unknown[]>,
   loads: 0,
   updates: [] as { id: string; display_order: number }[],
   // Răspunsul unei scrieri, după (id, poziția cerută).
-  respond: ((id: string): Res => ({ data: [{ id }], error: null })) as (id: string, to: number) => Res,
+  respond: ((id: string): Res => ({ data: [{ id }], error: null })) as (
+    id: string,
+    to: number,
+  ) => Res | Promise<Res>,
 }))
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
@@ -32,10 +47,10 @@ vi.mock('../../lib/supabase', () => ({
   supabase: {
     from: () => ({
       select: () => ({
-        eq: () => ({
+        eq: (_col: string, rid: string) => ({
           order: () => {
             m.loads += 1
-            return Promise.resolve({ data: m.list, error: null })
+            return Promise.resolve({ data: m.byRestaurant[rid] ?? m.list, error: null })
           },
         }),
       }),
@@ -78,6 +93,7 @@ const ids = (cs: Category[]) => cs.map((c) => `${c.id}:${c.display_order}`)
 
 beforeEach(() => {
   m.respond = (id: string) => ok(id)
+  m.byRestaurant = {}
 })
 
 describe('useCategories.reorder', () => {
@@ -141,5 +157,62 @@ describe('useCategories.reorder', () => {
     expect(res.error?.code).toBe('42501')
     expect(m.updates[m.updates.length - 1]).toEqual({ id: 'a', display_order: 0 })
     expect(ids(h.result.current.categories)).toEqual(['a:0', 'b:1', 'c:2'])
+  })
+  it('CRB5 rollback-ul păstrează categoriile noi și redenumirile', async () => {
+    const h = await mounted()
+    let fail: (v: Res) => void = () => undefined
+    m.respond = (id, to) =>
+      id === 'a' && to === 1
+        ? new Promise<Res>((resolve) => {
+            fail = resolve
+          })
+        : ok(id)
+    let pending: Promise<{ error: unknown }> | null = null
+    act(() => {
+      pending = h.result.current.reorder([B, A, C])
+    })
+    // Cât „a” e în zbor: o categorie nouă („d”) și o redenumire („c” → „Ciorbe”)
+    // ajung în listă prin reîncărcarea de după create/update.
+    m.list = [cat('b', 0), cat('a', 0), { ...C, name: 'Ciorbe' }, cat('d', 3)]
+    await act(async () => {
+      await h.result.current.refetch()
+    })
+    let res: { error: { message: string } | null } = { error: null }
+    await act(async () => {
+      fail({ data: null, error: { message: 'net' } })
+      res = await (pending as unknown as Promise<{ error: { message: string } | null }>)
+    })
+    expect(res.error?.message).toBe('net')
+    expect(ids(h.result.current.categories)).toEqual(['a:0', 'b:1', 'c:2', 'd:3'])
+    expect(h.result.current.categories.find((c) => c.id === 'c')?.name).toBe('Ciorbe')
+  })
+
+  it('CRB6 readucerea eșuată după comutare nu instalează categoriile vechi', async () => {
+    m.list = [A, B, C]
+    m.byRestaurant = { r2: [cat('z', 0)] }
+    const h = renderHook(({ rid }: { rid: string }) => useCategories(rid), {
+      initialProps: { rid: 'r1' },
+    })
+    await waitFor(() => expect(h.result.current.categories).toHaveLength(3))
+    let fail: (v: Res) => void = () => undefined
+    m.respond = (id, to) =>
+      id === 'a' && to === 1
+        ? new Promise<Res>((resolve) => {
+            fail = resolve
+          })
+        : id === 'b' && to === 1
+          ? { data: null, error: { message: 'net' } }
+          : ok(id)
+    let pending: Promise<{ error: unknown }> | null = null
+    act(() => {
+      pending = h.result.current.reorder([B, A, C])
+    })
+    h.rerender({ rid: 'r2' })
+    await waitFor(() => expect(ids(h.result.current.categories)).toEqual(['z:0']))
+    await act(async () => {
+      fail({ data: null, error: { message: 'net' } })
+      await (pending as unknown as Promise<unknown>)
+    })
+    expect(ids(h.result.current.categories)).toEqual(['z:0'])
   })
 })

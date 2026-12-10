@@ -29,9 +29,14 @@ export function ProductThumb({
 }) {
   const sources = productThumbSources(imageUrl)
   // Indexul sursei curente; `sources.length` = toate au eșuat → emoji.
-  // Cheia pe URL (nu pe index) resetează încercările când poza se schimbă.
-  const [failed, setFailed] = useState<{ url: string; n: number }>({ url: '', n: 0 })
-  const attempt = failed.url === (imageUrl ?? '') ? failed.n : 0
+  // Încercările se RESETEAZĂ la fiecare TRANZIȚIE de URL (A → B → A reia
+  // lanțul pentru A): o cheie doar derivată (`failed.url === url`) păstra
+  // eșecul epuizat al lui A cât timp B se încărca fără erori, iar la
+  // revenirea pe A se arăta direct emoji-ul, fără nicio cerere.
+  const url = imageUrl ?? ''
+  const [failed, setFailed] = useState<{ url: string; n: number }>({ url, n: 0 })
+  if (failed.url !== url) setFailed({ url, n: 0 })
+  const attempt = failed.url === url ? failed.n : 0
   const src = sources[attempt]
 
   const box = {
@@ -57,7 +62,7 @@ export function ProductThumb({
         decoding="async"
         width={size}
         height={size}
-        onError={() => setFailed({ url: imageUrl ?? '', n: attempt + 1 })}
+        onError={() => setFailed({ url, n: attempt + 1 })}
         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
       />
     </div>
