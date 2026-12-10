@@ -37,7 +37,10 @@
 //       scrierii fondatorului NU mai readuce `pending`; eroarea tot ajunge la
 //       apelant. [PICĂ pe un rollback decis doar prin egalitatea valorilor
 //       (`revertOptimisticRow` fără registru) sau pe un handler realtime care nu
-//       invalidează intrarea din registru]
+//       invalidează intrarea din registru] Re-citirea `.maybeSingle()` din
+//       handler (calea ne-mergeabilă) e ținută ÎN ZBOR până după refuz: și ea
+//       invalidează registrul în `.then`, deci, rezolvată devreme, ar masca
+//       ștergerea invalidării din capul handler-ului.
 //   Control pozitiv pentru ambele: UW1/UW4 (o singură scriere refuzată, fără
 //   nimic sosit între timp → rollback) — un registru care nu restaurează
 //   niciodată le face să pice.
@@ -63,6 +66,7 @@ interface Builder extends PromiseLike<QueryResult> {
   gte: (...args: unknown[]) => Builder
   lte: (...args: unknown[]) => Builder
   order: (...args: unknown[]) => Builder
+  maybeSingle: () => Promise<QueryResult>
 }
 interface FakeChannel {
   on: (event: string, filter: unknown, cb: (payload: unknown) => void) => FakeChannel
@@ -83,6 +87,11 @@ const h = vi.hoisted(() => {
     writeGates: [] as Promise<void>[],
     // Handler-ul realtime înregistrat de hook (pentru a injecta evenimente).
     rtHandler: null as ((payload: unknown) => void) | null,
+    // Re-citirea unui singur rând (`.maybeSingle()`) din handler-ul realtime.
+    singleRow: null as unknown,
+    // Când e setat, re-citirea rămâne „în zbor” până la rezolvarea porții.
+    singleGate: null as Promise<void> | null,
+    singleReads: 0,
   }
   function makeBuilder(): Builder {
     const calls: Call[] = []
@@ -100,6 +109,12 @@ const h = vi.hoisted(() => {
       gte: record('gte'),
       lte: record('lte'),
       order: record('order'),
+      maybeSingle: () => {
+        calls.push({ method: 'maybeSingle', args: [] })
+        state.singleReads += 1
+        const res: QueryResult = { data: state.singleRow, error: null }
+        return (state.singleGate ?? Promise.resolve()).then(() => res)
+      },
       then: (onFulfilled, onRejected) => {
         const isWrite = calls.some((c) => c.method === 'update')
         const res: QueryResult = isWrite
@@ -172,6 +187,9 @@ beforeEach(() => {
   h.state.writeGate = null
   h.state.writeGates = []
   h.state.rtHandler = null
+  h.state.singleRow = null
+  h.state.singleGate = null
+  h.state.singleReads = 0
 })
 
 async function mounted() {
@@ -391,6 +409,18 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     const view = await mounted()
     const g = gated()
     h.state.writeGates = [g.gate]
+    // Rândul autoritar (confirmat de alt membru al staff-ului). Dacă handler-ul
+    // nu poate face merge in-place, re-citește rândul cu `.maybeSingle()`; acea
+    // re-citire rămâne ÎN ZBOR până după refuzul scrierii, ca invalidarea din
+    // `.then` să NU poată masca lipsa invalidării din capul handler-ului.
+    const authoritative = {
+      ...row('r1'),
+      status: 'confirmed',
+      updated_at: '2026-10-01T12:00:00.000Z',
+    }
+    h.state.singleRow = authoritative
+    const reread = gated()
+    h.state.singleGate = reread.gate
     const w: { a: Promise<void> | null } = { a: null }
     act(() => {
       w.a = view.result.current.updateStatus('r1', 'confirmed')
@@ -398,17 +428,27 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     expect(statusOf(view)).toBe('confirmed')
     // Alt membru al staff-ului confirmă rezervarea; evenimentul sosește înaintea
     // refuzului scrierii fondatorului.
+    expect(h.state.rtHandler).not.toBeNull()
     act(() => {
       h.state.rtHandler?.({
         eventType: 'UPDATE',
-        new: { ...row('r1'), status: 'confirmed', updated_at: '2026-10-01T12:00:00.000Z' },
+        new: authoritative,
         old: { id: 'r1' },
       })
     })
-    expect(h.state.rtHandler).not.toBeNull()
     const e = await settle(w.a, g.release)
     expect((e as { code?: string } | null)?.code).toBe('42501')
+    // Re-citirea (dacă a pornit) e încă în zbor: doar invalidarea din capul
+    // handler-ului poate fi motivul pentru care refuzul nu readuce `pending`.
     expect(statusOf(view)).toBe('confirmed')
+
+    // După re-citire, rândul rămâne la valoarea autoritară.
+    await act(async () => {
+      reread.release()
+      await reread.gate
+    })
+    expect(statusOf(view)).toBe('confirmed')
+    expect(h.state.singleReads).toBeLessThanOrEqual(1)
   })
 })
 
