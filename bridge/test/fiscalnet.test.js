@@ -114,6 +114,55 @@ test('File: scrie Bonuri/<id>.txt + citește Raspuns/<id>.txt', async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test('File: răspuns GOL (fișier creat, conținut încă nescris) nu e consumat — se așteaptă conținutul', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fnbridge-'));
+  const bonuriDir = path.join(dir, 'Bonuri');
+  const raspunsDir = path.join(dir, 'Raspuns');
+  await fs.mkdir(bonuriDir);
+  await fs.mkdir(raspunsDir);
+  const cfg = {
+    fiscalnet: { mode: 'file', bonuriDir, raspunsDir, encoding: 'utf8', timeoutMs: 3000, pollResponseMs: 20 },
+  };
+  const id = 'file-bon-gol';
+  const respPath = path.join(raspunsDir, `${id}.txt`);
+
+  // Fișierul de răspuns există, dar e GOL (scriitor ne-atomic, între create și write).
+  await fs.writeFile(respPath, '');
+  const pending = sendReceipt(cfg, { id, payload: 'S^X^100^1000^buc^1^1\nP^1^100' });
+  // Mai multe poll-uri văd fișierul gol; abia apoi apare conținutul.
+  const fill = setTimeout(() => {
+    fs.writeFile(respPath, 'BONOK=1\nNRBON=778').catch(() => {});
+  }, 150);
+
+  const res = await pending;
+  clearTimeout(fill);
+  // Pe codul vechi: EMPTY_RESPONSE (eșec clar, fără marker) și fișierul șters.
+  assert.strictEqual(res.success, true);
+  assert.strictEqual(res.bonNumber, '778');
+
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('File: răspuns care rămâne GOL până la termen → RESPONSE_TIMEOUT ambiguu, nu EMPTY_RESPONSE', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fnbridge-'));
+  const bonuriDir = path.join(dir, 'Bonuri');
+  const raspunsDir = path.join(dir, 'Raspuns');
+  await fs.mkdir(bonuriDir);
+  await fs.mkdir(raspunsDir);
+  const cfg = {
+    fiscalnet: { mode: 'file', bonuriDir, raspunsDir, encoding: 'utf8', timeoutMs: 200, pollResponseMs: 20 },
+  };
+  const id = 'file-bon-gol-mereu';
+  await fs.writeFile(path.join(raspunsDir, `${id}.txt`), '  \n');
+
+  const res = await sendReceipt(cfg, { id, payload: 'S^X^100^1000^buc^1^1\nP^1^100' });
+  assert.strictEqual(res.success, false);
+  assert.strictEqual(res.errorCode, 'RESPONSE_TIMEOUT');
+  assert.ok(String(res.errorInfo).startsWith(AMBIGUOUS_PREFIX), 'eșecul trebuie marcat POSIBIL DUPLICAT');
+
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 test('API: trimite Idempotency-Key = receipt.id (anti bon dublu la retry)', async () => {
   let capturedKey = null;
   const server = http.createServer((req, res) => {
