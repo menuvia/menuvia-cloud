@@ -1,6 +1,6 @@
 -- tests/sql/auto/338_top_products_average_ticket.sql
 -- =============================================================================
--- C6C1–C6C9 — clichetul PERMANENT al mig 338 (lotul C6c): „Top produse” pe
+-- C6C1–C6C10 — clichetul PERMANENT al mig 338 (lotul C6c): „Top produse” pe
 -- VÂNZĂRI, cu opțiuni/extra și reducerea de comandă, și definiția UNICĂ a
 -- bonului mediu. Rulează din tests/sql/auto/ (scripts/run-sql-auto.sh) pe
 -- AMBELE medii; autonom, ROLLBACK la final. Comparațiile sunt `is distinct
@@ -36,6 +36,12 @@
 --   C6C9  CATALOG: o singură semnătură fiecare, INVOKER, `pg_temp`, anon fără
 --         EXECUTE, authenticated cu EXECUTE; bonul mediu derivă din
 --         `v_order_payment_methods`; topul valorează pe item_total cu factorul.
+--   C6C10 „BON MEDIU” PER OSPĂTAR (report_by_waiter): aceeași definiție ca
+--         get_average_ticket — 51,60 pe comenzile fără ospătar (nu 104,64 =
+--         toate comenzile create, deschise incluse), rândul unui ospătar cu
+--         încasări pe comenzi create ÎNAINTE de fereastră există (FULL JOIN),
+--         media ponderată a rândurilor = get_average_ticket; growth → 0.
+--         [PICĂ: formula din 122 (sum(total)/count pe comenzile create)]
 -- Mutații dovedite pe replay (au picat, apoi restaurate) — vezi corpul PR-ului.
 -- =============================================================================
 
@@ -346,6 +352,62 @@ begin
   if position('nullif(su.subtotal, 0)' in v_src) = 0 then
     raise exception 'C6C9 FAIL: topul a pierdut factorul de reducere'; end if;
   raise notice 'C6C9 OK: catalogul ține';
+end $$;
+
+-- ── C6C10: „Bon mediu” per ospătar = definiția unică ─────────────────────────
+-- F: comandă creată ÎNAINTE de fereastră (9 mar), încasată în ea (10 mar 10:00),
+-- servită de owner → rând propriu cu order_count 0 și bon mediu 20,00.
+insert into public.orders (id, restaurant_id, source, status, payment_method, paid_amount,
+                           served_by, created_at, paid_at) values
+  ('33800000-0000-4000-8000-0000000000d6', '33800000-0000-4000-8000-000000000001',
+   'waiter', 'paid', 'cash', 20, '33800000-0000-4000-8000-0000000000a1',
+   '2026-03-09 12:00:00+02', '2026-03-10 10:00:00+02');
+insert into public.order_items (order_id, product_id, product_name_snapshot, quantity, unit_price_snapshot, item_total) values
+  ('33800000-0000-4000-8000-0000000000d6', '33800000-0000-4000-8000-0000000000b2', 'Supă', 1, 20, 20);
+
+do $$
+declare v_qr numeric; v_qr_n bigint; v_w numeric; v_w_n bigint; v_w_rows int;
+        v_weighted numeric; v_avg numeric; v_g numeric; v_g_n bigint;
+begin
+  perform set_config('request.jwt.claim.sub', '33800000-0000-4000-8000-0000000000a1', true);
+
+  -- Comenzile fără ospătar: A + B plătite în fereastră (C deschisă, D și E nu
+  -- sunt încasări în fereastră) → 103,20 / 2.
+  select avg_ticket, order_count into v_qr, v_qr_n
+    from public.report_by_waiter('33800000-0000-4000-8000-000000000001', (select f from c6c_win), (select t from c6c_win))
+   where waiter_id is null;
+  if v_qr_n is distinct from 5::bigint then
+    raise exception 'C6C10 FAIL: order_count pe comenzile fără ospătar = % (aștept 5, neschimbat față de 122)', v_qr_n; end if;
+  if v_qr is distinct from 51.60 then
+    raise exception 'C6C10 FAIL: bon mediu fără ospătar = % (aștept 51,60 = 103,20 / 2 plătite, ca get_average_ticket)', v_qr; end if;
+
+  -- Ospătarul cu încasare pe comandă creată înainte de fereastră.
+  select count(*) into v_w_rows
+    from public.report_by_waiter('33800000-0000-4000-8000-000000000001', (select f from c6c_win), (select t from c6c_win))
+   where waiter_id = '33800000-0000-4000-8000-0000000000a1';
+  if v_w_rows <> 1 then
+    raise exception 'C6C10 FAIL: ospătarul cu încasări în fereastră are % rânduri (aștept 1 — banii lui nu dispar)', v_w_rows; end if;
+  select avg_ticket, order_count into v_w, v_w_n
+    from public.report_by_waiter('33800000-0000-4000-8000-000000000001', (select f from c6c_win), (select t from c6c_win))
+   where waiter_id = '33800000-0000-4000-8000-0000000000a1';
+  if v_w is distinct from 20.00 or v_w_n is distinct from 0::bigint then
+    raise exception 'C6C10 FAIL: ospătarul = bon mediu % / % comenzi create (aștept 20,00 / 0)', v_w, v_w_n; end if;
+
+  -- Reconcilierea: media ponderată a rândurilor = cardul (get_average_ticket).
+  select round((51.60 * 2 + 20.00) / 3, 2) into v_weighted;
+  select avg_ticket into v_avg
+    from public.get_average_ticket('33800000-0000-4000-8000-000000000001', '2026-03-10', '2026-03-11');
+  if v_avg is distinct from v_weighted then
+    raise exception 'C6C10 FAIL: cardul = %, media ponderată a ospătarilor = %', v_avg, v_weighted; end if;
+
+  -- Localul fără bani: structura rămâne, bonul mediu = 0 (gate, ca 122).
+  perform set_config('request.jwt.claim.sub', '33800000-0000-4000-8000-0000000000a2', true);
+  select avg_ticket, order_count into v_g, v_g_n
+    from public.report_by_waiter('33800000-0000-4000-8000-000000000002', (select f from c6c_win), (select t from c6c_win));
+  if v_g_n is distinct from 2::bigint or v_g is distinct from 0::numeric then
+    raise exception 'C6C10 FAIL: growth = % comenzi, bon mediu % (aștept 2 / 0)', v_g_n, v_g; end if;
+  perform set_config('request.jwt.claim.sub', '', true);
+  raise notice 'C6C10 OK: bonul mediu per ospătar folosește definiția unică';
 end $$;
 
 rollback;

@@ -207,6 +207,82 @@ comment on function public.get_average_ticket(uuid, date, date) is
 revoke all on function public.get_average_ticket(uuid, date, date) from public, anon;
 grant execute on function public.get_average_ticket(uuid, date, date) to authenticated;
 
+-- ── 3. „Bon mediu” per ospătar (report_by_waiter, lanț 033→122→338) ─────────
+-- Coloana „Bon mediu” din tabelul pe ospătari (aceeași filă Vânzări, aceeași
+-- etichetă) folosea a doua formulă: suma totalurilor TUTUROR comenzilor
+-- ne-anulate CREATE în fereastră (deci și cele deschise) / numărul lor — 4
+-- comenzi plătite de 50 lei + 4 deschise dădeau alt „bon mediu” decât cardul de
+-- deasupra. Acum `avg_ticket` = venit încasat / comenzi plătite DISTINCTE, din
+-- `v_order_payment_methods`, pe momentul ÎNCASĂRII în fereastră — definiția lui
+-- `get_average_ticket`, doar grupată pe ospătar (aceeași atribuire
+-- served_by → paid_by → created_by ca restul raportului). FULL JOIN: un ospătar
+-- cu încasări în fereastră pe comenzi create ÎNAINTE apare (order_count 0), ca
+-- banii lui să nu dispară din medie. Restul coloanelor (order_count,
+-- total_revenue, discount_total, ordinea, textele de nume citite de
+-- reportsExport.ts) rămân ca în 122; gate-ul banilor rămâne (`v_money`) +
+-- gate-ul fiscal moștenit din view. Copie a lui 122 + CTE-ul de încasări;
+-- `create or replace` rescrie proconfig, deci `public, pg_temp` e scris
+-- explicit (262). Cheia NULL (comenzi QR fără ospătar) se potrivește prin
+-- santinela uuid nil: FULL JOIN cere o condiție hash/merge-joinable, deci nu
+-- poate folosi `is not distinct from`.
+create or replace function public.report_by_waiter(
+  p_restaurant_id uuid, p_from timestamptz, p_to timestamptz
+) returns table (
+  waiter_id uuid, waiter_name text, order_count bigint,
+  total_revenue numeric, avg_ticket numeric, discount_total numeric
+) language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare
+  v_money boolean;
+  v_nil   constant uuid := '00000000-0000-0000-0000-000000000000';
+begin
+  if not public.is_member(p_restaurant_id) then
+    raise exception 'Not a member of this restaurant';
+  end if;
+  v_money := public.restaurant_has_feature(p_restaurant_id, 'fiscal_receipt');
+
+  return query
+    with attributed as (
+      select coalesce(o.served_by, o.paid_by, o.created_by, v_nil) as wkey,
+             o.total, coalesce(o.discount_amount, 0) as disc
+      from public.orders o
+      where o.restaurant_id = p_restaurant_id and o.status != 'cancelled'
+        and o.created_at >= p_from and o.created_at <= p_to
+    ),
+    created_agg as (
+      select a.wkey, count(*)::bigint as n,
+             coalesce(sum(a.total), 0) as tot, coalesce(sum(a.disc), 0) as disc
+        from attributed a
+       group by a.wkey
+    ),
+    paid_agg as (
+      -- Definiția unică a bonului mediu (get_average_ticket), pe ospătar.
+      select coalesce(o.served_by, o.paid_by, o.created_by, v_nil) as wkey,
+             count(distinct m.order_id)::bigint as n_paid,
+             sum(m.amount) as amt
+        from public.v_order_payment_methods m
+        join public.orders o on o.id = m.order_id
+       where m.restaurant_id = p_restaurant_id
+         and m.status = 'paid'::order_status
+         and m.paid_at >= p_from and m.paid_at <= p_to
+       group by 1
+    )
+    select
+      nullif(coalesce(c.wkey, pd.wkey), v_nil) as waiter_id,
+      coalesce(p.full_name, case when coalesce(c.wkey, pd.wkey) = v_nil then 'Comenzi QR (fără ospătar)' else 'Necunoscut' end) as waiter_name,
+      coalesce(c.n, 0)::bigint as order_count,
+      (case when v_money then coalesce(c.tot, 0) else 0 end)::numeric as total_revenue,
+      (case when v_money and coalesce(pd.n_paid, 0) > 0 then round(pd.amt / pd.n_paid, 2) else 0 end)::numeric as avg_ticket,
+      (case when v_money then coalesce(c.disc, 0) else 0 end)::numeric as discount_total
+    from created_agg c
+    full join paid_agg pd on pd.wkey = c.wkey
+    left join public.profiles p on p.id = nullif(coalesce(c.wkey, pd.wkey), v_nil)
+    order by coalesce(c.tot, 0) desc;
+end;
+$$;
+revoke all on function public.report_by_waiter(uuid, timestamptz, timestamptz) from public, anon;
+grant execute on function public.report_by_waiter(uuid, timestamptz, timestamptz) to authenticated;
+
 -- ═════════════════════════════════════════════════════════════════════════════
 -- Asserții fail-closed (o singură evaluare, la poziția 338; clichetul VIU e
 -- suita din tests/sql/auto/).
@@ -254,6 +330,23 @@ begin
    where n.nspname = 'public' and p.proname = 'get_average_ticket';
   if position('v_order_payment_methods' in v_src) = 0 then
     raise exception 'mig 338: get_average_ticket nu mai derivă din sursa unică (și-ar pierde gate-ul fiscal)'; end if;
+
+  -- report_by_waiter: o semnătură, DEFINER cu pg_temp, bonul mediu din sursa unică.
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'report_by_waiter';
+  if v_n <> 1 then
+    raise exception 'mig 338: report_by_waiter are % semnături', v_n; end if;
+  select p.oid, array_to_string(p.proconfig, ','), p.prosrc into v_oid, v_cfg, v_src
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'report_by_waiter';
+  if v_cfg is null or position('pg_temp' in v_cfg) = 0 then
+    raise exception 'mig 338: report_by_waiter fără pg_temp în search_path'; end if;
+  if has_function_privilege('anon', v_oid, 'EXECUTE') then
+    raise exception 'mig 338: anon poate executa report_by_waiter'; end if;
+  if position('v_order_payment_methods' in v_src) = 0 or position('count(distinct m.order_id)' in v_src) = 0 then
+    raise exception 'mig 338: bonul mediu per ospătar nu mai folosește definiția unică'; end if;
+  if position('restaurant_has_feature' in v_src) = 0 or position('is_member' in v_src) = 0 then
+    raise exception 'mig 338: report_by_waiter a pierdut gate-ul de apartenență sau de bani'; end if;
 end $$;
 
 commit;
