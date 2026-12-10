@@ -30,7 +30,7 @@ export function PlanUnknownBanner({ onRetry }: { onRetry: () => void }) {
         gap: 12,
         flexWrap: 'wrap',
         background: D.s2,
-        border: `1px solid ${D.gold}55`,
+        border: `1px solid ${D.goldBorder}`,
         borderRadius: 12,
         padding: '12px 16px',
         marginBottom: 18,

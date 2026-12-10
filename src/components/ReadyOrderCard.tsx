@@ -33,7 +33,7 @@ function ReadyOrderCardInner({
         className="hover-lift"
         style={{
           background: D.greenA,
-          border: `1px solid ${D.green}55`,
+          border: `1px solid ${D.greenBorder}`,
           borderRadius: 12,
           padding: 16,
           display: 'flex',

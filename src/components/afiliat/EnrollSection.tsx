@@ -171,7 +171,7 @@ export default function EnrollSection({
       aria-labelledby="enroll-title"
       style={{
         background: D.s2,
-        border: `1px solid ${D.gold}44`,
+        border: `1px solid ${D.goldBorder}`,
         borderRadius: 14,
         padding: '18px 20px',
       }}

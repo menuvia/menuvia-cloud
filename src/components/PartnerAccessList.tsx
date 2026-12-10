@@ -214,7 +214,7 @@ export default function PartnerAccessList({
               ...goldBtn,
               background: 'transparent',
               color: D.gold,
-              border: `1px solid ${D.gold}55`,
+              border: `1px solid ${D.goldBorder}`,
             }}
           >
             Reîncearcă

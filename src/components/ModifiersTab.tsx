@@ -450,8 +450,8 @@ export default function ModifiersTab({
             fontSize: 13,
             marginBottom: 14,
             padding: '10px 12px',
-            background: D.red + '14',
-            border: `1px solid ${D.red}55`,
+            background: D.redA,
+            border: `1px solid ${D.redBorder}`,
             borderRadius: 8,
           }}
         >

@@ -82,7 +82,7 @@ export default function FounderAiPanel() {
       </div>
 
       {error && (
-        <div style={{ background: D.redA, border: `1px solid ${D.red}44`, color: D.red, borderRadius: 9, padding: '10px 13px', fontSize: '0.84rem', marginBottom: 14 }}>{error}</div>
+        <div style={{ background: D.redA, border: `1px solid ${D.redBorder}`, color: D.red, borderRadius: 9, padding: '10px 13px', fontSize: '0.84rem', marginBottom: 14 }}>{error}</div>
       )}
 
       {/* Tabel */}
@@ -122,7 +122,7 @@ export default function FounderAiPanel() {
                         value={draftLimit}
                         onChange={(e) => setDraftLimit(e.target.value)}
                         aria-label={`Limita lunară pentru ${r.restaurant_name}`}
-                        style={{ width: 100, background: D.s3, border: `1px solid ${D.gold}55`, borderRadius: 6, color: D.t1, padding: '5px 7px', fontSize: '0.82rem' }}
+                        style={{ width: 100, background: D.s3, border: `1px solid ${D.goldBorder}`, borderRadius: 6, color: D.t1, padding: '5px 7px', fontSize: '0.82rem' }}
                       />
                     ) : (
                       (r.included_tokens ?? 50000).toLocaleString('ro-RO')
@@ -153,7 +153,7 @@ export default function FounderAiPanel() {
                       <button
                         onClick={() => { setEditing(r.restaurant_id); setDraftLimit(String(r.included_tokens ?? 50000)) }}
                         className="pressable"
-                        style={{ background: 'transparent', color: D.gold, border: `1px solid ${D.gold}55`, borderRadius: 6, padding: '8px 16px', minHeight: 44, fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer' }}
+                        style={{ background: 'transparent', color: D.gold, border: `1px solid ${D.goldBorder}`, borderRadius: 6, padding: '8px 16px', minHeight: 44, fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer' }}
                       >
                         Setează limită
                       </button>

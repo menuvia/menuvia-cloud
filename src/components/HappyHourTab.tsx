@@ -33,6 +33,7 @@ import { describeStaffError } from '../i18n/staffErrors'
 import { fillNodes } from '../i18n/fillNodes'
 import type { StringKey } from '../i18n/core'
 import type promotionsRo from '../i18n/ns/promotions/ro'
+import { alpha } from '../lib/alpha'
 
 // Erorile ținute ca DATE (lotul L5b): validarea editorului e o cheie, refuzul
 // serverului e eroarea brută; textul se compune la RANDARE, în limba curentă.
@@ -400,7 +401,7 @@ function RuleCard({
     <div
       style={{
         background: D.s2,
-        border: `1px solid ${rule.is_active ? D.gold + '44' : D.border}`,
+        border: `1px solid ${rule.is_active ? D.goldBorder : D.border}`,
         borderRadius: 12,
         padding: '14px 16px',
         opacity: rule.is_active ? 1 : 0.55,
@@ -515,7 +516,7 @@ function RuleCard({
             style={btn({
               background: 'transparent',
               color: D.red,
-              border: `1px solid ${D.red}33`,
+              border: `1px solid ${alpha(D.red, 20)}`,
               height: 32,
               minWidth: 44,
               padding: '0 10px',

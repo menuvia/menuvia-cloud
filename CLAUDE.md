@@ -18,6 +18,7 @@ Citește întâi `ARCHITECTURE.md` (harta sistemului în 1 pagină).
 ## Convenții cod
 
 - TypeScript strict, **fără `any`**. Stiluri inline cu tokens din `D` (`lib/constants.ts`) — nu există Tailwind.
+- **Niciun sufix hex de opacitate lipit de un token `D.*`** (`${D.gold}55`, `D.red + '11'`): toți tokenii sunt `var(--x, #fallback)`, deci rezultatul e CSS INVALID și browserul aruncă tăcut tot fundalul/chenarul/umbra. Folosește tokenul dedicat rolului (`D.redA`, `D.redBorder`, `D.goldBorder`…) sau `alpha(D.x, procent)` din `lib/alpha.ts` (`color-mix`). Clichetul IA1–IA5 `src/lib/__tests__/invalidAlpha.test.ts` scanează tot `src/` (fără comentarii); prinde DOAR tokenul scris direct — o variabilă care ține un `D.*` (ex. `${color}1F`) trece prin `alpha()` din disciplină.
 - Comentarii și UI în română; cod (identificatori) în engleză.
 - ESLint `--max-warnings 0` e blocking; prettier `format:check` e advisory.
 - Tab-urile mari din dashboard sunt lazy-loaded — păstrează pattern-ul.

@@ -75,7 +75,7 @@ function MetricCard({
   big?: boolean
 }) {
   return (
-    <div style={{ ...card, ...(accent ? { border: `1px solid ${D.gold}44` } : null) }}>
+    <div style={{ ...card, ...(accent ? { border: `1px solid ${D.goldBorder}` } : null) }}>
       <div
         style={{
           fontSize: '0.7rem',

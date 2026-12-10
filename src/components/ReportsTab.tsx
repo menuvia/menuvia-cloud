@@ -137,7 +137,7 @@ const btn = (active?: boolean): React.CSSProperties => ({
   fontSize: '0.8rem',
   fontFamily: 'DM Sans,sans-serif',
   fontWeight: active ? 600 : 400,
-  border: `1px solid ${active ? D.gold + '55' : D.border}`,
+  border: `1px solid ${active ? D.goldBorder : D.border}`,
   borderRadius: 8,
   cursor: 'pointer',
   outline: 'none',

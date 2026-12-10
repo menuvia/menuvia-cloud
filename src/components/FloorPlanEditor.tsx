@@ -27,6 +27,7 @@ import type {
   FloorLayout,
 } from '../lib/floorPlan'
 import { CANVAS_W, CANVAS_H, floorDefaults } from '../lib/floorPlan'
+import { alpha } from '../lib/alpha'
 // Re-export local (binding-ul importat mai sus) — nu introduce dublă declarație.
 export type { FloorLayout }
 
@@ -119,7 +120,7 @@ const navBtn = (active: boolean, mobile = false): React.CSSProperties => ({
   padding: '8px 11px',
   // Țintă touch ≥44px pe mobil (WCAG 2.5.5); pe desktop rămâne compact.
   minHeight: mobile ? 44 : undefined,
-  border: `1px solid ${active ? D.gold + '44' : D.border}`,
+  border: `1px solid ${active ? D.goldBorder : D.border}`,
   borderRadius: 8,
   cursor: 'pointer',
   background: active ? D.goldA : 'transparent',
@@ -138,7 +139,7 @@ const navBtn = (active: boolean, mobile = false): React.CSSProperties => ({
 // vizibilă. Nu afectează elementele care au deja boxShadow propriu.
 const focusRing = {
   onFocus: (e: React.FocusEvent<HTMLElement>) => {
-    e.currentTarget.style.boxShadow = `0 0 0 2px ${D.gold}55`
+    e.currentTarget.style.boxShadow = `0 0 0 2px ${alpha(D.gold, 33)}`
   },
   onBlur: (e: React.FocusEvent<HTMLElement>) => {
     e.currentTarget.style.boxShadow = ''
@@ -831,7 +832,7 @@ export default function FloorPlanEditor({
                       fontSize: '0.72rem',
                       background: seats === n ? D.goldA : D.s3,
                       color: seats === n ? D.goldL : D.t2,
-                      border: `1px solid ${seats === n ? D.gold + '44' : D.border}`,
+                      border: `1px solid ${seats === n ? D.goldBorder : D.border}`,
                     })}
                     {...focusRing}
                   >
@@ -1034,7 +1035,7 @@ export default function FloorPlanEditor({
                   height: z.h,
                   borderRadius: 10,
                   background: D.goldA,
-                  border: `1px dashed ${D.gold}33`,
+                  border: `1px dashed ${alpha(D.gold, 20)}`,
                   display: 'flex',
                   alignItems: 'flex-start',
                   padding: 6,
@@ -1116,7 +1117,7 @@ export default function FloorPlanEditor({
                   top: Math.min(zoneDraw.y1, zoneDraw.y2),
                   width: Math.abs(zoneDraw.x2 - zoneDraw.x1),
                   height: Math.abs(zoneDraw.y2 - zoneDraw.y1),
-                  border: `2px dashed ${D.gold}44`,
+                  border: `2px dashed ${D.goldBorder}`,
                   borderRadius: 10,
                   background: D.goldA,
                   pointerEvents: 'none',

@@ -473,7 +473,7 @@ export default function AiMenuImport({
         <div style={{ padding: 20, overflowY: 'auto' }}>
           {error && (
             <div style={{ marginBottom: 14 }}>
-              <div style={{ background: D.redA, border: `1px solid ${D.red}44`, color: D.red, borderRadius: 9, padding: '10px 13px', fontSize: '0.84rem' }}>{menuImportErrorText(error, tr, tc, MAX_PHOTOS)}</div>
+              <div style={{ background: D.redA, border: `1px solid ${D.redBorder}`, color: D.red, borderRadius: 9, padding: '10px 13px', fontSize: '0.84rem' }}>{menuImportErrorText(error, tr, tc, MAX_PHOTOS)}</div>
               {/* Eroarea nu mai e fundătură: căi de ieșire concrete spre CSV /
                   adăugare manuală, când callerul le pune la dispoziție. */}
               {(onFallbackCsv || onFallbackManual) && (
@@ -495,7 +495,7 @@ export default function AiMenuImport({
           )}
 
           {step === 'upload' && resumableCount > 0 && (
-            <div data-testid="resume-import" style={{ background: D.s2, border: `1px solid ${D.gold}55`, borderRadius: 10, padding: '12px 14px', marginBottom: 14 }}>
+            <div data-testid="resume-import" style={{ background: D.s2, border: `1px solid ${D.goldBorder}`, borderRadius: 10, padding: '12px 14px', marginBottom: 14 }}>
               <p style={{ color: D.t1, fontSize: '0.86rem', margin: '0 0 10px' }}>
                 {tp('ai_resume', resumableCount)}
               </p>
@@ -530,14 +530,14 @@ export default function AiMenuImport({
                 {newCategoryNames.length === 0 ? null : ` ${t('ai_reviewNewSections')}`}
               </p>
               {limitMessage && (
-                <div role="alert" data-testid="plan-limit" style={{ background: D.redA, border: `1px solid ${D.red}44`, color: D.red, borderRadius: 9, padding: '10px 13px', fontSize: '0.84rem', marginBottom: canKeepWithinPlan ? 8 : 14 }}>
+                <div role="alert" data-testid="plan-limit" style={{ background: D.redA, border: `1px solid ${D.redBorder}`, color: D.red, borderRadius: 9, padding: '10px 13px', fontSize: '0.84rem', marginBottom: canKeepWithinPlan ? 8 : 14 }}>
                   {limitMessage}
                 </div>
               )}
               {canKeepWithinPlan && (
                 <button
                   onClick={keepWithinPlan}
-                  style={{ display: 'block', width: '100%', background: D.s3, color: D.t1, border: `1px solid ${D.gold}55`, borderRadius: 9, padding: '10px 13px', minHeight: 44, fontSize: '0.84rem', fontWeight: 600, cursor: 'pointer', fontFamily: 'DM Sans,sans-serif', marginBottom: 14 }}
+                  style={{ display: 'block', width: '100%', background: D.s3, color: D.t1, border: `1px solid ${D.goldBorder}`, borderRadius: 9, padding: '10px 13px', minHeight: 44, fontSize: '0.84rem', fontWeight: 600, cursor: 'pointer', fontFamily: 'DM Sans,sans-serif', marginBottom: 14 }}
                 >
                   {tp('ai_keepWithin', remainingSlots ?? 0)}
                 </button>
@@ -592,7 +592,7 @@ export default function AiMenuImport({
                 </p>
               )}
               {importErrors.length > 0 && (
-                <div style={{ textAlign: 'left', background: D.redA, border: `1px solid ${D.red}44`, borderRadius: 9, padding: '10px 13px', fontSize: '0.8rem', color: D.red, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ textAlign: 'left', background: D.redA, border: `1px solid ${D.redBorder}`, borderRadius: 9, padding: '10px 13px', fontSize: '0.8rem', color: D.red, display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {importErrors.map((issue, i) => (
                     <span key={i}>• {importIssueText(issue, tr)}</span>
                   ))}

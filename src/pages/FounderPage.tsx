@@ -322,7 +322,7 @@ export default function FounderPage({ onBack }: Props) {
                   fontSize: '0.82rem',
                   fontFamily: 'DM Sans,sans-serif',
                   fontWeight: active ? 600 : 400,
-                  border: `1px solid ${active ? D.gold + '55' : D.border}`,
+                  border: `1px solid ${active ? D.goldBorder : D.border}`,
                   borderRadius: 100,
                   cursor: 'pointer',
                   background: active ? D.goldA : 'transparent',
@@ -1173,7 +1173,7 @@ function AffiliatesSection() {
                   background: D.s3,
                   borderRadius: 10,
                   marginLeft: depth * 22,
-                  borderLeft: depth > 0 ? `2px solid ${D.gold}55` : undefined,
+                  borderLeft: depth > 0 ? `2px solid ${D.goldBorder}` : undefined,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -1218,7 +1218,7 @@ function AffiliatesSection() {
                       marginTop: 10,
                       padding: '10px 12px',
                       background: D.s2,
-                      border: `1px solid ${a.status === 'pending' ? `${D.gold}44` : D.border}`,
+                      border: `1px solid ${a.status === 'pending' ? D.goldBorder : D.border}`,
                       borderRadius: 10,
                     }}
                   >
@@ -1264,7 +1264,7 @@ function AffiliatesSection() {
                           style={{
                             background: 'transparent',
                             color: D.red,
-                            border: `1px solid ${D.red}55`,
+                            border: `1px solid ${D.redBorder}`,
                             borderRadius: 8,
                             padding: '9px 16px',
                             minHeight: 44,

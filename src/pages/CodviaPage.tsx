@@ -315,7 +315,7 @@ export default function CodviaPage({ navigate }: { navigate: (p: string) => void
                         position: 'absolute',
                         top: 12,
                         right: 12,
-                        background: `${D.gold}22`,
+                        background: D.goldA,
                         color: D.gold,
                         fontSize: 10,
                         fontWeight: 700,

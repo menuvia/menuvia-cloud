@@ -28,6 +28,7 @@ import type teamRo from '../i18n/ns/team/ro'
 // avea o copie locală (fixă jos-dreapta, fără regiune live), deci notificările
 // echipei arătau și se anunțau altfel decât restul panoului.
 import { useToast, Toast } from './_dashboard/sharedUI'
+import { alpha } from '../lib/alpha'
 
 // Valoarea din DB → cheia textului (se traduce doar afișarea, nu valoarea).
 const ROLE_KEYS = {
@@ -343,7 +344,7 @@ export default function TeamManager({
       <div
         style={{
           background: D.s2,
-          border: `1px solid ${D.gold}33`,
+          border: `1px solid ${alpha(D.gold, 20)}`,
           borderRadius: 14,
           padding: 20,
           marginBottom: 24,

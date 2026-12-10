@@ -31,6 +31,7 @@ import { elapsedT } from '../i18n/elapsed'
 import type ordersRo from '../i18n/ns/orders/ro'
 import { paymentsNs } from '../i18n/ns/payments'
 import { describeStaffError } from '../i18n/staffErrors'
+import { alpha } from '../lib/alpha'
 
 // FIX: vechiul cod calcula elapsed() o dată la render → timer înghețat
 // în WaiterPage (KitchenPage folosea deja ElapsedTimer). Hook partajat acum.
@@ -643,7 +644,7 @@ function PayModal({
             style={{
               fontSize: 12,
               color: D.red,
-              background: `${D.red}11`,
+              background: D.redA,
               padding: '8px 10px',
               borderRadius: 6,
               lineHeight: 1.5,
@@ -887,7 +888,7 @@ function OrderCardInner({
                       : 'rgba(76,175,110,.15)',
                 color:
                   order.source === 'qr' ? D.gold : order.source === 'pickup' ? D.green : D.green,
-                border: `1px solid ${order.source === 'qr' ? D.gold + '44' : 'rgba(76,175,110,.3)'}`,
+                border: `1px solid ${order.source === 'qr' ? D.goldBorder : 'rgba(76,175,110,.3)'}`,
               }}
             >
               <Icon name={order.source === 'qr' ? 'qr' : order.source === 'pickup' ? 'box' : 'users'} size={11} />
@@ -987,7 +988,7 @@ function OrderCardInner({
                 gap: 6,
                 background: 'transparent',
                 color: D.gold,
-                border: `1px solid ${D.gold}77`,
+                border: `1px solid ${alpha(D.gold, 47)}`,
                 borderRadius: 8,
                 padding: '8px 0',
                 fontFamily: 'DM Sans, sans-serif',
@@ -1011,7 +1012,7 @@ function OrderCardInner({
                 justifyContent: 'center',
                 background: 'transparent',
                 color: D.red,
-                border: `1px solid ${D.red}77`,
+                border: `1px solid ${alpha(D.red, 47)}`,
                 borderRadius: 8,
                 padding: '8px 0',
                 fontFamily: 'DM Sans, sans-serif',

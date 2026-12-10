@@ -359,7 +359,7 @@ export default function VatReportTab({ restaurantId }: Props) {
             <div
               style={{
                 background: D.goldA,
-                border: `1px solid ${D.gold}55`,
+                border: `1px solid ${D.goldBorder}`,
                 borderRadius: 12,
                 padding: '14px 16px',
               }}

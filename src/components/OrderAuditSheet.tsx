@@ -139,7 +139,7 @@ export default function OrderAuditSheet({ orderId, orderShortId, onClose, timeZo
             <div
               style={{
                 color: D.red,
-                background: `${D.red}11`,
+                background: D.redA,
                 padding: 12,
                 borderRadius: 8,
                 fontSize: 13,
