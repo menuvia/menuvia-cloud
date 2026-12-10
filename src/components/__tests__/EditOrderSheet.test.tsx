@@ -10,6 +10,8 @@
 //   - CS1–CS5 (lotul C3d, mig 341): pe o comandă SERVITĂ nu se adaugă produse —
 //     „+ Adaugă produs” devine „+ Rundă nouă la masă”, „+” nu trece de
 //     cantitatea veche, scăderea se salvează, refuzul serverului e tradus
+//   - CS6: comanda servită din SESIUNEA de masă (QR) e scutită, ca pe server —
+//     runda de ospătar n-ar purta session_id și ar ieși din nota mesei
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -425,6 +427,21 @@ describe('EditOrderSheet — comanda servită primește doar rundă nouă (mig 3
     expect(alert).toHaveTextContent(/deja servită/i)
     expect(alert).not.toHaveTextContent(/update_order_items/)
     expect(await screen.findByRole('button', { name: /rundă nouă la masă/i })).toBeInTheDocument()
+  })
+
+  it('CS6 comanda servită din sesiunea de masă rămâne editabilă (scutire, ca pe server)', async () => {
+    const sessionOrder = () => {
+      const o = servedOrder()
+      o.session_id = 'sess-1'
+      return o
+    }
+    fetchOrderByIdMock.mockResolvedValue(sessionOrder())
+    render(<EditOrderSheet order={sessionOrder()} onClose={vi.fn()} onSaved={vi.fn()} onNewRound={vi.fn()} />)
+    await waitFor(() => expect(fetchOrderByIdMock).toHaveBeenCalled())
+    await waitFor(() => expect(fetchMenuMock).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: /adaugă produs/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /rundă nouă la masă/i })).toBeNull()
+    expect(screen.getByRole('button', { name: '+' })).toBeEnabled()
   })
 
   it('CS5 scăderea pe comanda servită se salvează cu sursa liniei', async () => {

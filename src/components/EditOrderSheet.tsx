@@ -11,6 +11,7 @@ import {
   fetchOrderById,
   describeEditOrderError,
   isServedNewRoundError,
+  isServedRoundRestricted,
   servedLineCap,
   MAX_LINE_QTY,
   type Order,
@@ -137,8 +138,10 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
   // mig 341: comanda a ajuns `served` (prop-ul viu, refetch-ul de la
   // deschidere sau refuzul serverului) → doar scădere/scoatere; produsele noi
   // pleacă într-o rundă nouă.
+  // Comenzile din SESIUNEA de masă (QR) sunt scutite, ca pe server: runda de
+  // ospătar n-ar purta `session_id` și ar ieși din nota mesei.
   const [servedSeen, setServedSeen] = useState(false)
-  const isServed = order.status === 'served' || servedSeen
+  const isServed = isServedRoundRestricted(order) || servedSeen
 
   // Doar cel mai nou fetch al meniului scrie starea (încărcarea inițială și
   // reîmprospătarea de la deschiderea selectorului pot fi suprapuse).
@@ -200,7 +203,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
       .then((fresh) => {
         if (cancelled) return
         // Starea contează și pe un coș deja editat: cel servit nu mai crește.
-        if (fresh.status === 'served') setServedSeen(true)
+        if (isServedRoundRestricted(fresh)) setServedSeen(true)
         if (dirtyRef.current) return
         setCart(orderItemsToCart(fresh))
         setBaselineTotal(fresh.total)

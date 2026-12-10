@@ -24,6 +24,29 @@
 -- Clientul vechi (fără niciun `source_item_id`) nu mai poate edita o comandă
 -- servită deloc — fail-closed (fără sursă orice linie e „nouă”).
 --
+-- SCUTIRE: comenzile din SESIUNEA de masă (`session_id is not null`, QR) NU
+-- intră sub gardă (recenzie pe C3d). Runda de ospătar trece prin `create_order`,
+-- care scrie `session_id` DOAR pe sursa `qr` (317), deci ar ieși din sesiune:
+-- `get_table_bill`/`begin_table_payment`/`begin_split_payment` (229/292) și
+-- `close_session_orders` selectează pe `session_id` — oaspetele ar plăti nota
+-- mesei FĂRĂ runda nouă, `trg_maybe_close_session` (084) ar închide sesiunea,
+-- iar runda ar rămâne pe masă neîncasată și fără bon. Până când runda de
+-- ospătar poate purta sesiunea (recrearea lui `create_order` 317 cu
+-- `p_session_id` validat: același restaurant, aceeași masă, sesiune deschisă),
+-- pe o comandă de sesiune rămâne calea veche (adăugare peste ea — banii rămân în
+-- notă; bucătăria n-o vede, ca înainte de 341). Clientul oglindește scutirea.
+--
+-- ORDINE DE APLICARE față de PR #401 (mig 333, tichetele de MODIFICARE):
+-- 333 recreează `update_order_items` din corpul 320 VERBATIM (nu din definiția
+-- vie) și are timestamp-ul ÎNAINTEA lui 341. În replay (CI) ordinea e 333 → 341
+-- și garda supraviețuiește (ancora apare o dată și în corpul 333); pe PRODUCȚIE
+-- migrațiile se aplică în ordinea merge-ului, deci 333 aplicată DUPĂ 341 ar
+-- șterge garda TĂCUT. Regula: 333 se aplică ÎNAINTEA lui 341; dacă 341 e deja
+-- aplicată, 333 trebuie să păstreze garda (rescriere din definiția vie sau
+-- asserție fail-closed pe `served_order_new_round`) — altfel 341 se re-aplică
+-- după ea. Tichetul de MODIFICARE din 333 rămâne relevant pe comenzile ne-servite
+-- și pe cele servite din sesiune (scutirea de mai sus).
+--
 -- Pe TOATE planurile, nu doar pe Planul 3: verificat că nu rupe planurile
 -- inferioare — starter nu are comenzi, iar pe growth runda nouă trece prin
 -- același `create_order` de ospătar (enforce_ordering_enabled) și se închide
@@ -49,7 +72,10 @@ declare
   v_anchor text := E'    v_unit_price    := v_product.price;\n';
   v_guard  text := E'    -- mig 341: pe o comandă SERVITĂ nu există parte nouă — produsele\n'
                 || E'    -- adăugate pleacă într-o rundă nouă (create_order, sursa waiter).\n'
-                || E'    if v_order.status = ''served'' and v_new_part > 0 then\n'
+                || E'    -- Comenzile din SESIUNEA de masă (QR) sunt scutite: runda de ospătar\n'
+                || E'    -- n-ar purta session_id, deci ar ieși din nota mesei.\n'
+                || E'    if v_order.status = ''served'' and v_order.session_id is null\n'
+                || E'       and v_new_part > 0 then\n'
                 || E'      raise exception ''update_order_items: comanda e servită — produsele noi se trimit ca rundă nouă la masă''\n'
                 || E'        using errcode = ''P0001'', hint = ''served_order_new_round'';\n'
                 || E'    end if;\n\n';
@@ -80,7 +106,7 @@ begin
     raise exception 'mig 341: garda de rundă nouă lipsește';
   end if;
   -- Garda stă DUPĂ calculul părții noi și ÎNAINTEA validării/inserării ei.
-  v_g  := position('if v_order.status = ''served'' and v_new_part > 0' in v_src);
+  v_g  := position('if v_order.status = ''served'' and v_order.session_id is null' in v_src);
   v_np := position('v_new_part  := v_item_qty - v_kept_part;' in v_src);
   if v_g = 0 or v_np = 0 or v_g < v_np
      or v_g > position('v_unit_price    := v_product.price;' in v_src) then

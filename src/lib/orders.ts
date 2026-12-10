@@ -808,6 +808,16 @@ export function servedLineCap(item: { quantity: number; _srcQty?: number }, cap:
 }
 
 /**
+ * Comanda e sub garda de rundă nouă (mig 341): `served` și FĂRĂ sesiune de
+ * masă. O comandă din sesiunea QR e scutită — runda de ospătar (`create_order`
+ * scrie `session_id` doar pe `qr`) ar ieși din nota mesei, plata online și
+ * „Închide masa”. Oglinda exactă a condiției din server.
+ */
+export function isServedRoundRestricted(order: { status: string; session_id?: string | null }): boolean {
+  return order.status === 'served' && order.session_id == null
+}
+
+/**
  * Refuzul lui `update_order_items` pe o comandă SERVITĂ (mig 341, hint
  * `served_order_new_round`): produsele noi nu se mai adaugă peste ea, ci
  * pleacă într-o rundă nouă la masă. Hint-ul e contractul; textul e plasa

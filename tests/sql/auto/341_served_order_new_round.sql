@@ -21,6 +21,11 @@
 --        servită e deschisă → comandă nouă `new`, comanda servită neatinsă.
 --   SR9  Structural: o singură semnătură, garda după calculul părții noi,
 --        search_path, anon fără EXECUTE.
+--   SR10 SCUTIREA de sesiune: o comandă servită din SESIUNEA de masă (QR)
+--        primește în continuare produse PESTE ea, deci banii rămân în nota
+--        sesiunii (get_table_bill / begin_table_payment / close_session_orders
+--        selectează pe session_id; runda de ospătar n-ar purta sesiunea).
+--        [PICĂ pe garda fără scutire: refuz served_order_new_round]
 -- =============================================================================
 
 \set ON_ERROR_STOP on
@@ -249,7 +254,7 @@ begin
   end if;
   select p.prosrc, array_to_string(p.proconfig, ',') into v_src, v_cfg
     from pg_proc p where p.oid = 'public.update_order_items(uuid, jsonb, numeric)'::regprocedure;
-  v_g  := position('if v_order.status = ''served'' and v_new_part > 0' in v_src);
+  v_g  := position('if v_order.status = ''served'' and v_order.session_id is null' in v_src);
   v_np := position('v_new_part  := v_item_qty - v_kept_part;' in v_src);
   if v_g = 0 or v_np = 0 or v_g < v_np or v_src !~ 'served_order_new_round' then
     raise exception 'SR9 FAIL: garda de rundă nouă lipsește sau e înaintea părții noi';
@@ -261,6 +266,34 @@ begin
     raise exception 'SR9 FAIL: anon poate apela update_order_items';
   end if;
   raise notice 'SR9 PASS: structura gărzii';
+end $$;
+
+-- ── SR10: comanda servită din SESIUNEA de masă e scutită ──────────────────────
+do $$
+declare
+  v_sess uuid := '341f0000-0000-4000-8000-000000000001';
+  v_oid uuid := pg_temp.sr_order(true, 'served');
+  v_b uuid; v_r uuid; v_res text; v_sum numeric;
+begin
+  insert into public.table_sessions (id, restaurant_id, table_id, status)
+    values (v_sess, '341b0000-0000-4000-8000-000000000001', '341c0000-0000-4000-8000-000000000001', 'open');
+  update public.orders set session_id = v_sess where id = v_oid;
+  v_b := pg_temp.sr_line(v_oid, '341d0000-0000-4000-8000-000000000001');
+  v_r := pg_temp.sr_line(v_oid, '341d0000-0000-4000-8000-000000000002');
+  v_res := pg_temp.sr_try(v_oid, jsonb_build_array(
+    jsonb_build_object('product_id', '341d0000-0000-4000-8000-000000000001', 'quantity', 2, 'source_item_id', v_b),
+    jsonb_build_object('product_id', '341d0000-0000-4000-8000-000000000002', 'quantity', 1, 'source_item_id', v_r),
+    jsonb_build_object('product_id', '341d0000-0000-4000-8000-000000000002', 'quantity', 1)));
+  if v_res is distinct from 'TRECUT' then
+    raise exception 'SR10 FAIL: comanda servită din sesiune refuză adăugarea: %', v_res;
+  end if;
+  -- Banii adăugați rămân în nota SESIUNII (ce citesc plata mesei și „Închide masa”).
+  select sum(total) into v_sum from public.orders where session_id = v_sess;
+  if v_sum is distinct from 70.00
+     or (select session_id from public.orders where id = v_oid) is distinct from v_sess then
+    raise exception 'SR10 FAIL: nota sesiunii = % (aștept 70.00)', v_sum;
+  end if;
+  raise notice 'SR10 PASS: comanda de sesiune servită primește produse în nota mesei';
 end $$;
 
 rollback;
