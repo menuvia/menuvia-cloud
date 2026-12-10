@@ -217,7 +217,9 @@ describe('InvoicesTab — pagini și căutare', () => {
     for (const [, limit] of listMock.mock.calls) expect(limit).toBeLessThan(MAX_ROWS)
     fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
     expect(await screen.findByText('Client 1049')).toBeInTheDocument()
-  }, 30_000)
+    // 20 de randări a până la 1000 de rânduri: sub coverage durează ~31 s, deci
+    // plafonul de 30 s pica fără nicio regresie.
+  }, 120_000)
 
   it('C6BR10: acțiunea pe rând reîncarcă paginile de acum', async () => {
     const all = invoices(70)
@@ -235,7 +237,9 @@ describe('InvoicesTab — pagini și căutare', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Anulează' })[0])
     await waitFor(() => expect(cancelMock).toHaveBeenCalledTimes(1))
     // …omul încarcă a doua pagină cât anularea e în zbor…
-    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    // `findByRole`, nu `getByRole`: sub instrumentarea de coverage randarea
+    // butonului poate întârzia după clicul pe „Anulează” (pica doar acolo).
+    fireEvent.click(await screen.findByRole('button', { name: LOAD_MORE }))
     await screen.findByText('Client 69')
     const before = listMock.mock.calls.length
     // …iar anularea se termină: reîncărcarea cere tot cele două pagini.
