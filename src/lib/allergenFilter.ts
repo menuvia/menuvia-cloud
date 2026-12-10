@@ -59,6 +59,35 @@ export function applyAllergenFilter<P extends { allergens?: readonly string[] | 
   return products.filter((p) => allergenConflicts(p.allergens, state.avoid).length === 0)
 }
 
+/**
+ * Suprafețele de UPSELL (fereastra de asocieri după adăugare, sugestiile din
+ * coș) urmează ACELAȘI contract ca lista meniului: pe „ascunde” produsele cu
+ * conflict nu sunt oferite deloc, altfel rămân, cu alergenii în conflict
+ * alături ca să fie marcate. Fără asta, exact fluxurile care împing o
+ * cumpărare în plus ofereau — la un singur tap — un produs pe care oaspetele
+ * a spus că îl evită. Funcție PURĂ; păstrează ordinea.
+ */
+export function allergenOffers<P extends { allergens?: readonly string[] | null }>(
+  products: readonly P[],
+  state: AllergenFilterState,
+): { product: P; conflicts: string[] }[] {
+  const out: { product: P; conflicts: string[] }[] = []
+  for (const product of products) {
+    const conflicts = allergenConflicts(product.allergens, state.avoid)
+    if (state.hide && conflicts.length > 0) continue
+    out.push({ product, conflicts })
+  }
+  return out
+}
+
+/** true = produsul NU are voie să fie oferit (filtru pe „ascunde” + conflict). */
+export function allergenBlocksOffer(
+  productAllergens: readonly string[] | null | undefined,
+  state: AllergenFilterState,
+): boolean {
+  return state.hide && allergenConflicts(productAllergens, state.avoid).length > 0
+}
+
 /** Comută un alergen în lista evitată. Funcție PURĂ. */
 export function toggleAvoid(state: AllergenFilterState, id: string): AllergenFilterState {
   const on = state.avoid.includes(id)

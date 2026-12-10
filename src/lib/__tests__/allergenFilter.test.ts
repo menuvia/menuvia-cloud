@@ -16,11 +16,17 @@
 //   AVD7  storage care ARUNCĂ (Safari „Block All Cookies”, RESID-15) → citirea
 //        dă filtrul gol, scrierea nu aruncă; meniul nu moare.
 //        [PICĂ: try/catch scos — SecurityError la prima randare a meniului]
+//   AVD8  allergenOffers / allergenBlocksOffer (suprafețele de upsell):
+//        pe „ascunde” conflictele NU se oferă, altfel rămân cu alergenii în
+//        conflict alături; ordinea se păstrează; control: fără filtru, tot.
+//        [PICĂ: `hide` ignorat — fereastra de asocieri oferea produsul evitat]
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   ALLERGEN_FILTER_KEY,
   EMPTY_ALLERGEN_FILTER,
+  allergenBlocksOffer,
   allergenConflicts,
+  allergenOffers,
   applyAllergenFilter,
   loadAllergenFilter,
   normalizeAvoid,
@@ -120,5 +126,37 @@ describe('persistența pe sesiune', () => {
     expect(loadAllergenFilter()).toEqual(EMPTY_ALLERGEN_FILTER)
     expect(() => saveAllergenFilter({ avoid: ['gluten'], hide: false })).not.toThrow()
     expect(() => saveAllergenFilter(EMPTY_ALLERGEN_FILTER)).not.toThrow()
+  })
+})
+
+describe('suprafețele de upsell', () => {
+  const paine = { id: 'paine', allergens: ['gluten'] }
+  const salata = { id: 'salata', allergens: [] as string[] }
+  const tort = { id: 'tort', allergens: [' lapte ', 'oua'] }
+  const all = [paine, salata, tort]
+
+  it('AVD8 pe „ascunde” conflictele nu se oferă; altfel se marchează', () => {
+    // Control: fără filtru — tot, fără conflicte.
+    expect(allergenOffers(all, EMPTY_ALLERGEN_FILTER).map((o) => o.product.id)).toEqual([
+      'paine',
+      'salata',
+      'tort',
+    ])
+    expect(allergenOffers(all, EMPTY_ALLERGEN_FILTER).every((o) => o.conflicts.length === 0)).toBe(true)
+
+    const mark = { avoid: ['gluten', 'lapte'], hide: false }
+    expect(allergenOffers(all, mark)).toEqual([
+      { product: paine, conflicts: ['gluten'] },
+      { product: salata, conflicts: [] },
+      { product: tort, conflicts: ['lapte'] },
+    ])
+    expect(allergenBlocksOffer(paine.allergens, mark)).toBe(false)
+
+    const hide = { avoid: ['gluten', 'lapte'], hide: true }
+    expect(allergenOffers(all, hide)).toEqual([{ product: salata, conflicts: [] }])
+    expect(allergenBlocksOffer(paine.allergens, hide)).toBe(true)
+    expect(allergenBlocksOffer(tort.allergens, hide)).toBe(true)
+    expect(allergenBlocksOffer(salata.allergens, hide)).toBe(false)
+    expect(allergenBlocksOffer(null, hide)).toBe(false)
   })
 })

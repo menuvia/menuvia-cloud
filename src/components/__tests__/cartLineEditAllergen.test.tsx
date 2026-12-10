@@ -15,13 +15,20 @@
 //        comutarea emite id-ul; „ascunde” e dezactivat fără niciun alergen.
 //   AF2  marcajul pe card: conflict → „Enthält: Gluten, Milch” + card estompat;
 //        fără conflict → cardul neatins (fără înveliș).
+//   AU1  sugestiile din coș urmează filtrul: pe „ascunde” produsul cu conflict
+//        NU e oferit (următorul candidat îi ia locul), altfel apare marcat
+//        „Conține: …”; control: fără filtru, oferit nemarcat.
+//        [PICĂ: `allergenBlocksOffer` scos din `tryPush`]
+//   WR2  fereastra de asocieri pe /q trece prin `allergenOffers` ÎNAINTE de
+//        plafonul de 3 și marchează tile-urile; coșul primește filtrul.
+//        [PICĂ: `allergenOffers(` scos sau `allergenFilter=` nepasat]
 //   WR1  cablajul pe /q și /m: lista randată e cea FILTRATĂ, linia editată trece
 //        prin `replaceCartLine`, iar /m are cantitate în coș.
 //        [PICĂ: `activeProducts.map(` readus pe /q — filtrul n-ar ascunde nimic]
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ProductSheet from '../ProductSheet'
 import QrCartSheet, { type QrCartSheetProps } from '../QrCartSheet'
@@ -271,7 +278,60 @@ describe('Filtrul de alergeni — bara și marcajul', () => {
   })
 })
 
+describe('QrCartSheet — sugestiile urmează filtrul de alergeni', () => {
+  function suggestionCart(allergenFilter?: { avoid: string[]; hide: boolean }) {
+    return renderCart({
+      cart: [makeCartItem({ _key: 'l1', product_id: 'p1', product_name_snapshot: 'Cafea' })],
+      checkoutSuggestionSettings: { enabled: true, max_suggestions: 1 },
+      categories: [
+        makeCategory({ id: 'c1', products: [makeProduct({ id: 'p1', name: 'Cafea', category_id: 'c1' })] }),
+        makeCategory({
+          id: 'c2',
+          products: [
+            makeProduct({ id: 'p-paine', name: 'Pâine', category_id: 'c2', allergens: ['gluten'] }),
+            makeProduct({ id: 'p-salata', name: 'Salată', category_id: 'c2', allergens: [] }),
+          ],
+        }),
+      ],
+      ...(allergenFilter ? { allergenFilter } : {}),
+    })
+  }
+  const offered = (): string[] =>
+    Array.from(document.querySelectorAll('[data-testid="checkout-suggestion"]')).map(
+      (el) => el.getAttribute('data-product-id') ?? '',
+    )
+
+  it('AU1 „ascunde” → produsul cu conflict nu e oferit; altfel e marcat', () => {
+    // Control: fără filtru, primul candidat (Pâine) e oferit nemarcat.
+    suggestionCart()
+    expect(offered()).toEqual(['p-paine'])
+    expect(document.querySelector('[data-allergen-conflict]')).toBeNull()
+    cleanup()
+
+    // Doar marcare: tot Pâine, dar estompată cu „Conține: Gluten”.
+    suggestionCart({ avoid: ['gluten'], hide: false })
+    expect(offered()).toEqual(['p-paine'])
+    expect(screen.getByText('Conține: Gluten')).toBeInTheDocument()
+    cleanup()
+
+    // Ascunde: Pâine NU se oferă, Salata îi ia locul (plafonul de 1 rămâne plin).
+    suggestionCart({ avoid: ['gluten'], hide: true })
+    expect(offered()).toEqual(['p-salata'])
+    expect(screen.queryByRole('button', { name: 'Adaugă Pâine' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Adaugă Salată' })).toBeInTheDocument()
+  })
+})
+
 describe('cablajul pe /q și /m', () => {
+  it('WR2 asocierile filtrate înainte de plafon, tile marcat, coșul primește filtrul', () => {
+    const qr = read('src/pages/QrMenuPage.tsx')
+    expect(qr).toMatch(
+      /allergenOffers\(candidates, allergenFilter\.filter\)\s*\.map\(\(o\) => o\.product\)\s*\.slice\(0, 3\)/,
+    )
+    expect(qr).toMatch(/pairingPopup\.pairings\.map\(\(p\) => \(\s*<AllergenMark/)
+    expect(qr).toMatch(/allergenFilter=\{allergenFilter\.filter\}/)
+  })
+
   it('WR1 lista filtrată, înlocuirea pe loc, cantitatea pe /m', () => {
     const qr = read('src/pages/QrMenuPage.tsx')
     expect(qr).toMatch(/applyAllergenFilter\(activeProducts, allergenFilter\.filter\)/)

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { ALLERGENS } from '../../lib/constants'
 import { allergenEntries } from '../../lib/allergens'
 import type { AllergenFilterState } from '../../lib/allergenFilter'
@@ -214,12 +214,15 @@ export function AllergenMark({
   conflicts,
   lang = 'ro',
   PUB,
+  style,
   children,
 }: {
   /** Alergenii evitați pe care îi conține produsul (`allergenConflicts`). */
   conflicts: readonly string[]
   lang?: string
   PUB: Pick<FilterPUB, 'bg'>
+  /** Stil pe învelișul cu conflict (ex. lățimea fixă a unui tile din carusel). */
+  style?: CSSProperties
   children: ReactNode
 }) {
   if (conflicts.length === 0) return <>{children}</>
@@ -228,7 +231,10 @@ export function AllergenMark({
     .join(', ')
   const ink = legibleOn('#C0392B', PUB.bg)
   return (
-    <div data-allergen-conflict="true" style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+    <div
+      data-allergen-conflict="true"
+      style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, ...style }}
+    >
       <div style={{ opacity: 0.45 }}>{children}</div>
       <div style={{ fontSize: 12, fontWeight: 700, color: ink, lineHeight: 1.4, padding: '0 4px' }}>
         <span aria-hidden>⚠️ </span>

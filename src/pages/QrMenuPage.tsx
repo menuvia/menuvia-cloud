@@ -89,7 +89,7 @@ import ProductPhotoCard from '../components/menu/ProductPhotoCard'
 import MenuHeader from '../components/menu/MenuHeader'
 import { AllergenFilterBar, AllergenMark } from '../components/menu/AllergenFilter'
 import { useAllergenFilter } from '../hooks/useAllergenFilter'
-import { allergenConflicts, applyAllergenFilter } from '../lib/allergenFilter'
+import { allergenConflicts, allergenOffers, applyAllergenFilter } from '../lib/allergenFilter'
 import { changeCartLineQty, editableLineProduct, replaceCartLine } from '../lib/cartEdit'
 import { MenuLoading, MenuError, MenuCatalogEmpty } from '../components/menu/MenuStates'
 
@@ -426,9 +426,15 @@ export default function QrMenuPage({ token }: Props) {
     const sourceProduct = allProducts.find((p) => p.id === item.product_id)
     if (sourceProduct && sourceProduct.pairings && sourceProduct.pairings.length > 0) {
       const cartProductIds = new Set(cart.map((c) => c.product_id).concat([item.product_id]))
-      const pairedProducts = sourceProduct.pairings
+      const candidates = sourceProduct.pairings
         .map((pr) => allProducts.find((p) => p.id === pr.paired_product_id))
         .filter((p): p is Product => p != null && !p.is_sold_out && !cartProductIds.has(p.id))
+      // Lotul C8d: fereastra de asocieri urmează filtrul de alergeni ca lista —
+      // pe „ascunde” produsele cu conflict nu se oferă (următoarele le iau
+      // locul; fără niciunul rămas, fereastra nu se deschide), altfel apar
+      // estompate cu „Conține: …” (AllergenMark la randare).
+      const pairedProducts = allergenOffers(candidates, allergenFilter.filter)
+        .map((o) => o.product)
         .slice(0, 3)
       if (pairedProducts.length > 0) {
         setPairingPopup({ sourceProduct, pairings: pairedProducts })
@@ -1838,8 +1844,15 @@ export default function QrMenuPage({ token }: Props) {
               }}
             >
               {pairingPopup.pairings.map((p) => (
-                <div
+                <AllergenMark
                   key={p.id}
+                  conflicts={allergenConflicts(p.allergens, allergenFilter.filter.avoid)}
+                  lang={lang}
+                  PUB={PUB}
+                >
+                <div
+                  data-testid="pairing-offer"
+                  data-product-id={p.id}
                   style={{
                     background: PUB.surface,
                     border: `1px solid ${PUB.border}`,
@@ -1985,6 +1998,7 @@ export default function QrMenuPage({ token }: Props) {
                     </button>
                   </div>
                 </div>
+                </AllergenMark>
               ))}
             </div>
 
@@ -2051,6 +2065,7 @@ export default function QrMenuPage({ token }: Props) {
               announceAdded(item.product_name_snapshot)
             }}
             onEditLine={orderingAllowed ? editCartLine : undefined}
+            allergenFilter={allergenFilter.filter}
             sentOrders={previousOrders}
             // „Plătește masa": cu modulul de plăți online activ + sesiune → plata
             // din telefon (PayTableSheet, suma se recalculează pe server); altfel

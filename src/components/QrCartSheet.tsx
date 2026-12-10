@@ -13,6 +13,13 @@ import type { Category, Product } from '../lib/qr'
 import { hasMandatoryModifierGroups } from '../lib/qr'
 import { cartIssueCounts, cartIssueNoticeKey, cartLineIssue } from '../lib/cartReconcile'
 import { editableLineProduct } from '../lib/cartEdit'
+import {
+  allergenBlocksOffer,
+  allergenConflicts,
+  EMPTY_ALLERGEN_FILTER,
+  type AllergenFilterState,
+} from '../lib/allergenFilter'
+import { AllergenMark } from './menu/AllergenFilter'
 import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { thumbUrlFor } from '../lib/images'
 import { T } from '../lib/publicMenuStrings'
@@ -62,6 +69,10 @@ export interface QrCartSheetProps {
   onEditLine?: (item: CartItem) => void
   /** Moneda meniului (mig 205/206) — default 'RON'. */
   currency?: MenuCurrency
+  /** Filtrul de alergeni al oaspetelui (lotul C8d): sugestiile urmează
+   *  contractul listei — pe „ascunde” nu se oferă produsele cu conflict,
+   *  altfel apar estompate cu „Conține: …”. Lipsă = fără filtru. */
+  allergenFilter?: AllergenFilterState
   // Opțional — modul „Masa ta" complet: comenzi deja trimise (La bucătărie) +
   // plata mesei. Dacă lipsesc, sheet-ul rămâne coș simplu (backward-compatible).
   sentOrders?: OrderConfirmationPayload[]
@@ -124,6 +135,7 @@ export default function QrCartSheet({
   payLabel,
   onPaySplit,
   lang = 'ro',
+  allergenFilter = EMPTY_ALLERGEN_FILTER,
   baseLang = 'ro',
   timeZone,
   menuLoaded = false,
@@ -155,6 +167,9 @@ export default function QrCartSheet({
     const tryPush = (prod: Product | undefined): boolean => {
       if (!prod || out.length >= maxSugg) return false
       if (prod.is_sold_out || prod.is_draft) return false
+      // Lotul C8d: un produs pe care oaspetele l-a ASCUNS din meniu nu i se
+      // oferă la un tap în coș (următorul candidat îi ia locul).
+      if (allergenBlocksOffer(prod.allergens, allergenFilter)) return false
       if (cartProductIds.has(prod.id) || seen.has(prod.id)) return false
       seen.add(prod.id)
       out.push(prod)
@@ -190,7 +205,7 @@ export default function QrCartSheet({
       }
     }
     return out
-  }, [categories, cart, checkoutSuggestionSettings, productById])
+  }, [categories, cart, checkoutSuggestionSettings, productById, allergenFilter])
 
   const suggestionMsg =
     // Mesajul personalizat al localului e scris în limba lui (de regulă
@@ -749,8 +764,16 @@ export default function QrCartSheet({
               }}
             >
               {suggestions.map((s) => (
-                <div
+                <AllergenMark
                   key={s.id}
+                  conflicts={allergenConflicts(s.allergens, allergenFilter.avoid)}
+                  lang={lang}
+                  PUB={PUB}
+                  style={{ width: 150, flexShrink: 0 }}
+                >
+                <div
+                  data-testid="checkout-suggestion"
+                  data-product-id={s.id}
                   style={{
                     width: 150,
                     flexShrink: 0,
@@ -858,6 +881,7 @@ export default function QrCartSheet({
                     </div>
                   </div>
                 </div>
+                </AllergenMark>
               ))}
             </div>
           </div>
