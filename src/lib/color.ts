@@ -9,7 +9,7 @@
 // Echivalențe pentru sufixele vechi de alfa (hex → procent, rotunjit):
 // 11→7, 14→8, 18→9, 1F→12, 22→13, 33→20, 44→27, 55→33, 66→40, 77→47, 88→53.
 //
-// Clichet: tests/functions/ui-alpha-ratchet.test.js (AX0–AX5).
+// Clichet: tests/functions/ui-alpha-ratchet.test.js (AX0–AX4).
 export function alpha(color: string, percent: number): string {
   const p = Math.min(100, Math.max(0, percent))
   return `color-mix(in srgb, ${color} ${p}%, transparent)`
