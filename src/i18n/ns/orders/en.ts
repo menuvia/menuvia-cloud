@@ -33,12 +33,22 @@ const en: Translation<typeof ro> = {
   cancel_voiding: 'Voiding…',
   cancel_voidAndCancel: 'Void payments and cancel',
   cancel_cancelling: 'Cancelling…',
+  cancel_voidAdminOnly:
+    'Only the owner or a manager can void payments. Ask them to void them, then the order can be cancelled.',
+
+  recentCancel_title: 'Recently cancelled · {count}',
+  recentCancel_head: '#{id} · {table} · {amount} lei · {time}',
+  recentCancel_by: 'Cancelled by {name}',
+  recentCancel_byAuto: 'Cancelled automatically',
+  recentCancel_byUnnamed: 'Cancelled by a teammate',
+  recentCancel_byUnknown: 'Cancelled (author unknown)',
+  recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments: 'The order has payments collected and can’t be cancelled. Complete it with a payment.',
   cancelRej_reasonRequired: 'A reason is required to cancel an order that has been served.',
   cancelRej_voidReasonRequired: 'A reason is required to void a payment.',
   cancelRej_role:
-    'Your role doesn’t allow this action (only the owner or a manager can void payments or cancel orders).',
+    'Your role doesn’t allow this action (only the owner or a manager can void payments; the kitchen can’t cancel orders).',
   cancelRej_terminal: 'The order is already completed and can no longer be cancelled.',
   cancelRej_network: 'No connection — the cancellation wasn’t sent. Try again.',
 

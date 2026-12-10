@@ -40,6 +40,8 @@ interface Props {
   onConfirm: (reason: string | undefined) => Promise<CancelResult>
   // Storno pe TOATE plățile (banii au fost returnați) + anulare, cu motiv
   // obligatoriu. Doar owner/manager — serverul refuză restul (role_insufficient).
+  // Omis (ospătarul, mig 342) → butonul de storno e dezactivat și dialogul
+  // spune că storno-ul îl face proprietarul sau managerul.
   onVoidAndCancel?: (reason: string) => Promise<CancelResult>
   onClose: () => void
 }
@@ -156,8 +158,8 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.t1,
-              background: `${D.red}11`,
-              border: `1px solid ${D.red}44`,
+              background: D.redA,
+              border: `1px solid ${D.redBorder}`,
               padding: '10px 12px',
               borderRadius: 8,
               lineHeight: 1.5,
@@ -189,6 +191,13 @@ export default function CancelOrderDialog({
                 </>
               )}
             </div>
+            {/* mig 342: ospătarul anulează, dar storno-ul e al adminului —
+                fără `onVoidAndCancel` butonul e dezactivat, deci spunem de ce. */}
+            {!onVoidAndCancel && (
+              <div data-testid="cancel-void-admin-only" style={{ color: D.t1, fontWeight: 600 }}>
+                {t('cancel_voidAdminOnly')}
+              </div>
+            )}
           </div>
         )}
 
@@ -227,7 +236,7 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.red,
-              background: `${D.red}11`,
+              background: D.redA,
               padding: '8px 10px',
               borderRadius: 6,
             }}
