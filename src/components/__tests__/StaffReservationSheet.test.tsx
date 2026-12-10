@@ -57,6 +57,16 @@
 //         oricând; cheie nouă = duplicat). CONTROL POZITIV: B a plecat cu cheia
 //         LUI, distinctă de a lui A. [PICĂ: un singur slot per (restaurant,
 //         sursă) — B înlocuia cheia lui A (comportamentul de pe 376f5bba)]
+//   SRS13 cu decizia `already` deschisă, trimiterea OBIȘNUITĂ nu mai există
+//         (altfel ar șterge decizia și, peste TTL, ar pleca cu cheie nouă → al
+//         doilea rând pentru ACELAȘI grup): nicio cerere nouă. CONTROL POZITIV:
+//         „Alt grup — adaugă” rămâne calea explicită și pleacă cu cheie NOUĂ.
+//         [PICĂ: butonul de trimitere randat / activ cât `dup` e deschis
+//         (comportamentul de pe 056b5bce)]
+//   SRS14 cu decizia deschisă, câmpurile sunt BLOCATE (2 → 6 persoane s-ar
+//         pierde tăcut la „Același grup — gata”). CONTROL POZITIV: înainte de
+//         decizie și după „Alt grup — adaugă” (eșuat) câmpurile sunt editabile.
+//         [PICĂ: fără `disabled` pe `fieldset` (comportamentul de pe 056b5bce)]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -429,5 +439,54 @@ describe('StaffReservationSheet', () => {
     cleanup()
     resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
     await new Promise((r) => setTimeout(r, 0))
+  })
+
+  it('SRS13 decizia deschisă → nicio trimitere obișnuită', async () => {
+    const user = userEvent.setup()
+    h.results = [
+      { data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null },
+      { data: { ok: true, already: false, id: 'w2', status: 'seated' }, error: null },
+    ]
+    const { onCreated } = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('există')
+    expect(h.calls).toHaveLength(1)
+    // Butonul obișnuit nu mai există (nici în starea „Se trimite”).
+    expect(screen.queryByRole('button', { name: 'Așază clienții' })).toBeNull()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(h.calls).toHaveLength(1)
+    expect(onCreated).not.toHaveBeenCalled()
+    // CONTROL POZITIV: „Alt grup — adaugă” pleacă, cu cheie nouă.
+    await user.click(screen.getByRole('button', { name: 'Alt grup — adaugă' }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]!.p_idempotency_key).not.toBe(h.calls[0]!.p_idempotency_key)
+  })
+
+  it('SRS14 decizia deschisă → câmpurile blocate', async () => {
+    const user = userEvent.setup()
+    h.results = [
+      { data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null },
+      { data: null, error: { message: 'Failed to fetch' } },
+    ]
+    sheet('walk_in')
+    const party = await screen.findByLabelText('Persoane')
+    // CONTROL POZITIV: înainte de decizie câmpurile sunt editabile.
+    expect(party).not.toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Așază clienții' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('există')
+    expect(screen.getByLabelText('Persoane')).toBeDisabled()
+    expect(screen.getByLabelText('Nume client')).toBeDisabled()
+    expect(screen.getByLabelText('Telefon')).toBeDisabled()
+    expect(screen.getByLabelText('Masa')).toBeDisabled()
+    // Acțiunile deciziei și închiderea rămân disponibile.
+    expect(screen.getByRole('button', { name: 'Același grup — gata' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Închide' })).not.toBeDisabled()
+    // CONTROL POZITIV: „Alt grup — adaugă” închide decizia → formular editabil.
+    await user.click(screen.getByRole('button', { name: 'Alt grup — adaugă' }))
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByLabelText('Persoane')).not.toBeDisabled()
+    expect(screen.getByLabelText('Nume client')).not.toBeDisabled()
   })
 })

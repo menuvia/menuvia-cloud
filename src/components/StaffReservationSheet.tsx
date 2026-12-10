@@ -123,7 +123,8 @@ export default function StaffReservationSheet({
   const [dup, setDup] = useState<PendingDuplicate | null>(null)
   // Cheia încercării stă la nivel de MODUL (`takeStaffAttempt`): dublu-tap,
   // răspuns pierdut sau foaie închisă și redeschisă cu ACELEAȘI date → același
-  // rând; datele modificate după un eșec → cheie NOUĂ.
+  // rând; datele modificate după un eșec → cheie NOUĂ pentru NOILE date
+  // (amprenta veche își păstrează cheia sub TTL — vezi `takeStaffAttempt`).
   // Foaia demontată în timpul unei cereri nu mai anunță părintele: altfel
   // `onCreated` al cererii vechi ar închide o foaie redeschisă între timp.
   const mountedRef = useRef(true)
@@ -161,8 +162,14 @@ export default function StaffReservationSheet({
 
   const walkIn = source === 'walk_in'
 
-  async function submit() {
+  /** `fromDecision` = chemată din „Alt grup — adaugă”, singura cale care
+   *  închide decizia `dup` și pleacă din nou (cu cheie NOUĂ). */
+  async function submit(fromDecision = false) {
     if (busy) return
+    // Cât decizia `dup` e deschisă, trimiterea obișnuită e BLOCATĂ (recenzie
+    // #434): ar șterge decizia, iar după >10 min cheia eliberată ar fi expirat
+    // → cheie nouă → al doilea rând pentru ACELAȘI grup, tăcut.
+    if (dup && !fromDecision) return
     const built = buildStaffReservationArgs(
       restaurantId,
       { source, name, cc, national, partySize, date, time, tableId, notes },
@@ -237,7 +244,7 @@ export default function StaffReservationSheet({
     if (!dup) return
     settleStaffAttempt(dup.args, dup.key)
     setDup(null)
-    void submit()
+    void submit(true)
   }
 
   // Foaia se închide ORICÂND, și cu o cerere în zbor: supabase-js n-are timeout,
@@ -312,97 +319,114 @@ export default function StaffReservationSheet({
           </button>
         </div>
 
-        <Field label={rv.t('form_name')} htmlFor="staff-resv-name">
-          <input
-            id="staff-resv-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={120}
-            autoComplete="off"
-            style={inputStyle}
-          />
-          {walkIn && <Hint>{rv.t('form_nameWalkInHint')}</Hint>}
-        </Field>
-
-        <Field label={rv.t('form_phone')} htmlFor="staff-resv-phone">
-          <PhoneInput
-            cc={cc}
-            national={national}
-            onCcChange={setCc}
-            onNationalChange={setNational}
-            lang={uiLang}
-            placeholder={rv.t('form_phonePlaceholder')}
-            inputStyle={inputStyle}
-            hintColor={D.t3}
-            inputId="staff-resv-phone"
-          />
-          <Hint>{rv.t('form_phoneOptional')}</Hint>
-        </Field>
-
-        <div style={{ display: 'grid', gridTemplateColumns: walkIn ? '1fr' : '1fr 1fr 1fr', gap: 10 }}>
-          <Field label={rv.t('form_party')} htmlFor="staff-resv-party">
+        {/* Cât decizia `dup` e deschisă, formularul e BLOCAT (recenzie #434):
+            „Același grup — gata” raportează rândul existent, deci o valoare
+            schimbată acum (2 → 6 persoane) s-ar pierde tăcut. Închiderea foii
+            rămâne liberă; „Alt grup — adaugă” deblochează formularul. */}
+        <fieldset
+          disabled={dup !== null}
+          style={{
+            border: 'none',
+            padding: 0,
+            margin: 0,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          <Field label={rv.t('form_name')} htmlFor="staff-resv-name">
             <input
-              id="staff-resv-party"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={100}
-              value={partySize}
-              onChange={(e) => setPartySize(e.target.value)}
+              id="staff-resv-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={120}
+              autoComplete="off"
               style={inputStyle}
             />
+            {walkIn && <Hint>{rv.t('form_nameWalkInHint')}</Hint>}
           </Field>
-          {!walkIn && (
-            <Field label={rv.t('form_date')} htmlFor="staff-resv-date">
+
+          <Field label={rv.t('form_phone')} htmlFor="staff-resv-phone">
+            <PhoneInput
+              cc={cc}
+              national={national}
+              onCcChange={setCc}
+              onNationalChange={setNational}
+              lang={uiLang}
+              placeholder={rv.t('form_phonePlaceholder')}
+              inputStyle={inputStyle}
+              hintColor={D.t3}
+              inputId="staff-resv-phone"
+            />
+            <Hint>{rv.t('form_phoneOptional')}</Hint>
+          </Field>
+
+          <div style={{ display: 'grid', gridTemplateColumns: walkIn ? '1fr' : '1fr 1fr 1fr', gap: 10 }}>
+            <Field label={rv.t('form_party')} htmlFor="staff-resv-party">
               <input
-                id="staff-resv-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+                id="staff-resv-party"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={100}
+                value={partySize}
+                onChange={(e) => setPartySize(e.target.value)}
                 style={inputStyle}
               />
             </Field>
-          )}
-          {!walkIn && (
-            <Field label={rv.t('form_time')} htmlFor="staff-resv-time">
-              <input
-                id="staff-resv-time"
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                style={inputStyle}
-              />
-            </Field>
-          )}
-        </div>
-        {walkIn && <Hint>{rv.t('form_walkInNow')}</Hint>}
+            {!walkIn && (
+              <Field label={rv.t('form_date')} htmlFor="staff-resv-date">
+                <input
+                  id="staff-resv-date"
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  style={inputStyle}
+                />
+              </Field>
+            )}
+            {!walkIn && (
+              <Field label={rv.t('form_time')} htmlFor="staff-resv-time">
+                <input
+                  id="staff-resv-time"
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  style={inputStyle}
+                />
+              </Field>
+            )}
+          </div>
+          {walkIn && <Hint>{rv.t('form_walkInNow')}</Hint>}
 
-        <Field label={rv.t('form_table')} htmlFor="staff-resv-table">
-          <select
-            id="staff-resv-table"
-            value={tableId}
-            onChange={(e) => setTableId(e.target.value)}
-            style={inputStyle}
-          >
-            <option value="">{rv.t('form_noTable')}</option>
-            {tables.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.seats ? `${t.name} (${t.seats})` : t.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+          <Field label={rv.t('form_table')} htmlFor="staff-resv-table">
+            <select
+              id="staff-resv-table"
+              value={tableId}
+              onChange={(e) => setTableId(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">{rv.t('form_noTable')}</option>
+              {tables.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.seats ? `${t.name} (${t.seats})` : t.name}
+                </option>
+              ))}
+            </select>
+          </Field>
 
-        <Field label={rv.t('form_notes')} htmlFor="staff-resv-notes">
-          <textarea
-            id="staff-resv-notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={2}
-            maxLength={500}
-            style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
-          />
-        </Field>
+          <Field label={rv.t('form_notes')} htmlFor="staff-resv-notes">
+            <textarea
+              id="staff-resv-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={2}
+              maxLength={500}
+              style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
+            />
+          </Field>
+        </fieldset>
 
         {err && (
           <div
@@ -451,24 +475,26 @@ export default function StaffReservationSheet({
           </div>
         )}
 
-        <button
-          onClick={() => void submit()}
-          disabled={busy}
-          className="pressable"
-          style={{
-            minHeight: 48,
-            background: D.gold,
-            color: '#000',
-            border: 'none',
-            borderRadius: 10,
-            fontSize: 14,
-            fontWeight: 700,
-            cursor: busy ? 'wait' : 'pointer',
-            opacity: busy ? 0.7 : 1,
-          }}
-        >
-          {busy ? rv.t('form_submitting') : walkIn ? rv.t('form_submitWalkIn') : rv.t('form_submit')}
-        </button>
+        {!dup && (
+          <button
+            onClick={() => void submit()}
+            disabled={busy}
+            className="pressable"
+            style={{
+              minHeight: 48,
+              background: D.gold,
+              color: '#000',
+              border: 'none',
+              borderRadius: 10,
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: busy ? 'wait' : 'pointer',
+              opacity: busy ? 0.7 : 1,
+            }}
+          >
+            {busy ? rv.t('form_submitting') : walkIn ? rv.t('form_submitWalkIn') : rv.t('form_submit')}
+          </button>
+        )}
       </div>
     </div>
   )
