@@ -17,12 +17,19 @@
 //   C6CR4  o eroare reală pe RPC-ul topului → ecranul de eroare + „Reîncearcă”,
 //          nu calea veche (ar afișa tăcut cifrele greșite). Mutația care pică:
 //          `catch → null` pe orice eroare în `fetchTopProducts`.
+//   C6CR5  zero comenzi CREATE în perioadă (numărătoarea e pe created_at), dar
+//          vânzări pe paid_at (topul are rânduri) → raportul, NU „Nicio
+//          comandă”. Mutația care pică: predicatul vechi `totalOrders === 0`.
+//   C6CR6  controlul: zero comenzi create ȘI top gol → ecranul gol rămâne.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
-const { calls, errors } = vi.hoisted(() => ({
+const { calls, errors, flags } = vi.hoisted(() => ({
   calls: [] as { kind: 'rpc' | 'from'; name: string; args?: unknown }[],
   errors: {} as Record<string, { message: string; code: string }>,
+  // noCreated: interogarea pe created_at întoarce zero comenzi (cea pe paid_at
+  // rămâne); noTop: `get_top_products` întoarce zero rânduri.
+  flags: { noCreated: false, noTop: false },
 }))
 
 vi.mock('../../lib/supabase', () => {
@@ -51,10 +58,20 @@ vi.mock('../../lib/supabase', () => {
   }
   function chain(name: string) {
     const b: Record<string, unknown> = {}
-    for (const m of ['select', 'eq', 'neq', 'gte', 'lte', 'order', 'range', 'in']) b[m] = vi.fn(() => b)
+    let byCreated = false
+    for (const m of ['select', 'eq', 'neq', 'lte', 'order', 'range', 'in']) b[m] = vi.fn(() => b)
+    b.gte = vi.fn((col: string) => {
+      if (col === 'created_at') byCreated = true
+      return b
+    })
+    const rows = () => {
+      if (name === 'orders' && byCreated && flags.noCreated) return []
+      if (name === 'get_top_products' && flags.noTop) return []
+      return ROWS[name] ?? []
+    }
     b.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
       Promise.resolve(
-        errors[name] ? { data: null, error: errors[name] } : { data: ROWS[name] ?? [], error: null },
+        errors[name] ? { data: null, error: errors[name] } : { data: rows(), error: null },
       ).then(ok, ko)
     return b
   }
@@ -98,6 +115,8 @@ import ReportsTab from '../ReportsTab'
 beforeEach(() => {
   calls.length = 0
   for (const k of Object.keys(errors)) delete errors[k]
+  flags.noCreated = false
+  flags.noTop = false
   vi.useFakeTimers({ toFake: ['Date'] })
   // 15 nov 10:00 ora României.
   vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
@@ -157,5 +176,21 @@ describe('ReportsTab — top produse și bon mediu din sursa unică', () => {
     expect(await screen.findByRole('button', { name: /Reîncearcă/ })).toBeInTheDocument()
     expect(screen.queryByText('Supă de roșii')).not.toBeInTheDocument()
     expect(calls.some((c) => c.kind === 'from' && c.name === 'order_items')).toBe(false)
+  })
+
+  it('C6CR5: zero comenzi create, dar vânzări pe paid_at → raportul, nu ecranul gol', async () => {
+    flags.noCreated = true
+    render(<ReportsTab restaurantId="r1" fiscalReports />)
+    expect(await screen.findByText('Pizza cu extra')).toBeInTheDocument()
+    expect(screen.queryByText('Nicio comandă în această perioadă.')).toBeNull()
+    expect(screen.getByText('51.60 lei')).toBeInTheDocument()
+  })
+
+  it('C6CR6: zero comenzi create și top gol → ecranul gol (control)', async () => {
+    flags.noCreated = true
+    flags.noTop = true
+    render(<ReportsTab restaurantId="r1" fiscalReports />)
+    expect(await screen.findByText('Nicio comandă în această perioadă.')).toBeInTheDocument()
+    expect(screen.queryByText('Pizza cu extra')).toBeNull()
   })
 })

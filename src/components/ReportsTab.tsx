@@ -870,7 +870,10 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           </div>
           <Skeleton variant="card" />
         </div>
-      ) : totalOrders === 0 ? (
+      ) : totalOrders === 0 && topProducts.length === 0 ? (
+        // Gol DOAR fără comenzi create ȘI fără vânzări: numărătoarea e pe
+        // created_at, topul pe paid_at — o comandă creată ieri și plătită azi
+        // lasă „azi” cu 0 comenzi create, dar cu vânzări de arătat.
         <EmptyState
           icon="chart"
           title={tr.t('empty_title')}

@@ -128,6 +128,11 @@ begin
     lines as (
       select oi.product_id                as pid,
              oi.product_name_snapshot     as pname,
+             -- Cheia STABILĂ a produsului: id-ul, sau numele pentru un produs
+             -- șters (FK `set null`) — fiecare produs șters rămâne rândul lui.
+             case when oi.product_id is null
+                  then 'n:' || oi.product_name_snapshot
+                  else 'p:' || oi.product_id::text end as pkey,
              oi.quantity::bigint          as qty,
              oi.order_id                  as oid,
              s.sold_at,
@@ -137,16 +142,43 @@ begin
         join sales s on s.id = oi.order_id
         join sub su on su.order_id = oi.order_id
     ),
+    -- Alocarea pe CENȚI, per comandă, cu metoda celui mai mare rest: valoarea
+    -- exactă a fiecărui produs din comandă se taie la cenți, iar cenții rămași
+    -- până la totalul rotunjit al comenzii merg la produsele cu cel mai mare
+    -- rest (egalitate → cheia produsului, ordine "C"). Fără asta, rotunjirea
+    -- PER PRODUS nu închide cu banii: 3 produse distincte de 1 leu cu 1 leu
+    -- reducere = 0,67 × 3 = 2,01 în top față de 2,00 încasați. Se face ÎNAINTE
+    -- de LIMIT, deci topul complet = venitul încasat, cent cu cent (C6C3).
+    op as (
+      select l.oid, l.pkey, sum(l.line_value) * 100 as exact_c
+        from lines l
+       group by l.oid, l.pkey
+    ),
+    op_ranked as (
+      select op.oid, op.pkey,
+             floor(op.exact_c) as base_c,
+             round(sum(op.exact_c) over (partition by op.oid))
+               - sum(floor(op.exact_c)) over (partition by op.oid) as rest_c,
+             row_number() over (partition by op.oid
+                                order by op.exact_c - floor(op.exact_c) desc,
+                                         op.pkey collate "C") as rn
+        from op
+    ),
+    alloc as (
+      select r.pkey,
+             sum(r.base_c + case when r.rn <= r.rest_c then 1 else 0 end) as cents
+        from op_ranked r
+       group by r.pkey
+    ),
     agg as (
-      -- Un produs șters (FK `set null`) se grupează pe NUME, nu toate
-      -- produsele șterse într-un singur rând.
-      select l.pid,
+      select (array_agg(l.pid))[1]                                    as pid,
              (array_agg(l.pname order by l.sold_at desc, l.pname))[1] as pname,
              sum(l.qty)::bigint                                       as qty,
              count(distinct l.oid)::bigint                            as orders,
-             round(sum(l.line_value), 2)                              as value
+             round(al.cents / 100.0, 2)                               as value
         from lines l
-       group by l.pid, case when l.pid is null then l.pname end
+        join alloc al on al.pkey = l.pkey
+       group by l.pkey, al.cents
     )
     select a.pid,
            a.pname,

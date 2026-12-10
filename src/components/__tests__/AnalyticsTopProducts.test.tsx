@@ -17,6 +17,11 @@
 //          „0 lei”. Mutația care pică: `Number(p.revenue)`.
 //   C6CA4  o eroare reală pe RPC-ul topului → ecranul de eroare. Mutația care
 //          pică: `catch → null` pe orice eroare.
+//   C6CA5  zilele (v_daily_orders, pe created_at) GOALE, dar topul și bonul
+//          mediu (pe paid_at) au vânzări — comandă creată ieri, plătită azi:
+//          metricile se afișează, NU „Nicio comandă”. Mutația care pică:
+//          predicatul vechi `daily.length === 0`.
+//   C6CA6  controlul: TOATE sursele goale → ecranul gol rămâne.
 import { Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
@@ -161,5 +166,22 @@ describe('Statistici — top produse și bon mediu din sursa unică', () => {
     render(tab())
     expect(await screen.findByRole('button', { name: /Reîncearcă/ })).toBeInTheDocument()
     expect(screen.queryByText('Ciorbă istorică')).toBeNull()
+  })
+
+  it('C6CA5: zile goale, dar vânzări pe paid_at → metricile, nu ecranul gol', async () => {
+    h.reply.v_daily_orders = { data: [], error: null }
+    render(tab())
+    expect(await screen.findByText('Pizza')).toBeInTheDocument()
+    expect(screen.getByText('51.60 lei')).toBeInTheDocument()
+    expect(screen.queryByText('Nicio comandă în perioada selectată')).toBeNull()
+  })
+
+  it('C6CA6: toate sursele goale → ecranul gol (control)', async () => {
+    h.reply.v_daily_orders = { data: [], error: null }
+    h.reply.get_top_products = { data: [], error: null }
+    h.reply.get_average_ticket = { data: [{ paid_orders: 0, revenue: 0, avg_ticket: null }], error: null }
+    render(tab())
+    expect(await screen.findByText('Nicio comandă în perioada selectată')).toBeInTheDocument()
+    expect(screen.queryByText('Pizza')).toBeNull()
   })
 })

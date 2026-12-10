@@ -16,6 +16,10 @@
 --         [PICĂ: `unit_price_snapshot × quantity`; factorul scos]
 --   C6C3  RECONCILIERE: suma topului complet = venitul din get_average_ticket =
 --         `total_revenue` din get_daily_payments_by_method pe același interval.
+--         Plus REST DE ROTUNJIRE (local separat): 3 produse distincte de 1 leu
+--         cu 1 leu reducere → 0,67 + 0,67 + 0,66 = 2,00 (cenții rămași merg pe
+--         cheia de produs, deterministic), nu 0,67 × 3 = 2,01; control fără
+--         reducere: fiecare produs exact 1,00. [PICĂ: rotunjirea per produs]
 --   C6C4  BON MEDIU: comenzi plătite DISTINCTE (comanda cu split are două rânduri
 --         în registru), comanda deschisă NU intră: 103,20 / 2 = 51,60.
 --         [PICĂ: `count(*)` pe rândurile registrului (= 34,40); împărțirea la
@@ -191,6 +195,83 @@ begin
   if v_top is distinct from 103.20 or v_avg_rev is distinct from 103.20 or v_daily is distinct from 103.20 then
     raise exception 'C6C3 FAIL: top=% / bon mediu=% / defalcare=% (aștept 103,20 peste tot)', v_top, v_avg_rev, v_daily; end if;
   raise notice 'C6C3 OK: topul complet închide cu venitul încasat';
+end $$;
+
+-- C6C3b: restul de rotunjire. Local separat (owner propriu — 131 limitează
+-- restaurantele per cont), ca restul fixturii să rămână neatins.
+insert into auth.users (id, email) values
+  ('33800000-0000-4000-8000-0000000000a4', 'c6c-cents@c6c.test');
+update public.profiles set plan = 'enterprise' where id = '33800000-0000-4000-8000-0000000000a4';
+insert into public.restaurants (id, owner_id, name, slug, city, is_active) values
+  ('33800000-0000-4000-8000-000000000003', '33800000-0000-4000-8000-0000000000a4',
+   'C6C Cenți', 'c6c-centi', 'Cluj', true);
+insert into public.products (id, restaurant_id, name, price, is_active) values
+  ('33800000-0000-4000-8000-0000000000c1', '33800000-0000-4000-8000-000000000003', 'Apă',    1, true),
+  ('33800000-0000-4000-8000-0000000000c2', '33800000-0000-4000-8000-000000000003', 'Covrig', 1, true),
+  ('33800000-0000-4000-8000-0000000000c3', '33800000-0000-4000-8000-000000000003', 'Mentă',  1, true);
+-- F: plătită 10 mar, 3 × 1 leu, reducere 1 leu → 2,00. G: plătită 12 mar,
+-- aceleași 3 produse FĂRĂ reducere → 3,00 (controlul).
+insert into public.orders (id, restaurant_id, source, status, payment_method, paid_amount,
+                           discount_type, discount_value, created_at, paid_at) values
+  ('33800000-0000-4000-8000-0000000000f1', '33800000-0000-4000-8000-000000000003',
+   'waiter', 'paid', 'cash', 2.00, 'amount', 1.00, '2026-03-10 11:00:00+02', '2026-03-10 12:00:00+02'),
+  ('33800000-0000-4000-8000-0000000000f2', '33800000-0000-4000-8000-000000000003',
+   'waiter', 'paid', 'cash', 3.00, null, null, '2026-03-12 11:00:00+02', '2026-03-12 12:00:00+02');
+insert into public.order_items (order_id, product_id, product_name_snapshot, quantity, unit_price_snapshot, item_total) values
+  ('33800000-0000-4000-8000-0000000000f1', '33800000-0000-4000-8000-0000000000c1', 'Apă',    1, 1, 1),
+  ('33800000-0000-4000-8000-0000000000f1', '33800000-0000-4000-8000-0000000000c2', 'Covrig', 1, 1, 1),
+  ('33800000-0000-4000-8000-0000000000f1', '33800000-0000-4000-8000-0000000000c3', 'Mentă',  1, 1, 1),
+  ('33800000-0000-4000-8000-0000000000f2', '33800000-0000-4000-8000-0000000000c1', 'Apă',    1, 1, 1),
+  ('33800000-0000-4000-8000-0000000000f2', '33800000-0000-4000-8000-0000000000c2', 'Covrig', 1, 1, 1),
+  ('33800000-0000-4000-8000-0000000000f2', '33800000-0000-4000-8000-0000000000c3', 'Mentă',  1, 1, 1);
+
+do $$
+declare v_total numeric; v_top numeric; v_avg numeric; v_n int; v_a numeric; v_c numeric; v_m numeric;
+begin
+  select total into v_total from public.orders where id = '33800000-0000-4000-8000-0000000000f1';
+  if v_total is distinct from 2.00 then
+    raise exception 'C6C3b fixture: totalul comenzii F e % (aștept 2,00)', v_total; end if;
+
+  -- Controlul FĂRĂ reducere (12 mar): fiecare produs exact 1,00, total 3,00.
+  select count(*), sum(revenue) into v_n, v_top
+    from public.get_top_products('33800000-0000-4000-8000-000000000003',
+           timestamptz '2026-03-12 00:00:00+02', timestamptz '2026-03-12 23:59:59.999+02', 100);
+  if v_n is distinct from 3 or v_top is distinct from 3.00 or exists (
+       select 1 from public.get_top_products('33800000-0000-4000-8000-000000000003',
+           timestamptz '2026-03-12 00:00:00+02', timestamptz '2026-03-12 23:59:59.999+02', 100)
+        where revenue is distinct from 1.00) then
+    raise exception 'C6C3b FAIL (control): % produse, total % (aștept 3 × 1,00 fără reducere)', v_n, v_top; end if;
+
+  -- Comanda cu reducere (10 mar): restul de 2 cenți pe cheile cele mai mici.
+  select sum(revenue) into v_top
+    from public.get_top_products('33800000-0000-4000-8000-000000000003',
+           timestamptz '2026-03-10 00:00:00+02', timestamptz '2026-03-10 23:59:59.999+02', 100);
+  select revenue into v_avg
+    from public.get_average_ticket('33800000-0000-4000-8000-000000000003', '2026-03-10', '2026-03-10');
+  if v_top is distinct from 2.00 or v_avg is distinct from 2.00 then
+    raise exception 'C6C3b FAIL: top=% / încasat=% (aștept 2,00 amândouă — rotunjirea per produs dă 2,01)', v_top, v_avg; end if;
+  select max(revenue) filter (where product_name = 'Apă'),
+         max(revenue) filter (where product_name = 'Covrig'),
+         max(revenue) filter (where product_name = 'Mentă')
+    into v_a, v_c, v_m
+    from public.get_top_products('33800000-0000-4000-8000-000000000003',
+           timestamptz '2026-03-10 00:00:00+02', timestamptz '2026-03-10 23:59:59.999+02', 100);
+  if v_a is distinct from 0.67 or v_c is distinct from 0.67 or v_m is distinct from 0.66 then
+    raise exception 'C6C3b FAIL: Apă=% Covrig=% Mentă=% (aștept 0,67/0,67/0,66 — restul pe cheia de produs)', v_a, v_c, v_m; end if;
+
+  -- Peste ambele zile: topul complet = încasat (5,00), cu LIMIT 1 aplicat
+  -- DUPĂ alocare (primul rând are 1,67, nu o valoare re-rotunjită).
+  select sum(revenue) into v_top
+    from public.get_top_products('33800000-0000-4000-8000-000000000003',
+           timestamptz '2026-03-10 00:00:00+02', timestamptz '2026-03-12 23:59:59.999+02', 100);
+  if v_top is distinct from 5.00 then
+    raise exception 'C6C3b FAIL: topul pe 10–12 mar = % (aștept 5,00)', v_top; end if;
+  select revenue into v_a
+    from public.get_top_products('33800000-0000-4000-8000-000000000003',
+           timestamptz '2026-03-10 00:00:00+02', timestamptz '2026-03-12 23:59:59.999+02', 1, 'revenue');
+  if v_a is distinct from 1.67 then
+    raise exception 'C6C3b FAIL: primul produs pe venit cu limit 1 = % (aștept 1,67)', v_a; end if;
+  raise notice 'C6C3b OK: restul de rotunjire alocat pe cenți, topul închide cu încasatul';
 end $$;
 
 -- ── C6C4 + C6C5: bonul mediu și fereastra lui ────────────────────────────────

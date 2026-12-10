@@ -617,7 +617,10 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           onRetry={loadData}
           retryLabel={tc.t('retry')}
         />
-      ) : daily.length === 0 ? (
+      ) : daily.length === 0 && products.length === 0 && avgTicket == null ? (
+        // Gol DOAR când toate sursele sunt goale: zilele (v_daily_orders) se
+        // grupează pe created_at, iar topul și bonul mediu pe paid_at — o
+        // comandă creată ieri și plătită azi lasă „azi” fără zile, dar cu vânzări.
         <EmptyState
           icon="chart"
           title={ta.t('empty_title')}
@@ -639,88 +642,92 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
             <Stat label={ta.t('stat_qrRate')} value={`${qrRate}%`} />
           </div>
 
-          {/* Revenue chart */}
-          <div
-            style={{
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: D.t1,
-              marginBottom: 10,
-              marginTop: 4,
-            }}
-          >
-            {ta.t('chart_revenue')}
-          </div>
-          <div
-            style={{
-              background: D.s2,
-              border: `1px solid ${D.border}`,
-              borderRadius: 14,
-              padding: '20px 20px 12px',
-              marginBottom: 16,
-            }}
-          >
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={chartData} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fill: D_RAW.t3, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis tick={{ fill: D_RAW.t3, fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={tt}
-                  formatter={(v: unknown) => [`${Number(v ?? 0).toFixed(2)} lei`, ta.t('series_revenue')]}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke={D_RAW.gold}
-                  strokeWidth={2.5}
-                  dot={{ fill: D_RAW.gold, r: 3 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {daily.length > 0 && (
+            <>
+              {/* Revenue chart */}
+              <div
+                style={{
+                  fontSize: '0.875rem',
+                  fontWeight: 600,
+                  color: D.t1,
+                  marginBottom: 10,
+                  marginTop: 4,
+                }}
+              >
+                {ta.t('chart_revenue')}
+              </div>
+              <div
+                style={{
+                  background: D.s2,
+                  border: `1px solid ${D.border}`,
+                  borderRadius: 14,
+                  padding: '20px 20px 12px',
+                  marginBottom: 16,
+                }}
+              >
+                <ResponsiveContainer width="100%" height={200}>
+                  <LineChart data={chartData} margin={{ left: -20, right: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis tick={{ fill: D_RAW.t3, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={tt}
+                      formatter={(v: unknown) => [`${Number(v ?? 0).toFixed(2)} lei`, ta.t('series_revenue')]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke={D_RAW.gold}
+                      strokeWidth={2.5}
+                      dot={{ fill: D_RAW.gold, r: 3 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
 
-          {/* Orders chart */}
-          <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
-            {ta.t('chart_orders')}
-          </div>
-          <div
-            style={{
-              background: D.s2,
-              border: `1px solid ${D.border}`,
-              borderRadius: 14,
-              padding: '20px 20px 12px',
-              marginBottom: 16,
-            }}
-          >
-            <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={chartData} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fill: D_RAW.t3, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: D_RAW.t3, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  allowDecimals={false}
-                />
-                <Tooltip
-                  contentStyle={tt}
-                  formatter={(v: unknown) => [String(v ?? ''), ta.t('series_orders')]}
-                />
-                <Bar dataKey="orders" fill={D_RAW.goldL} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+              {/* Orders chart */}
+              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
+                {ta.t('chart_orders')}
+              </div>
+              <div
+                style={{
+                  background: D.s2,
+                  border: `1px solid ${D.border}`,
+                  borderRadius: 14,
+                  padding: '20px 20px 12px',
+                  marginBottom: 16,
+                }}
+              >
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={chartData} margin={{ left: -20, right: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      allowDecimals={false}
+                    />
+                    <Tooltip
+                      contentStyle={tt}
+                      formatter={(v: unknown) => [String(v ?? ''), ta.t('series_orders')]}
+                    />
+                    <Bar dataKey="orders" fill={D_RAW.goldL} radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
 
           {/* Pie charts */}
           {(srcPie.length > 0 || payPie.length > 0) && (
