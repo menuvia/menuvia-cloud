@@ -83,8 +83,17 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
   // Guard de secvență: la schimbarea restaurantului, răspunsul unui load vechi nu
   // trebuie să suprascrie configul/facturile Oblio ale restaurantului curent.
   const loadSeqRef = useRef(0)
+  // Există o încărcare în zbor? Ținut de ULTIMA încărcare pornită (doar ea îl
+  // stinge, în `finally`). Poll-ul îl consultă ca să nu înlocuiască o citire
+  // activă: prefixul e citit SECVENȚIAL, în mai multe cereri (lib/invoiceList),
+  // deci la o listă mare o citire poate depăși cei 10 s ai poll-ului — iar dacă
+  // fiecare poll o declara depășită, nicio încărcare nu se mai termina
+  // (recenzie CodeRabbit pe #430). Schimbările EXPLICITE (pagină, restaurant,
+  // acțiuni, Reîncearcă) cheamă `load` direct și o depășesc în continuare.
+  const loadInFlightRef = useRef(false)
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current
+    loadInFlightRef.current = true
     setLoading(true)
     // `err` NU se șterge la pornire, ci doar la succes: banner-ul unei
     // reîmprospătări eșuate rămâne pe ecran cât timp următoarea e în zbor (nu
@@ -106,7 +115,10 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
     } catch (e) {
       if (seq === loadSeqRef.current) setErr(toUserMessage(e))
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false)
+      if (seq === loadSeqRef.current) {
+        loadInFlightRef.current = false
+        setLoading(false)
+      }
     }
   }, [restaurantId, pages])
 
@@ -139,7 +151,15 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
   const hasPendingInvoices = invoices.some(
     (i) => i.status === 'queued' || i.status === 'generating',
   )
-  usePollWhileVisible(() => void load(), 10_000, hasPendingInvoices)
+  // Un poll NU depășește o încărcare în zbor: o sare, iar următorul tick (sau
+  // revenirea în filă) citește din nou după ce aceea s-a terminat.
+  usePollWhileVisible(
+    () => {
+      if (!loadInFlightRef.current) void load()
+    },
+    10_000,
+    hasPendingInvoices,
+  )
 
   const hasData = loadedFor === restaurantId
   const visibleInvoices = filterInvoices(invoices, query)
