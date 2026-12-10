@@ -10,10 +10,23 @@
 //          sunt” ieșea fals). Mutația care pică: o singură cerere pe tot
 //          prefixul (o bucată ≥ plafon). Control: bucățile acoperă exact
 //          prefixul, consecutiv, fără găuri.
-//   C6BR8  lipirea bucăților: o bucată scurtă = sfârșitul listei (ce vine după
-//          ea se ignoră, „mai sunt” = false); toate pline = „mai sunt”; un id
-//          dublat între bucăți apare o dată. Mutațiile care pică: „mai sunt” pe
-//          ultima bucată singură; fără dedup.
+//   C6BR8  lipirea bucăților: un răspuns scurt = sfârșitul listei („mai sunt”
+//          = false); toate pline, cu rândul în plus = „mai sunt”. Mutațiile
+//          care pică: „mai sunt” mereu true / fără rândul în plus.
+//   C6BK1  recenzie CodeRabbit pe #420 (prefix nou, verificat cu grep): bucățile
+//          NU mai sunt citiri independente în paralel. Serverul fals reproduce
+//          scenariul din recenzie: coada (offset > 0) e citită înaintea unei
+//          facturi noi, capul după ea. Mutația care pică: bucățile din nou în
+//          `Promise.all` (old249 lipsește, „mai sunt” stins). Control pozitiv:
+//          fără nicio scriere, o singură trecere, toate cele 300.
+//   C6BK2  o factură nouă ÎNTRE două citiri succesive mută ancora → citirea se
+//          reia de la 0 și rezultatul e prefixul nou, întreg (factura nouă
+//          inclusă, „mai sunt” corect). Mutația care pică: verificarea ancorei
+//          scoasă (factura nouă lipsește și „mai sunt” = false). Același lucru
+//          pentru o factură dispărută deasupra ancorei.
+//   C6BK3  o listă care se schimbă la FIECARE încercare → eroare, nu o listă cu
+//          gaură prezentată drept completă. Mutația care pică: întoarcerea
+//          ultimei citiri după încercări.
 //   C6BI2  căutarea după client: fără diacritice și fără majuscule
 //          („stefan” găsește „Ștefan”). Mutația care pică: `norm` fără NFD.
 //   C6BI3  căutarea după număr, în orice formă: „MENU-0012”, „menu 12”…
@@ -23,6 +36,11 @@
 //          zerouri (`unpadNumber`/`unpadQuery`); „menu 13” rămâne control negativ.
 //          Textul CU zerouri („MENU-0012”) e potrivire exactă: nu găsește
 //          MENU 0120/0125/1250 (pică pe comparația parțială necondiționată).
+//   C6BS1  recenzie CodeRabbit pe #420: o serie CU cifre („MV01”) + număr cu
+//          zerouri („0012”) se găsește cu „MV01-0012”, „MV01 12”, „mv0112”.
+//          Mutația care pică: zerourile scoase din TOT textul (`unpadQuery`,
+//          „MV01-0012” → `mv10012`). Control: „MENU-0012” pe seria MENU;
+//          „MV01-0013”/„MV01-0120” nu găsesc 0012.
 //   C6BI4  căutarea după CUI cu sau fără RO, și parțial; un text care nu e
 //          CUI nu se potrivește pe CUI (control negativ). Mutația care pică:
 //          prefixul RO păstrat în comparație.
@@ -34,11 +52,13 @@ import {
   INVOICE_LIST_COPY,
   INVOICE_PAGE_SIZE,
   INVOICE_FETCH_CHUNK,
+  INVOICE_PREFIX_ATTEMPTS,
+  INVOICE_PREFIX_UNSTABLE,
+  fetchInvoicePrefix,
   filterInvoices,
   invoiceFetchLimit,
-  invoiceFetchPlan,
   invoiceMatches,
-  mergeInvoiceChunks,
+  type InvoicePageFetcher,
 } from '../invoiceList'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -65,71 +85,154 @@ function inv(over: Partial<Invoice> = {}): Invoice {
 
 const many = (n: number): Invoice[] => Array.from({ length: n }, (_, i) => inv({ id: `i${i}` }))
 
+// Server fals: `list()` e starea CURENTĂ, citită la momentul răspunsului;
+// fiecare cerere e consemnată (limită, offset).
+function server(list: () => Invoice[]) {
+  const calls: Array<[number, number]> = []
+  const fetch: InvoicePageFetcher = async (limit, offset) => {
+    calls.push([limit, offset])
+    return list().slice(offset, offset + limit)
+  }
+  return { calls, fetch }
+}
+
+const olds = (n: number): Invoice[] => Array.from({ length: n }, (_, i) => inv({ id: `old${i}` }))
+
 describe('pagini', () => {
-  it('C6BI1: prefixul + un rând în plus', () => {
+  it('C6BI1: prefixul + un rând în plus', async () => {
     expect(INVOICE_PAGE_SIZE).toBe(50)
     expect(invoiceFetchLimit(1)).toBe(51)
     expect(invoiceFetchLimit(2)).toBe(101)
-    const one = invoiceFetchPlan(1)
-    expect(one).toEqual([{ limit: 51, offset: 0 }])
-    const full = mergeInvoiceChunks([many(51)], one, 1)
+    const s51 = server(() => many(51))
+    const full = await fetchInvoicePrefix(s51.fetch, 1)
+    expect(s51.calls).toEqual([[51, 0]])
     expect(full.shown).toHaveLength(50)
     expect(full.hasMore).toBe(true)
-    const exact = mergeInvoiceChunks([many(50)], one, 1)
+    const exact = await fetchInvoicePrefix(server(() => many(50)).fetch, 1)
     expect(exact.shown).toHaveLength(50)
     expect(exact.hasMore).toBe(false)
-    const two = mergeInvoiceChunks([many(80)], invoiceFetchPlan(2), 2)
+    const two = await fetchInvoicePrefix(server(() => many(80)).fetch, 2)
     expect(two.shown).toHaveLength(80)
     expect(two.hasMore).toBe(false)
   })
 
-  it('C6BR7: bucăți sub plafonul max_rows din supabase/config.toml', () => {
+  it('C6BR7: bucăți sub plafonul max_rows din supabase/config.toml', async () => {
     const toml = readFileSync(resolve(process.cwd(), 'supabase/config.toml'), 'utf8')
     const m = toml.match(/^\s*max_rows\s*=\s*(\d+)/m)
     expect(m, 'max_rows lipsește din supabase/config.toml').not.toBeNull()
     const maxRows = Number(m?.[1])
     expect(maxRows).toBeGreaterThan(0)
+    const all = many(6000)
     for (const pages of [1, 2, 5, 19, 20, 21, 40, 100]) {
-      const plan = invoiceFetchPlan(pages)
+      const srv = server(() => all)
+      const r = await fetchInvoicePrefix(srv.fetch, pages)
       // Nicio cerere nu atinge plafonul: un răspuns scurt e chiar sfârșitul.
-      for (const c of plan) expect(c.limit, `pagini=${pages}`).toBeLessThan(maxRows)
-      for (const c of plan) expect(c.limit).toBeLessThanOrEqual(INVOICE_FETCH_CHUNK + 1)
-      // Control: bucățile acoperă exact prefixul, consecutiv.
-      let next = 0
-      for (const c of plan) {
-        expect(c.offset).toBe(next)
-        next += c.limit
-      }
-      expect(next).toBe(invoiceFetchLimit(pages))
+      for (const [limit] of srv.calls) expect(limit, `pagini=${pages}`).toBeLessThan(maxRows)
+      for (const [limit] of srv.calls) expect(limit).toBeLessThanOrEqual(INVOICE_FETCH_CHUNK + 1)
+      // Control: prefixul întreg, în ordine, fără găuri.
+      expect(r.shown.map((x) => x.id)).toEqual(all.slice(0, pages * INVOICE_PAGE_SIZE).map((x) => x.id))
+      expect(r.hasMore).toBe(true)
     }
     // 20 de pagini = 1001 rânduri — exact cazul tăiat la 1000.
     expect(invoiceFetchLimit(20)).toBeGreaterThan(maxRows)
-    expect(invoiceFetchPlan(20).length).toBeGreaterThan(1)
   })
 
-  it('C6BR8: lipirea bucăților', () => {
-    const ids = (from: number, n: number): Invoice[] =>
-      Array.from({ length: n }, (_, i) => inv({ id: `i${from + i}` }))
-    const plan = invoiceFetchPlan(20)
-    const total = invoiceFetchLimit(20)
-    // Toate pline (1001 rânduri): 1000 afișate + „mai sunt”.
-    const fullChunks = plan.map((c) => ids(c.offset, c.limit))
-    const full = mergeInvoiceChunks(fullChunks, plan, 20)
-    expect(full.shown).toHaveLength(total - 1)
+  it('C6BR8: răspuns scurt = sfârșit; toate pline = mai sunt', async () => {
+    // 1001 rânduri cerute, 1001 există: 1000 afișate + „mai sunt”.
+    const full = await fetchInvoicePrefix(server(() => many(1001)).fetch, 20)
+    expect(full.shown).toHaveLength(1000)
     expect(full.hasMore).toBe(true)
-    // O bucată din mijloc scurtă = sfârșitul listei, chiar dacă ultima e plină.
-    const short = plan.map((c, i) => (i === 1 ? ids(c.offset, 10) : ids(c.offset, c.limit)))
-    const cut = mergeInvoiceChunks(short, plan, 20)
+    // Exact 1000: ultimul răspuns e scurt → fără „mai sunt”.
+    const cut = await fetchInvoicePrefix(server(() => many(1000)).fetch, 20)
+    expect(cut.shown).toHaveLength(1000)
     expect(cut.hasMore).toBe(false)
-    expect(cut.shown).toHaveLength(plan[0].limit + 10)
-    // O factură nouă între cereri împinge lista: rândul dublat apare o dată.
-    const shifted = plan.map((c, i) => (i === 1 ? ids(c.offset - 1, c.limit) : ids(c.offset, c.limit)))
-    const dedup = mergeInvoiceChunks(shifted, plan, 20)
-    expect(new Set(dedup.shown.map((r) => r.id)).size).toBe(dedup.shown.length)
-    // Rândul dublat la graniță NU stinge „mai sunt”: toate bucățile au venit
-    // pline, deci serverul a dovedit că mai există. Pică pe
-    // `full && rows.length > cap` (după dedup rămân exact `cap` rânduri).
-    expect(dedup.hasMore).toBe(true)
+    // Lista se termină în mijlocul unei bucăți: fără dubluri la graniță.
+    const mid = await fetchInvoicePrefix(server(() => many(260)).fetch, 20)
+    expect(mid.shown).toHaveLength(260)
+    expect(mid.hasMore).toBe(false)
+    expect(new Set(mid.shown.map((r) => r.id)).size).toBe(260)
+  })
+
+  it('C6BK1: coada citită înaintea unei facturi noi nu sare rândul de la graniță', async () => {
+    const old = olds(300)
+    let list = old
+    const calls: Array<[number, number]> = []
+    // Exact scenariul din recenzie: o cerere pe offset > 0 răspunde imediat
+    // (înainte de factura nouă), apoi apare factura nouă; cererea pe offset 0
+    // răspunde abia după. Citit PE RÂND, capul vine înaintea cozii, deci
+    // rezultatul e un singur instantaneu (cel de dinaintea facturii noi).
+    const fetch: InvoicePageFetcher = async (limit, offset) => {
+      calls.push([limit, offset])
+      if (offset > 0) {
+        const got = list.slice(offset, offset + limit)
+        list = [inv({ id: 'new' }), ...old]
+        return got
+      }
+      await new Promise((r) => setTimeout(r, 0))
+      return list.slice(offset, offset + limit)
+    }
+    const r = await fetchInvoicePrefix(fetch, 6)
+    const ids = r.shown.map((x) => x.id)
+    expect(ids).toContain('old249')
+    expect(ids).toEqual(old.map((x) => x.id))
+    expect(r.hasMore).toBe(false)
+    // Capul a fost cerut ÎNAINTEA cozii.
+    expect(calls[0]).toEqual([251, 0])
+
+    // Control pozitiv: fără nicio scriere, o singură trecere.
+    const quiet = server(() => old)
+    const q = await fetchInvoicePrefix(quiet.fetch, 6)
+    expect(q.shown.map((x) => x.id)).toEqual(old.map((x) => x.id))
+    expect(q.hasMore).toBe(false)
+    expect(quiet.calls).toEqual([
+      [251, 0],
+      [51, 250],
+    ])
+  })
+
+  it('C6BK2: o schimbare între citiri reia citirea de la 0', async () => {
+    const old = olds(300)
+    let list = old
+    let n = 0
+    const fetch: InvoicePageFetcher = async (limit, offset) => {
+      const got = list.slice(offset, offset + limit)
+      // După prima cerere se emite o factură nouă (deasupra tuturor).
+      if (++n === 1) list = [inv({ id: 'new' }), ...old]
+      return got
+    }
+    const r = await fetchInvoicePrefix(fetch, 6)
+    const ids = r.shown.map((x) => x.id)
+    expect(ids[0]).toBe('new')
+    expect(ids).toContain('old249')
+    expect(ids).toHaveLength(300)
+    expect(new Set(ids).size).toBe(300)
+    // 301 facturi > 300 afișate: mai este una.
+    expect(r.hasMore).toBe(true)
+
+    // O factură DISPĂRUTĂ deasupra ancorei: tot reluare, fără gaură.
+    const without10 = old.filter((x) => x.id !== 'old10')
+    let list2 = old
+    let m = 0
+    const fetch2: InvoicePageFetcher = async (limit, offset) => {
+      const got = list2.slice(offset, offset + limit)
+      if (++m === 1) list2 = without10
+      return got
+    }
+    const r2 = await fetchInvoicePrefix(fetch2, 6)
+    expect(r2.shown.map((x) => x.id)).toEqual(without10.map((x) => x.id))
+    expect(r2.hasMore).toBe(false)
+  })
+
+  it('C6BK3: o listă care se schimbă la fiecare încercare → eroare', async () => {
+    let list = olds(300)
+    let k = 0
+    const fetch: InvoicePageFetcher = async (limit, offset) => {
+      const got = list.slice(offset, offset + limit)
+      list = [inv({ id: `new${k++}` }), ...list]
+      return got
+    }
+    await expect(fetchInvoicePrefix(fetch, 6)).rejects.toThrow(INVOICE_PREFIX_UNSTABLE)
+    expect(INVOICE_PREFIX_ATTEMPTS).toBeGreaterThan(1)
   })
 })
 
@@ -159,6 +262,18 @@ describe('căutare', () => {
     for (const q of ['MENU-012', '012', 'menu012']) expect(invoiceMatches(inv(), q), q).toBe(true)
     // Fără număr (factură încă în coadă): nu se potrivește pe număr.
     expect(invoiceMatches(inv({ oblio_series: null, oblio_number: null }), '0012')).toBe(false)
+  })
+
+  it('C6BS1: seria cu cifre nu-și pierde cifrele', () => {
+    const mv = inv({ oblio_series: 'MV01', oblio_number: '0012' })
+    for (const q of ['MV01-0012', 'MV01 12', 'mv0112', 'MV01-012', 'mv01 0012', 'MV01 1'])
+      expect(invoiceMatches(mv, q), q).toBe(true)
+    for (const q of ['MV01-0013', 'MV01-0120', 'MV01 2', 'MV02-0012'])
+      expect(invoiceMatches(mv, q), q).toBe(false)
+    // Numărul întreg rămâne potrivire exactă și pe seria cu cifre.
+    expect(invoiceMatches(inv({ oblio_series: 'MV01', oblio_number: '0120' }), 'MV01-0012')).toBe(false)
+    // Control: seria fără cifre se comportă ca înainte.
+    expect(invoiceMatches(inv(), 'MENU-0012')).toBe(true)
   })
 
   it('C6BI4: după CUI, cu sau fără RO, și parțial', () => {
