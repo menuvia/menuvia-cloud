@@ -78,6 +78,8 @@ const de: Translation<typeof ro> = {
   resv_addWalkIn: 'Walk-in',
   resv_noPhone: 'ohne Telefon',
   resv_titleEmpty: 'Reservierungen heute',
+  resv_modulesLoadError:
+    'Es konnte nicht geprüft werden, ob das Reservierungsmodul aktiv ist — das Hinzufügen von Reservierungen ist bis zum erneuten Versuch ausgeblendet.',
 
   section_ready: 'Bereit zum Servieren',
   section_calls: 'Service-Rufe',

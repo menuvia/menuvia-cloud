@@ -112,6 +112,8 @@ const ro = {
   resv_addWalkIn: 'Walk-in',
   resv_noPhone: 'fără telefon',
   resv_titleEmpty: 'Rezervări azi',
+  resv_modulesLoadError:
+    'Nu am putut verifica dacă modulul de rezervări e activ — adăugarea de rezervări e ascunsă până la reîncercare.',
 
   // ── Secțiunile listei ──
   section_ready: 'Gata de servit',

@@ -19,6 +19,15 @@
 //   STR8  `attemptFor`: argumente identice → ACEEAȘI cheie (dublu-tap);
 //         orice câmp care definește rezervarea schimbat → cheie NOUĂ.
 //         [PICĂ: o cheie per formular]
+//   STR9  ora de perete INEXISTENTĂ la saltul de vară (Europe/Bucharest,
+//         28 mar 2027 03:30) e respinsă cu 'when', nu mutată tăcut pe 04:30.
+//         CONTROL POZITIV: 04:30 aceeași zi → 2027-03-28T01:30:00.000Z, iar
+//         02:59 → 00:59Z. Instante FIXE. [PICĂ: fără reconversia instantului]
+//   STR10 încercările în așteptare trăiesc la nivel de MODUL, per restaurant +
+//         sursă: aceleași date în fereastra TTL → aceeași cheie (foaia închisă
+//         și redeschisă); după `settleStaffAttempt` sau după TTL → cheie NOUĂ;
+//         alt restaurant / altă sursă → cheie proprie. [PICĂ: TTL ignorat —
+//         un walk-in identic peste o oră ar fi deduplicat tăcut]
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,6 +54,10 @@ import {
   createStaffReservation,
   isDialablePhone,
   isNoPhone,
+  resetStaffAttempts,
+  settleStaffAttempt,
+  STAFF_ATTEMPT_TTL_MS,
+  takeStaffAttempt,
   type StaffReservationArgs,
   type StaffReservationForm,
 } from '../staffReservation'
@@ -191,5 +204,40 @@ describe('rezervarea introdusă de personal', () => {
     for (const f of fields) {
       expect(attemptFor(a1, { ...built.args, ...f }, mk).key).not.toBe('k1')
     }
+  })
+
+  it('STR9 ora inexistentă la saltul de vară e respinsă', () => {
+    const at = (time: string) =>
+      buildStaffReservationArgs('r1', { ...BASE, date: '2027-03-28', time }, 'Europe/Bucharest')
+    expect(at('03:30')).toEqual({ ok: false, error: 'when' })
+    expect(at('03:00')).toEqual({ ok: false, error: 'when' })
+    // CONTROL POZITIV: orele existente din jurul saltului trec.
+    const after = at('04:30')
+    expect(after.ok && after.args.p_starts_at).toBe('2027-03-28T01:30:00.000Z')
+    const before = at('02:59')
+    expect(before.ok && before.args.p_starts_at).toBe('2027-03-28T00:59:00.000Z')
+  })
+
+  it('STR10 încercările în așteptare: scope, succes, TTL', () => {
+    resetStaffAttempts()
+    const built = buildStaffReservationArgs('rest-1', { ...BASE, source: 'walk_in', name: '' }, 'Europe/Bucharest')
+    if (!built.ok) throw new Error('fixture')
+    let n = 0
+    const mk = () => `k${++n}`
+    const t0 = 1_800_000_000_000
+    const a = takeStaffAttempt(built.args, t0, mk)
+    expect(a.key).toBe('k1')
+    // Redeschisă cu aceleași date, în fereastră → aceeași cheie.
+    expect(takeStaffAttempt(built.args, t0 + 60_000, mk).key).toBe('k1')
+    // Alt restaurant / altă sursă → cheie proprie, fără s-o strice pe prima.
+    expect(takeStaffAttempt({ ...built.args, p_restaurant_id: 'rest-2' }, t0, mk).key).toBe('k2')
+    expect(takeStaffAttempt({ ...built.args, p_source: 'phone' }, t0, mk).key).toBe('k3')
+    expect(takeStaffAttempt(built.args, t0 + 120_000, mk).key).toBe('k1')
+    // Succes → cheie nouă data viitoare (CONTROL POZITIV pentru reutilizare).
+    settleStaffAttempt(built.args, 'k1')
+    expect(takeStaffAttempt(built.args, t0 + 180_000, mk).key).toBe('k4')
+    // Peste TTL de la ULTIMA trimitere → cheie nouă.
+    expect(takeStaffAttempt(built.args, t0 + 180_000 + STAFF_ATTEMPT_TTL_MS + 1, mk).key).toBe('k5')
+    resetStaffAttempts()
   })
 })

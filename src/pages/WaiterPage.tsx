@@ -407,7 +407,13 @@ export default function WaiterPage() {
   } = useReservations(restaurantId, todayRange)
   // Modulul de rezervări decide dacă ospătarul vede butoanele de adăugare
   // (serverul refuză oricum cu `module_disabled`).
-  const { isEnabled: isModuleEnabled } = useRestaurantModules(restaurantId)
+  // `loadError` ≠ modul OFF: o citire eșuată ar ascunde tăcut butoanele, deci
+  // o arătăm separat, cu Reîncearcă (tiparul tristate, recenzie pe #434).
+  const {
+    isEnabled: isModuleEnabled,
+    loadError: modulesLoadError,
+    reload: reloadModules,
+  } = useRestaurantModules(restaurantId)
   const reservationsModuleOn = isModuleEnabled('reservations')
   const [addReservationSource, setAddReservationSource] = useState<StaffReservationSource | null>(null)
   const activeReservations = useMemo(
@@ -1185,6 +1191,29 @@ export default function WaiterPage() {
               }}
             />
           </Suspense>
+        )}
+        {modulesLoadError && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: D.s2,
+              border: `1px solid ${D.border}`,
+              color: D.t2,
+              fontSize: 13,
+              marginBottom: 18,
+            }}
+          >
+            <span>{tw.t('resv_modulesLoadError')}</span>
+            <Button variant="primary" size="sm" onClick={() => void reloadModules()} style={{ flexShrink: 0 }}>
+              {tc.t('retry')}
+            </Button>
+          </div>
         )}
         {(activeReservations.length > 0 || reservationsModuleOn) && (
           <div style={{ marginBottom: 18 }}>

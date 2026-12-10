@@ -14,10 +14,10 @@ import { supabase } from '../lib/supabase'
 import { DEFAULT_CALLING_CODE } from '../lib/phone'
 import { safeTimeZone, toZonedYMD, wallTimeInZone } from '../lib/dates'
 import {
-  attemptFor,
   buildStaffReservationArgs,
   createStaffReservation,
-  type IdempotencyAttempt,
+  settleStaffAttempt,
+  takeStaffAttempt,
   type CreatedStaffReservation,
   type StaffFormError,
   type StaffReservationSource,
@@ -91,9 +91,18 @@ export default function StaffReservationSheet({
   const [notes, setNotes] = useState<string>('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  // Cheia ultimei încercări: dublu-tap / răspuns pierdut cu ACELEAȘI date →
-  // același rând; datele modificate după un eșec → cheie NOUĂ (`attemptFor`).
-  const attemptRef = useRef<IdempotencyAttempt | null>(null)
+  // Cheia încercării stă la nivel de MODUL (`takeStaffAttempt`): dublu-tap,
+  // răspuns pierdut sau foaie închisă și redeschisă cu ACELEAȘI date → același
+  // rând; datele modificate după un eșec → cheie NOUĂ.
+  // Foaia demontată în timpul unei cereri nu mai anunță părintele: altfel
+  // `onCreated` al cererii vechi ar închide o foaie redeschisă între timp.
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const [loadedTables, setLoadedTables] = useState<StaffTableOption[]>([])
 
   useEffect(() => {
@@ -136,12 +145,14 @@ export default function StaffReservationSheet({
     setBusy(true)
     setErr(null)
     try {
-      const attempt = attemptFor(attemptRef.current, built.args)
-      attemptRef.current = attempt
+      const attempt = takeStaffAttempt(built.args)
       const created = await createStaffReservation(built.args, attempt.key)
+      settleStaffAttempt(built.args, attempt.key)
+      if (!mountedRef.current) return
       toast.success(walkIn ? rv.t('form_createdWalkIn') : rv.t('form_created'))
       onCreated(created)
     } catch (e) {
+      if (!mountedRef.current) return
       setErr(
         describeStaffError(e, tc, {
           fallback: rv.t('form_err_create'),
@@ -158,15 +169,21 @@ export default function StaffReservationSheet({
         }),
       )
     } finally {
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
+  }
+
+  // Cât o cerere e în zbor, foaia NU se închide pe nicio cale (buton, fundal,
+  // Escape): rezultatul ei trebuie să ajungă în ACEASTĂ foaie (recenzie #434).
+  function requestClose() {
+    if (!busy) onClose()
   }
 
   const title = walkIn ? rv.t('form_titleWalkIn') : rv.t('form_titlePhone')
 
   return (
     <div
-      onClick={onClose}
+      onClick={requestClose}
       style={{
         position: 'fixed',
         inset: 0,
@@ -198,19 +215,21 @@ export default function StaffReservationSheet({
           boxSizing: 'border-box',
         }}
       >
-        <FocusTrap onEscape={onClose} />
+        <FocusTrap onEscape={requestClose} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 19, fontWeight: 700, color: D.t1 }}>
             {title}
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={busy}
             aria-label={tc.t('close')}
             style={{
               background: 'transparent',
               border: 'none',
               color: D.t2,
-              cursor: 'pointer',
+              cursor: busy ? 'not-allowed' : 'pointer',
+              opacity: busy ? 0.5 : 1,
               minWidth: 44,
               minHeight: 44,
             }}

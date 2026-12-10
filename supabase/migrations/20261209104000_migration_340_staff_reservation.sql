@@ -33,7 +33,12 @@
 --        b. rolul prin `my_role` (funelul: singurul escape e
 --           `is_platform_admin()`, rol virtual de manager): owner / manager /
 --           waiter; bucătăria sau un străin        → `role_insufficient` (42501);
---        c. modulul `reservations` pornit           → `module_disabled`;
+--        c. idempotența, pasul 1 (cheie opțională, ACELAȘI index unic parțial
+--           (restaurant_id, idempotency_key) din 273): retrimiterea întoarce
+--           rândul existent cu `already = true` — imediat DUPĂ autorizare și
+--           ÎNAINTEA validărilor (ca 273: o retrimitere după ce fereastra de
+--           timp a expirat își găsește rândul, nu `starts_out_of_range`);
+--        c'. modulul `reservations` pornit          → `module_disabled`;
 --        d. sursa ∈ {phone, walk_in, dashboard}      → `invalid_source`
 --           (NICIODATĂ `public`: rate-limit-ul 115 se aplică DOAR pe `public`,
 --           iar personalul nu are voie să se dea drept widget);
@@ -49,10 +54,9 @@
 --           grația no-show-ului 234 ar deveni `no_show` FALS la tick-ul
 --           următor, numărat la recidiviști), [acum − 6 h, …] pe walk-in
 --           (`seated`, fără no-show automat) → `starts_out_of_range`;
---        i. idempotența (cheie opțională, ACELAȘI index unic parțial
---           (restaurant_id, idempotency_key) din 273): retrimiterea întoarce
---           rândul existent cu `already = true` — ÎNAINTE și DUPĂ lacăt, plus
---           backstop pe unique_violation care RE-ARUNCĂ violările străine;
+--        i. idempotența, pasul 2: același lookup DUPĂ lacăt (cursa
+--           concurentă), plus backstop pe unique_violation care RE-ARUNCĂ
+--           violările străine;
 --        j. masa (opțională): a ACELUIAȘI local și activă → `table_invalid`
 --           (o singură eroare pentru „nu există” și „e a altuia”); lacătul per
 --           restaurant al lui `create_reservation_public` (199/273:
@@ -77,7 +81,7 @@
 -- walk-in-uri) — semnal operațional, nu gate; filtrarea pe `source` e o
 -- decizie separată.
 --
--- Teste: tests/sql/auto/340_staff_reservation.sql (SR40-1…SR40-12).
+-- Teste: tests/sql/auto/340_staff_reservation.sql (SR40-1…SR40-13).
 
 begin;
 
@@ -131,6 +135,24 @@ begin
       using errcode = '42501', hint = 'role_insufficient';
   end if;
 
+  -- Idempotență, pasul 1: retrimiterea SECVENȚIALĂ (dublu-tap, răspuns
+  -- pierdut). Stă imediat DUPĂ autorizare și ÎNAINTEA tuturor validărilor
+  -- (precedentul 273): o retrimitere a unei rezervări deja comise trebuie să-și
+  -- găsească rândul chiar dacă între timp fereastra de timp a expirat (telefon
+  -- la −29 min, răspuns pierdut, retrimis peste 2 min → altfel
+  -- `starts_out_of_range` pe o rezervare care EXISTĂ). Validările de mai jos se
+  -- aplică doar la CREAREA unui rând nou.
+  if p_idempotency_key is not null then
+    select r.id, r.status, r.confirmation_code into v_ex
+      from public.reservations r
+     where r.restaurant_id = p_restaurant_id
+       and r.idempotency_key = p_idempotency_key;
+    if found then
+      return jsonb_build_object('ok', true, 'already', true, 'id', v_ex.id,
+                                'status', v_ex.status, 'confirmation_code', v_ex.confirmation_code);
+    end if;
+  end if;
+
   if not public.is_module_enabled(p_restaurant_id, 'reservations') then
     raise exception 'Modulul de rezervări nu este activ'
       using hint = 'module_disabled';
@@ -179,18 +201,6 @@ begin
   end if;
 
   v_email := nullif(trim(coalesce(p_customer_email, '')), '');
-
-  -- Idempotență, pasul 1: retrimiterea SECVENȚIALĂ (dublu-tap, răspuns pierdut).
-  if p_idempotency_key is not null then
-    select r.id, r.status, r.confirmation_code into v_ex
-      from public.reservations r
-     where r.restaurant_id = p_restaurant_id
-       and r.idempotency_key = p_idempotency_key;
-    if found then
-      return jsonb_build_object('ok', true, 'already', true, 'id', v_ex.id,
-                                'status', v_ex.status, 'confirmation_code', v_ex.confirmation_code);
-    end if;
-  end if;
 
   if p_table_id is not null then
     select t.id into v_table

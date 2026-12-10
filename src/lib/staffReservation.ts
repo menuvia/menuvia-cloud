@@ -5,7 +5,7 @@
 // totul (contractul e HINT-ul).
 import { supabase } from './supabase'
 import { toE164 } from './phone'
-import { safeTimeZone, zonedWallToInstant } from './dates'
+import { safeTimeZone, wallTimeInZone, zonedWallToInstant } from './dates'
 
 /**
  * Telefonul LIPSĂ (decizie de fondator: e opțional pentru personal). Paritate
@@ -94,8 +94,21 @@ export function buildStaffReservationArgs(
     const hour = Number(t[1])
     const minute = Number(t[2])
     if (hour > 23 || minute > 59) return { ok: false, error: 'when' }
-    const ms = zonedWallToInstant(Number(d[1]), Number(d[2]), Number(d[3]), hour, minute, safeTimeZone(timeZone))
+    const tz = safeTimeZone(timeZone)
+    const ms = zonedWallToInstant(Number(d[1]), Number(d[2]), Number(d[3]), hour, minute, tz)
     if (Number.isNaN(ms)) return { ok: false, error: 'when' }
+    // O oră de perete INEXISTENTĂ (saltul de vară: 28 mar 2027 03:30 la
+    // București) ar fi mutată tăcut pe 04:30. Reconvertim instantul în fusul
+    // localului și respingem dacă nu mai e ziua/ora aleasă (recenzie pe #434).
+    const back = wallTimeInZone(ms, tz)
+    if (
+      back.year !== Number(d[1]) ||
+      back.month !== Number(d[2]) ||
+      back.day !== Number(d[3]) ||
+      back.hour !== hour ||
+      back.minute !== minute
+    )
+      return { ok: false, error: 'when' }
     startsAt = new Date(ms).toISOString()
   }
 
@@ -189,6 +202,50 @@ export function attemptFor(
   const fingerprint = staffArgsFingerprint(args)
   if (prev && prev.fingerprint === fingerprint) return prev
   return { key: makeKey(), fingerprint }
+}
+
+/**
+ * Încercările ÎN AȘTEPTARE, la nivel de MODUL (nu în instanța foii): închiderea
+ * foii după un răspuns pierdut + redeschiderea cu ACELEAȘI date (cazul tipic:
+ * walk-in fără nume și fără masă) trebuie să trimită aceeași cheie — altfel
+ * serverul inserează a doua rezervare `seated` (recenzia CodeRabbit pe #434).
+ * Scope = restaurant + sursă. Se ȘTERGE pe succes (următoarea rezervare
+ * legitimă primește cheie nouă) și expiră după `STAFF_ATTEMPT_TTL_MS`: o
+ * încercare eșuată de acum o oră nu are voie să deduplice un walk-in nou cu
+ * date identice (alt grup, aceeași formă a formularului).
+ */
+export const STAFF_ATTEMPT_TTL_MS = 10 * 60_000
+
+const pendingAttempts = new Map<string, IdempotencyAttempt & { at: number }>()
+
+function staffAttemptScope(args: StaffReservationArgs): string {
+  return `${args.p_restaurant_id}:${args.p_source}`
+}
+
+/** Cheia pentru trimiterea curentă: reia încercarea în așteptare a scope-ului
+ *  dacă argumentele sunt identice și n-a expirat, altfel una nouă. */
+export function takeStaffAttempt(
+  args: StaffReservationArgs,
+  now: number = Date.now(),
+  makeKey: () => string = newIdempotencyKey,
+): IdempotencyAttempt {
+  const scope = staffAttemptScope(args)
+  const prev = pendingAttempts.get(scope)
+  const fresh = prev && now - prev.at <= STAFF_ATTEMPT_TTL_MS ? prev : null
+  const attempt = attemptFor(fresh, args, makeKey)
+  pendingAttempts.set(scope, { ...attempt, at: now })
+  return { key: attempt.key, fingerprint: attempt.fingerprint }
+}
+
+/** Succes: încercarea s-a încheiat, scope-ul primește cheie nouă data viitoare. */
+export function settleStaffAttempt(args: StaffReservationArgs, key: string): void {
+  const scope = staffAttemptScope(args)
+  if (pendingAttempts.get(scope)?.key === key) pendingAttempts.delete(scope)
+}
+
+/** Doar pentru teste: golește încercările în așteptare. */
+export function resetStaffAttempts(): void {
+  pendingAttempts.clear()
 }
 
 export interface CreatedStaffReservation {

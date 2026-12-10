@@ -74,6 +74,8 @@ const en: Translation<typeof ro> = {
   resv_addWalkIn: 'Walk-in',
   resv_noPhone: 'no phone',
   resv_titleEmpty: 'Today’s reservations',
+  resv_modulesLoadError:
+    'We couldn’t check whether the reservations module is on — adding reservations is hidden until you retry.',
 
   section_ready: 'Ready to serve',
   section_calls: 'Waiter calls',

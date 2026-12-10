@@ -15,15 +15,25 @@
 //   SRS6  după un eșec, personalul SCHIMBĂ ora → cheie NOUĂ (altfel serverul
 //         întoarce rândul vechi cu `already` și ecranul confirmă ora greșită).
 //         [PICĂ: o cheie per formular deschis]
+//   SRS7  cât cererea e în zbor, foaia NU se închide: butonul de închidere e
+//         dezactivat, iar click pe fundal și Escape nu cheamă `onClose`. După
+//         răspuns, închiderea merge din nou (CONTROL POZITIV).
+//         [PICĂ: `onClose` legat direct de fundal / buton / FocusTrap]
+//   SRS8  răspuns pierdut → foaia închisă → REDESCHISĂ cu aceleași date
+//         (walk-in fără nume / masă) trimite ACEEAȘI cheie (cheia nu moare cu
+//         instanța); după un SUCCES, următorul walk-in identic primește cheie
+//         NOUĂ (CONTROL POZITIV — altfel serverul l-ar deduplica tăcut).
+//         [PICĂ: cheia ținută într-un `useRef` al foii]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const h = vi.hoisted(() => ({
   calls: [] as Record<string, unknown>[],
   results: [] as { data: unknown; error: null | { message: string; hint?: string; code?: string } }[],
   toast: [] as string[],
+  pending: null as null | Promise<unknown>,
 }))
 
 vi.mock('../ui/useToast', () => {
@@ -40,12 +50,14 @@ vi.mock('../../lib/supabase', () => ({
   supabase: {
     rpc: async (_fn: string, args: Record<string, unknown>) => {
       h.calls.push(args)
+      if (h.pending) return h.pending
       return h.results.shift() ?? { data: { ok: true, already: false, id: 'new-1', status: 'confirmed' }, error: null }
     },
   },
 }))
 
 import StaffReservationSheet from '../StaffReservationSheet'
+import { resetStaffAttempts } from '../../lib/staffReservation'
 import { preloadNamespace } from '../../i18n/core'
 import { reservationsNs } from '../../i18n/ns/reservations'
 import { commonNs } from '../../i18n/ns/common'
@@ -60,6 +72,8 @@ beforeEach(() => {
   h.calls = []
   h.results = []
   h.toast = []
+  h.pending = null
+  resetStaffAttempts()
 })
 
 const TABLES = [{ id: 't1', name: 'Masa 1', seats: 4 }]
@@ -178,5 +192,53 @@ describe('StaffReservationSheet', () => {
     expect(h.calls).toHaveLength(2)
     expect(h.calls[1]!.p_starts_at).toBe('2026-10-25T19:00:00.000Z')
     expect(h.calls[1]!.p_idempotency_key).not.toBe(h.calls[0]!.p_idempotency_key)
+  })
+
+  it('SRS7 foaia nu se închide cât cererea e în zbor', async () => {
+    const user = userEvent.setup()
+    let resolve: (v: unknown) => void = () => {}
+    h.pending = new Promise((r) => {
+      resolve = r
+    })
+    const { onClose, onCreated } = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(h.calls).toHaveLength(1))
+    const close = screen.getByRole('button', { name: 'Închide' })
+    expect(close).toBeDisabled()
+    fireEvent.click(close)
+    // Fundalul = părintele dialogului.
+    fireEvent.click(screen.getByRole('dialog').parentElement!)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    h.pending = null
+    resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    // CONTROL POZITIV: după răspuns, închiderea funcționează.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Închide' })).not.toBeDisabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Închide' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('SRS8 redeschisă după un răspuns pierdut → aceeași cheie; după succes → cheie nouă', async () => {
+    const user = userEvent.setup()
+    h.results = [{ data: null, error: { message: 'Failed to fetch' } }]
+    const first = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await screen.findByRole('alert')
+    expect(first.onCreated).not.toHaveBeenCalled()
+    cleanup()
+    // Foaia redeschisă, aceleași date (walk-in gol).
+    const second = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(second.onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
+    cleanup()
+    // CONTROL POZITIV: următorul walk-in legitim, după succes, are cheie nouă.
+    const third = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(third.onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(3)
+    expect(h.calls[2]!.p_idempotency_key).not.toBe(h.calls[1]!.p_idempotency_key)
   })
 })

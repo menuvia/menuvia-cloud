@@ -6,6 +6,10 @@
 //   WSR2  modulul oprit și zero rezervări: nimic (comportamentul de dinainte).
 //   WSR3  o rezervare fără telefon (santinela '—') arată „fără telefon” și NU
 //         e link `tel:`; control pozitiv: telefonul real rămâne link.
+//   WSR4  citirea modulelor EȘUATĂ ≠ modul oprit: apare un mesaj cu
+//         „Reîncearcă”, iar apăsarea cheamă `reload` al hook-ului. CONTROL
+//         POZITIV în WSR2: un `enabled=false` citit cu succes NU arată mesajul.
+//         [PICĂ: `loadError` ignorat — butoanele dispar tăcut]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { Reservation } from '../../hooks/useReservations'
@@ -27,7 +31,8 @@ const h = vi.hoisted(() => ({
     info: vi.fn(),
     dismiss: vi.fn(),
   },
-  modules: { reservations: false },
+  modules: { reservations: false, loadError: false },
+  reloadModules: vi.fn(),
 }))
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: h.useAuth }))
@@ -43,6 +48,8 @@ vi.mock('../../hooks/useAudioUnlock', () => ({ useAudioUnlock: h.useAudioUnlock 
 vi.mock('../../hooks/useRestaurantModules', () => ({
   useRestaurantModules: () => ({
     isEnabled: (k: string) => k === 'reservations' && h.modules.reservations,
+    loadError: h.modules.loadError,
+    reload: h.reloadModules,
   }),
 }))
 vi.mock('../../components/ui/useToast', () => ({ useToast: () => h.toast }))
@@ -100,6 +107,8 @@ function resv(over: Partial<Reservation>): Reservation {
 beforeEach(() => {
   vi.clearAllMocks()
   h.modules.reservations = false
+  h.modules.loadError = false
+  h.reloadModules.mockResolvedValue(undefined)
   h.useAuth.mockReturnValue({ user: h.USER })
   h.useRestaurantCtx.mockReturnValue({
     activeId: 'r1',
@@ -148,6 +157,7 @@ describe('WaiterPage — rezervare la telefon / walk-in', () => {
     await screen.findAllByRole('button')
     expect(screen.queryByRole('button', { name: 'Walk-in' })).toBeNull()
     expect(screen.queryByText('Rezervări azi')).toBeNull()
+    expect(screen.queryByText(/modulul de rezervări/)).toBeNull()
   })
 
   it('WSR3 fără telefon: text, nu link tel:', async () => {
@@ -161,5 +171,17 @@ describe('WaiterPage — rezervare la telefon / walk-in', () => {
     expect(await screen.findByText(/fără telefon/)).toBeInTheDocument()
     const links = [...container.querySelectorAll('a[href^="tel:"]')].map((a) => a.getAttribute('href'))
     expect(links).toEqual(['tel:+40722111222'])
+  })
+
+  it('WSR4 citirea modulelor eșuată: mesaj + Reîncearcă', async () => {
+    h.modules.loadError = true
+    render(<WaiterPage />)
+    const msg = await screen.findByText(/Nu am putut verifica dacă modulul de rezervări e activ/)
+    const box = msg.parentElement!
+    expect(box).toHaveAttribute('role', 'alert')
+    const retry = [...box.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Reîncearcă'))
+    expect(retry).toBeDefined()
+    fireEvent.click(retry!)
+    expect(h.reloadModules).toHaveBeenCalledTimes(1)
   })
 })

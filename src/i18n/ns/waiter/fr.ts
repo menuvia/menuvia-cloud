@@ -84,6 +84,8 @@ const fr: Translation<typeof ro> = {
   resv_addWalkIn: 'Sans réservation',
   resv_noPhone: 'sans téléphone',
   resv_titleEmpty: 'Réservations du jour',
+  resv_modulesLoadError:
+    'Impossible de vérifier si le module de réservations est actif — l’ajout de réservations est masqué jusqu’à la nouvelle tentative.',
 
   section_ready: 'Prêtes à servir',
   section_calls: 'Appels serveur',

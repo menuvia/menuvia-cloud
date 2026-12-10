@@ -1,6 +1,6 @@
 -- tests/sql/auto/340_staff_reservation.sql
 -- =============================================================================
--- SR40-1…SR40-12 — clichetul PERMANENT al mig 340 (lotul C2e): personalul
+-- SR40-1…SR40-13 — clichetul PERMANENT al mig 340 (lotul C2e): personalul
 -- adaugă o rezervare la telefon / un walk-in prin `create_reservation_staff`,
 -- cu telefon OPȚIONAL (santinela fără cifre '—'). Rulează din tests/sql/auto/
 -- pe AMBELE medii; autonom, ROLLBACK la final. Toate apelurile rulează SUB
@@ -46,6 +46,14 @@
 --           la tick-ul 234 pe telefonul unui om venit); CONTROL POZITIV: același
 --           apel ca walk-in trece (`seated`), iar telefon cu 10 min în urmă trece.
 --           [PICĂ: podeaua comună de 6 h]
+--   SR40-13 retrimiterea după ce fereastra de timp a EXPIRAT: rezervare la
+--           telefon creată la −10 min cu cheia K, apoi timpul „trece” (rândul
+--           mutat cu 70 min în urmă — `now()` e înghețat în tranzacție) și
+--           aceeași cerere cu ora rândului → ACELAȘI id, `already` true, un
+--           singur rând (lookup-ul stă ÎNAINTEA ferestrei, precedentul 273).
+--           CONTROL POZITIV: aceeași oră cu o cheie NOUĂ → `starts_out_of_range`,
+--           fără rând — fereastra rămâne pe crearea unui rând nou.
+--           [PICĂ: lookup-ul de idempotență după verificarea ferestrei]
 -- Mutații dovedite pe replay: vezi mesajul de commit / descrierea PR-ului.
 -- =============================================================================
 
@@ -469,6 +477,50 @@ begin
     raise exception 'SR40-12 FAIL: telefon cu 10 min în urmă → %', r;
   end if;
   raise notice 'SR40-12 PASS: telefonul în trecut e plafonat la 30 min; walk-in-ul păstrează 6 h';
+end $$;
+
+-- ── SR40-13 ──────────────────────────────────────────────────────────────────
+do $$
+declare
+  v    text[];
+  r1   jsonb;
+  r2   jsonb;
+  v_at timestamptz;
+  q    text := 'select public.create_reservation_staff(p_restaurant_id => ''34000000-0000-4000-8000-00000000b001''::uuid, '
+              'p_customer_name => ''Retrimis'', p_customer_phone => null, p_party_size => 2, '
+              'p_starts_at => %L::timestamptz, p_source => ''phone'', p_idempotency_key => %L::uuid)';
+begin
+  r1 := pg_temp.sr_call(format(q, now() - interval '10 minutes', '34000000-0000-4000-8000-0000000000e2'),
+                        '34000000-0000-4000-8000-00000000a003');
+  if (r1 ->> 'already') is distinct from 'false' then
+    raise exception 'SR40-13 FAIL: prima cerere = %', r1;
+  end if;
+  -- Timpul „trece”: rândul ajunge cu 80 min în urmă, peste podeaua de 30 min.
+  update public.reservations
+     set starts_at = starts_at - interval '70 minutes',
+         ends_at   = ends_at   - interval '70 minutes'
+   where id = (r1 ->> 'id')::uuid
+  returning starts_at into v_at;
+  r2 := pg_temp.sr_call(format(q, v_at, '34000000-0000-4000-8000-0000000000e2'),
+                        '34000000-0000-4000-8000-00000000a003');
+  if (r2 ->> 'id') is distinct from (r1 ->> 'id') or (r2 ->> 'already') is distinct from 'true' then
+    raise exception 'SR40-13 FAIL: retrimiterea după fereastră → %', r2;
+  end if;
+  if (select count(*) from public.reservations
+       where idempotency_key = '34000000-0000-4000-8000-0000000000e2') <> 1 then
+    raise exception 'SR40-13 FAIL: retrimiterea a scris un al doilea rând';
+  end if;
+  -- CONTROL POZITIV: o cheie nouă cu aceeași oră e o creare → fereastra se aplică.
+  v := pg_temp.sr_refusal(format(q, v_at, '34000000-0000-4000-8000-0000000000e3'),
+                          '34000000-0000-4000-8000-00000000a003');
+  if v is distinct from array['P0001', 'starts_out_of_range'] then
+    raise exception 'SR40-13 FAIL: cheie nouă în trecut → %', v;
+  end if;
+  if exists (select 1 from public.reservations
+              where idempotency_key = '34000000-0000-4000-8000-0000000000e3') then
+    raise exception 'SR40-13 FAIL: refuzul a scris un rând';
+  end if;
+  raise notice 'SR40-13 PASS: retrimiterea după fereastră → același rând; cheie nouă în trecut refuzată';
 end $$;
 
 rollback;
