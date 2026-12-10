@@ -28,6 +28,7 @@ import { Skeleton } from './ui/Skeleton'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { DEFAULT_RESTAURANT_TZ, isoToZonedYMD, toZonedYMD, zonedDayRange } from '../lib/dates'
 import { patchPdfDiacritics } from '../lib/pdf'
+import { fetchDailyPaymentsByMethod } from '../lib/dailyPayments'
 import {
   fetchWaiterSales,
   fetchHourlySales,
@@ -320,38 +321,21 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       // `day` din view e deja ziua ÎNCASĂRII în fusul României, deci se
       // filtrează direct cu `range.from`/`range.to` (YYYY-MM-DD): pe un local cu
       // bani (fiscal ⇒ România) ziua de raportare e chiar ziua românească.
-      // IIFE `async`, nu lanț `.then` pe builder: builder-ul supabase-js e doar
-      // `PromiseLike`, iar un lanț adnotat `Promise<...>` pică TS2322 DOAR pe
-      // Netlify (capcana E5b din CLAUDE.md).
+      // Helper-ul e o funcție `async` (Promise real), nu un lanț `.then` pe
+      // builder (capcana E5b din CLAUDE.md).
       const breakdownP: Promise<Record<string, unknown>[] | null> = fiscalReports
-        ? (async () => {
-            try {
-              // Paginat ca restul interogărilor din tab: PostgREST trunchiază
-              // TĂCUT la `max-rows` (1000). View-ul dă un rând pe zi, deci un
-              // interval personalizat mai lung de 1000 de zile s-ar tăia — și,
-              // fiindcă reziduul se pliază în „Alte metode", TOTALUL ar continua
-              // să închidă, deci nimic n-ar arăta stricat: doar cash/card/
-              // tichete/online ar fi subevaluate. `day` e unic per restaurant,
-              // deci e o ordine total-deterministă pentru paginare.
-              return await fetchAllPages<Record<string, unknown>>((lo, hi) =>
-                supabase
-                  .from('v_daily_payments_by_method')
-                  .select(
-                    'cash_revenue, card_revenue, voucher_revenue, online_revenue, other_revenue, total_revenue',
-                  )
-                  .eq('restaurant_id', restaurantId)
-                  .gte('day', range.from)
-                  .lte('day', range.to)
-                  .order('day', { ascending: true })
-                  .range(lo, hi),
-              )
-            } catch {
-              // View-ul apare abia cu mig 267, iar frontend-ul se deployează
-              // ÎNAINTEA migrației (ca peste tot în repo) — `null` = „nu am sursa
-              // unică", nu „zero lei".
-              return null
-            }
-          })()
+        ? // RPC-ul sargabil din mig 268 (lotul C6b), cu fallback pe view
+          // DOAR când funcția lipsește (PGRST202) — lib/dailyPayments.ts.
+          // Ambele căi sunt paginate: PostgREST trunchiază TĂCUT la
+          // `max-rows` (1000), iar fiindcă reziduul se pliază în „Alte
+          // metode", TOTALUL ar continua să închidă, deci nimic n-ar arăta
+          // stricat: doar cash/card/tichete/online ar fi subevaluate.
+          // `null` vine DOAR când lipsesc și funcția, și view-ul (frontend
+          // deployat înaintea mig 267) — „nu am sursa unică", nu „zero lei".
+          // Orice altă eroare (rețea, RLS) URCĂ în calea de eroare + Reîncearcă
+          // a raportului: căderea pe enum la un blip ar afișa un split
+          // 47 cash / 41 card drept 88 lei „Alte metode", TĂCUT.
+          fetchDailyPaymentsByMethod(restaurantId, range.from, range.to)
         : Promise.resolve([])
       const [ordersRaw, paidRaw, breakdownRows] = await Promise.all([
         ordersP,

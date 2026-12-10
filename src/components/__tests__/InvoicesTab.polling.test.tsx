@@ -47,6 +47,17 @@
 //   IV9  „Reîncearcă" din banner e SILENȚIOS: modalul deschis rămâne, iar
 //        butonul e ocupat (aria-busy) cât cererea e în zbor
 //        Mutația care pică: banner-ul cu `reload()` (scheletul demontează modalul).
+//   IV10 recenzie CodeRabbit pe #430: un poll NU depășește o încărcare în zbor
+//        (prefixul se citește secvențial, deci la o listă mare o citire poate
+//        depăși 10 s): tick-ul cât ea e în zbor e SĂRIT, răspunsul ei ajunge pe
+//        ecran, iar poll-ul reia după ce s-a terminat (control pozitiv: a treia
+//        cerere pleacă). Mutația care pică: poll necondiționat
+//        (`usePollWhileVisible(() => void load(), …)`) — al doilea tick pornește
+//        a treia cerere și declară depășit răspunsul primei.
+//   IV11 control pozitiv al lui IV10: o schimbare EXPLICITĂ (restaurantul) cât
+//        un poll e în zbor ÎL depășește — pleacă cererea pentru r2, lista lui r2
+//        rămâne pe ecran și răspunsul întârziat al lui r1 e ignorat. Mutația care
+//        pică: garda pusă în `load()` (orice încărcare sare cât alta e în zbor).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { ReactElement } from 'react'
 import { render, screen, act, fireEvent } from '@testing-library/react'
@@ -478,5 +489,51 @@ describe('InvoicesTab — reîmprospătarea păstrează lista și modalele', () 
     await flush()
     expect(screen.queryByText(BANNER)).toBeNull()
     expect(screen.getByPlaceholderText(SECRET_PLACEHOLDER)).toHaveValue('secret-nou')
+  })
+
+  it('IV10: un poll nu depășește o încărcare aflată în zbor', async () => {
+    await mountLoaded()
+    const held = deferred<Invoice[]>()
+    listMock.mockReturnValueOnce(held.promise)
+
+    await tick10s()
+    expect(listMock).toHaveBeenCalledTimes(2)
+
+    // Al doilea tick, cu citirea încă în zbor: SĂRIT.
+    await tick10s()
+    expect(listMock).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      held.resolve([invoice({ customer_name: 'Client Proaspăt' })])
+    })
+    await flush()
+    // Răspunsul citirii lungi chiar ajunge pe ecran (nu e declarat depășit).
+    expect(screen.getByText('Client Proaspăt')).toBeInTheDocument()
+
+    // Control pozitiv: după terminare, poll-ul reia.
+    await tick10s()
+    expect(listMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('IV11: schimbarea restaurantului depășește un poll aflat în zbor', async () => {
+    const view = await mountLoaded('r1')
+    const held = deferred<Invoice[]>()
+    listMock.mockReturnValueOnce(held.promise)
+    listMock.mockResolvedValueOnce([invoice({ id: 'inv-r2', customer_name: 'Client R2' })])
+
+    await tick10s()
+    expect(listMock).toHaveBeenCalledTimes(2)
+
+    view.rerender(tab('r2'))
+    expect(await screen.findByText('Client R2')).toBeInTheDocument()
+    expect(listMock).toHaveBeenCalledTimes(3)
+    expect(listMock.mock.calls[2]?.[0]).toBe('r2')
+
+    await act(async () => {
+      held.resolve([invoice({ customer_name: 'Client Vechi' })])
+    })
+    await flush()
+    expect(screen.queryByText('Client Vechi')).toBeNull()
+    expect(screen.getByText('Client R2')).toBeInTheDocument()
   })
 })
