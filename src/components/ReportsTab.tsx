@@ -213,6 +213,9 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
   // Aggregated metrics
   const [metrics, setMetrics] = useState({
     totalOrders: 0,
+    // Comenzile PLĂTITE în perioadă (pe paid_at) — un NUMĂR, nu venitul: o
+    // comandă plătită de 0 lei e tot activitate (predicatul stării goale).
+    paidCount: 0,
     revenue: 0,
     cashRev: 0,
     cardRev: 0,
@@ -413,6 +416,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       if (seq !== loadSeqRef.current) return
       setMetrics({
         totalOrders,
+        paidCount: paidOrders.length,
         revenue,
         cashRev,
         cardRev,
@@ -680,6 +684,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
 
   const {
     totalOrders,
+    paidCount,
     revenue,
     cashRev,
     cardRev,
@@ -870,10 +875,13 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           </div>
           <Skeleton variant="card" />
         </div>
-      ) : totalOrders === 0 && topProducts.length === 0 ? (
-        // Gol DOAR fără comenzi create ȘI fără vânzări: numărătoarea e pe
-        // created_at, topul pe paid_at — o comandă creată ieri și plătită azi
-        // lasă „azi” cu 0 comenzi create, dar cu vânzări de arătat.
+      ) : totalOrders === 0 && paidCount === 0 && topProducts.length === 0 ? (
+        // Gol DOAR fără comenzi create, fără comenzi plătite ȘI fără vânzări în
+        // top: numărătoarea e pe created_at, încasările și topul pe paid_at — o
+        // comandă creată ieri și plătită azi lasă „azi” cu 0 comenzi create,
+        // dar cu bani de arătat. Încasările contează separat de top (recenzie
+        // CodeRabbit pe #430): pe o bază fără mig 338, topul vine din calea
+        // veche, construită din comenzile CREATE, deci e gol tocmai atunci.
         <EmptyState
           icon="chart"
           title={tr.t('empty_title')}

@@ -20,7 +20,12 @@
 //   C6CR5  zero comenzi CREATE în perioadă (numărătoarea e pe created_at), dar
 //          vânzări pe paid_at (topul are rânduri) → raportul, NU „Nicio
 //          comandă”. Mutația care pică: predicatul vechi `totalOrders === 0`.
-//   C6CR6  controlul: zero comenzi create ȘI top gol → ecranul gol rămâne.
+//   C6CR6  controlul: zero comenzi create, zero comenzi plătite ȘI top gol →
+//          ecranul gol rămâne. Mutația care pică: starea goală scoasă de tot.
+//   C6CR7  recenzie CodeRabbit pe #430: bază fără mig 338 (PGRST202), zero
+//          comenzi create, dar o comandă PLĂTITĂ azi → raportul (bonul mediu
+//          30.00), NU „Nicio comandă” — topul vechi vine din comenzile create,
+//          deci e gol. Mutația care pică: predicatul fără `paidCount === 0`.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
@@ -28,8 +33,9 @@ const { calls, errors, flags } = vi.hoisted(() => ({
   calls: [] as { kind: 'rpc' | 'from'; name: string; args?: unknown }[],
   errors: {} as Record<string, { message: string; code: string }>,
   // noCreated: interogarea pe created_at întoarce zero comenzi (cea pe paid_at
-  // rămâne); noTop: `get_top_products` întoarce zero rânduri.
-  flags: { noCreated: false, noTop: false },
+  // rămâne); noPaid: invers, cea pe paid_at e goală; noTop: `get_top_products`
+  // întoarce zero rânduri.
+  flags: { noCreated: false, noPaid: false, noTop: false },
 }))
 
 vi.mock('../../lib/supabase', () => {
@@ -59,13 +65,17 @@ vi.mock('../../lib/supabase', () => {
   function chain(name: string) {
     const b: Record<string, unknown> = {}
     let byCreated = false
+    let byPaid = false
     for (const m of ['select', 'eq', 'neq', 'lte', 'order', 'range', 'in']) b[m] = vi.fn(() => b)
     b.gte = vi.fn((col: string) => {
       if (col === 'created_at') byCreated = true
+      if (col === 'paid_at') byPaid = true
       return b
     })
     const rows = () => {
       if (name === 'orders' && byCreated && flags.noCreated) return []
+      if (name === 'orders' && byPaid && flags.noPaid) return []
+      if (name === 'get_average_ticket' && flags.noPaid) return []
       if (name === 'get_top_products' && flags.noTop) return []
       return ROWS[name] ?? []
     }
@@ -116,6 +126,7 @@ beforeEach(() => {
   calls.length = 0
   for (const k of Object.keys(errors)) delete errors[k]
   flags.noCreated = false
+  flags.noPaid = false
   flags.noTop = false
   vi.useFakeTimers({ toFake: ['Date'] })
   // 15 nov 10:00 ora României.
@@ -186,11 +197,24 @@ describe('ReportsTab — top produse și bon mediu din sursa unică', () => {
     expect(screen.getByText('51.60 lei')).toBeInTheDocument()
   })
 
-  it('C6CR6: zero comenzi create și top gol → ecranul gol (control)', async () => {
+  it('C6CR6: zero comenzi create, plătite și top gol → ecranul gol (control)', async () => {
     flags.noCreated = true
+    flags.noPaid = true
     flags.noTop = true
     render(<ReportsTab restaurantId="r1" fiscalReports />)
     expect(await screen.findByText('Nicio comandă în această perioadă.')).toBeInTheDocument()
     expect(screen.queryByText('Pizza cu extra')).toBeNull()
+  })
+
+  it('C6CR7: fără mig 338, doar o comandă plătită azi → raportul, nu ecranul gol', async () => {
+    errors.get_top_products = { message: 'Could not find the function', code: 'PGRST202' }
+    errors.get_average_ticket = { message: 'Could not find the function', code: 'PGRST202' }
+    flags.noCreated = true
+    render(<ReportsTab restaurantId="r1" fiscalReports />)
+    // Bonul mediu din comanda plătită (30 / 1): raportul s-a randat.
+    expect(await screen.findByText('30.00 lei')).toBeInTheDocument()
+    expect(screen.queryByText('Nicio comandă în această perioadă.')).toBeNull()
+    // Topul vechi (din comenzile create) e gol: nicio citire de order_items.
+    expect(calls.some((c) => c.kind === 'from' && c.name === 'order_items')).toBe(false)
   })
 })
