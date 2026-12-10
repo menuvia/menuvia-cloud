@@ -51,6 +51,12 @@
 //         10 min fără nimic în zbor, walk-in-ul următor are cheie NOUĂ.
 //         [PICĂ: TTL măsurat de la ultima trimitere, fără `inFlight` /
 //         `releaseStaffAttempt` în `finally` (comportamentul de pe 7ebaa71c)]
+//   SRS12 cererea A (walk-in implicit) agățată → foaia închisă → walk-in B cu
+//         ALTE date (nume + 6 persoane) reușește VĂZUT → foaia redeschisă cu
+//         datele lui A retrimite CHEIA INIȚIALĂ a lui A (A poate fi comisă
+//         oricând; cheie nouă = duplicat). CONTROL POZITIV: B a plecat cu cheia
+//         LUI, distinctă de a lui A. [PICĂ: un singur slot per (restaurant,
+//         sursă) — B înlocuia cheia lui A (comportamentul de pe 376f5bba)]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -386,5 +392,42 @@ describe('StaffReservationSheet', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  it('SRS12 un walk-in cu alte date nu înlocuiește cheia cererii în zbor', async () => {
+    const user = userEvent.setup()
+    let resolve: (v: unknown) => void = () => {}
+    h.pending = new Promise((r) => {
+      resolve = r
+    })
+    sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(h.calls).toHaveLength(1))
+    // Foaia A se închide cu cererea în zbor.
+    cleanup()
+    h.pending = null
+    // Walk-in B, alte date, reușește văzut.
+    const b = sheet('walk_in')
+    await user.type(await screen.findByLabelText('Nume client'), 'Grupul B')
+    fireEvent.change(screen.getByLabelText('Persoane'), { target: { value: '6' } })
+    await user.click(screen.getByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(b.onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]!.p_customer_name).toBe('Grupul B')
+    // CONTROL POZITIV: B are cheia lui.
+    expect(h.calls[1]!.p_idempotency_key).not.toBe(h.calls[0]!.p_idempotency_key)
+    cleanup()
+    // Retrimiterea datelor lui A (valorile implicite) → cheia INIȚIALĂ a lui A.
+    h.results = [{ data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null }]
+    const again = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('există')
+    expect(h.calls).toHaveLength(3)
+    expect(h.calls[2]!.p_customer_name).toBe('')
+    expect(h.calls[2]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
+    expect(again.onCreated).not.toHaveBeenCalled()
+    cleanup()
+    resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
+    await new Promise((r) => setTimeout(r, 0))
   })
 })

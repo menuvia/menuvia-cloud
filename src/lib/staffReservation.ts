@@ -209,73 +209,121 @@ export function attemptFor(
  * foii după un răspuns pierdut + redeschiderea cu ACELEAȘI date (cazul tipic:
  * walk-in fără nume și fără masă) trebuie să trimită aceeași cheie — altfel
  * serverul inserează a doua rezervare `seated` (recenzia CodeRabbit pe #434).
- * Scope = restaurant + sursă. Se ȘTERGE pe succesul VĂZUT de o foaie montată
- * (următoarea rezervare legitimă primește cheie nouă; un succes sosit după
- * închiderea foii o lasă pe loc, ca retrimiterea să dea `already`; foaia NU
- * tratează `already` ca succes, ci întreabă „același grup / alt grup” — un
- * walk-in implicit al grupului URMĂTOR are aceeași amprentă) și expiră după
- * `STAFF_ATTEMPT_TTL_MS`: o încercare eșuată de acum o oră nu are voie să
- * deduplice un walk-in nou cu date identice (alt grup, aceeași formă a
- * formularului).
  *
- * O încercare cu cereri ÎN ZBOR NU expiră (`inFlight` > 0): supabase-js n-are
- * timeout, deci o cerere agățată poate fi comisă oricând; dacă foaia închisă și
- * redeschisă după 10 min ar primi cheie nouă, serverul ar insera a DOUA
- * rezervare, iar panoul `already` n-ar apărea (recenzie CodeRabbit pe #434).
- * TTL-ul se măsoară de la ULTIMA rezolvare (`releaseStaffAttempt`), nu de la
- * ultima trimitere.
+ * Harta e cheiată pe AMPRENTĂ (`staffArgsFingerprint`, care include restaurantul
+ * și sursa): fiecare set de argumente are intrarea LUI `{key, fingerprint, at,
+ * inFlight}`. Până la a cincea recenzie harta avea UN SINGUR slot per
+ * (restaurant, sursă), deci o trimitere cu alte date înlocuia intrarea chiar cu
+ * cererea veche în zbor: A (walk-in) agățat + foaie închisă → walk-in B cu alte
+ * date → retrimiterea lui A primea cheie NOUĂ → duplicat. Cu o intrare per
+ * amprentă, nicio trimitere nu mai poate atinge cheia altor date.
+ *
+ * INVARIANȚI
+ *   I1  O amprentă are cel mult O intrare; cheia ei se schimbă DOAR prin
+ *       `settleStaffAttempt` (succes văzut / „Același grup” / „Alt grup”) sau
+ *       prin expirare.
+ *   I2  O intrare cu `inFlight > 0` nu expiră și nu e ștearsă de curățare.
+ *   I3  O trimitere cu amprenta X citește și scrie DOAR intrarea lui X.
+ *   I4  O intrare rezolvată (`inFlight = 0`) expiră la `STAFF_ATTEMPT_TTL_MS`
+ *       de la ULTIMA rezolvare (`releaseStaffAttempt`), nu de la trimitere: o
+ *       încercare eșuată de acum o oră nu are voie să deduplice un walk-in nou
+ *       cu date identice (alt grup, aceeași formă a formularului).
+ *   I5  `releaseStaffAttempt` / `settleStaffAttempt` cu o cheie care nu mai e
+ *       a intrării (înlocuită după expirare / „Alt grup”) nu au efect.
+ *   I6  Curățarea e oportunistă, la fiecare `takeStaffAttempt` (fără timer):
+ *       șterge doar intrările cu `inFlight = 0` și expirate — harta nu crește
+ *       nelimitat, iar I2 rămâne adevărat.
+ *
+ * INTERCALĂRI VERIFICATE (X, Y = amprente diferite; „în zbor” = fără răspuns)
+ *   1. Trimitere → succes VĂZUT → `settle` șterge X; următorul X = cheie nouă
+ *      (rezervarea legitimă următoare). STR10, SRS8.
+ *   2. Trimitere → eșec → retrimitere X sub TTL = aceeași cheie (răspuns pierdut
+ *      → `already`). SRS2.
+ *   3. Trimitere → eșec → datele EDITATE (Y) → cheie proprie Y; X neatins (I3).
+ *      SRS6, STR8.
+ *   4. X în zbor → foaia închisă → redeschisă cu X, oricât de târziu → aceeași
+ *      cheie, `inFlight = 2` (I2). STR11, SRS11.
+ *   5. X în zbor → închisă → X reușește NEVĂZUT → `release` (fără `settle`) →
+ *      retrimiterea X sub TTL = aceeași cheie → `already` → panoul de decizie.
+ *      SRS9.
+ *   6. `already` → „Același grup” → `settle` X (rândul existent e al lor). SRS9.
+ *   7. `already` → „Alt grup” → `settle` DOAR X, retrimiterea X ia cheie nouă;
+ *      intrările altor amprente (inclusiv una în zbor) rămân. SRS10.
+ *   8. X în zbor → închisă → Y trimis (în zbor / reușit / eșuat / „Alt grup”) →
+ *      retrimiterea X = cheia inițială a lui X (I3). STR12, SRS12.
+ *   9. X rezolvat → trec > TTL fără nimic în zbor → X = cheie nouă; un
+ *      `release` întârziat cu cheia veche nu atinge intrarea nouă (I5). STR10,
+ *      STR11.
+ *  10. Două cereri concurente pe X (foaie redeschisă peste una agățată) → același
+ *      `key`, `inFlight` numără ambele; TTL pornește abia după ultima rezolvare.
+ *      Dacă una e succes VĂZUT, `settle` încheie X; cealaltă, la răspuns, e
+ *      ignorată (I5) — serverul a deduplicat-o pe aceeași cheie. STR11.
+ *  11. „Alt grup” pe X cu o altă cerere X încă în zbor: decizia explicită a
+ *      personalului („alt grup”) câștigă — cererea veche rămâne pe cheia ei,
+ *      deci nu poate produce un al doilea rând pentru grupul nou.
+ *  12. Închiderea foii nu atinge harta (doar `mountedRef`); `release` din
+ *      `finally` rulează și pe foaia demontată, altfel I2 ar ține intrarea pe
+ *      veci. SRS7.
  */
 export const STAFF_ATTEMPT_TTL_MS = 10 * 60_000
 
 interface PendingAttempt extends IdempotencyAttempt {
-  /** Momentul ultimei trimiteri sau rezolvări (baza TTL-ului). */
+  /** Momentul ultimei trimiteri sau rezolvări (baza TTL-ului, I4). */
   at: number
-  /** Câte cereri cu această cheie n-au primit încă răspuns. */
+  /** Câte cereri cu această cheie n-au primit încă răspuns (I2). */
   inFlight: number
 }
 
 const pendingAttempts = new Map<string, PendingAttempt>()
 
-function staffAttemptScope(args: StaffReservationArgs): string {
-  return `${args.p_restaurant_id}:${args.p_source}`
+function isLive(entry: PendingAttempt, now: number): boolean {
+  return entry.inFlight > 0 || now - entry.at <= STAFF_ATTEMPT_TTL_MS
 }
 
-/** Cheia pentru trimiterea curentă: reia încercarea în așteptare a scope-ului
- *  dacă argumentele sunt identice și (are cereri în zbor sau n-a expirat),
- *  altfel una nouă. Marchează o cerere ÎN ZBOR: apelantul cheamă OBLIGATORIU
- *  `releaseStaffAttempt` la rezolvare (succes, eșec, foaie demontată). */
+/** I6: șterge intrările rezolvate și expirate (niciodată una în zbor). */
+function pruneStaffAttempts(now: number): void {
+  for (const [fp, entry] of pendingAttempts) {
+    if (!isLive(entry, now)) pendingAttempts.delete(fp)
+  }
+}
+
+/** Cheia pentru trimiterea curentă: reia intrarea AMPRENTEI dacă are cereri în
+ *  zbor sau n-a expirat, altfel una nouă. Marchează o cerere ÎN ZBOR:
+ *  apelantul cheamă OBLIGATORIU `releaseStaffAttempt` la rezolvare (succes,
+ *  eșec, foaie demontată). */
 export function takeStaffAttempt(
   args: StaffReservationArgs,
   now: number = Date.now(),
   makeKey: () => string = newIdempotencyKey,
 ): IdempotencyAttempt {
-  const scope = staffAttemptScope(args)
-  const prev = pendingAttempts.get(scope)
-  const fresh = prev && (prev.inFlight > 0 || now - prev.at <= STAFF_ATTEMPT_TTL_MS) ? prev : null
-  const attempt = attemptFor(fresh, args, makeKey)
-  const inFlight = fresh && fresh.key === attempt.key ? fresh.inFlight + 1 : 1
-  pendingAttempts.set(scope, { key: attempt.key, fingerprint: attempt.fingerprint, at: now, inFlight })
-  return { key: attempt.key, fingerprint: attempt.fingerprint }
+  pruneStaffAttempts(now)
+  const fingerprint = staffArgsFingerprint(args)
+  const prev = pendingAttempts.get(fingerprint) ?? null
+  const attempt = attemptFor(prev, args, makeKey)
+  const inFlight = prev && prev.key === attempt.key ? prev.inFlight + 1 : 1
+  pendingAttempts.set(fingerprint, { key: attempt.key, fingerprint, at: now, inFlight })
+  return { key: attempt.key, fingerprint }
 }
 
 /** Cererea cu `key` a primit răspuns (orice răspuns): nu mai e în zbor, iar
- *  TTL-ul pornește de acum. Fără efect dacă încercarea a fost între timp
- *  încheiată (`settleStaffAttempt`) sau înlocuită de una cu altă cheie. */
+ *  TTL-ul pornește de acum. Fără efect dacă intrarea amprentei a fost între
+ *  timp încheiată (`settleStaffAttempt`) sau înlocuită de una cu altă cheie. */
 export function releaseStaffAttempt(
   args: StaffReservationArgs,
   key: string,
   now: number = Date.now(),
 ): void {
-  const entry = pendingAttempts.get(staffAttemptScope(args))
+  const entry = pendingAttempts.get(staffArgsFingerprint(args))
   if (!entry || entry.key !== key) return
   entry.inFlight = Math.max(0, entry.inFlight - 1)
   entry.at = now
 }
 
-/** Succes: încercarea s-a încheiat, scope-ul primește cheie nouă data viitoare. */
+/** Succes văzut / decizia personalului: încheie DOAR intrarea amprentei, care
+ *  primește cheie nouă data viitoare; celelalte amprente rămân neatinse. */
 export function settleStaffAttempt(args: StaffReservationArgs, key: string): void {
-  const scope = staffAttemptScope(args)
-  if (pendingAttempts.get(scope)?.key === key) pendingAttempts.delete(scope)
+  const fingerprint = staffArgsFingerprint(args)
+  if (pendingAttempts.get(fingerprint)?.key === key) pendingAttempts.delete(fingerprint)
 }
 
 /** Doar pentru teste: golește încercările în așteptare. */

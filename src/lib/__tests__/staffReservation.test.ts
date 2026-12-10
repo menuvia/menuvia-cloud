@@ -35,6 +35,13 @@
 //         cererile rezolvate) + avans peste TTL de la REZOLVARE → cheie nouă;
 //         sub TTL de la rezolvare → aceeași. [PICĂ: TTL măsurat de la ultima
 //         trimitere, fără contorul `inFlight` (comportamentul de pe 7ebaa71c)]
+//   STR12 harta e pe AMPRENTĂ: A (walk-in gol) în zbor; B cu ALTE date e
+//         luat, rezolvat (eșec) și apoi încheiat (succes) → `takeStaffAttempt(A)`
+//         întoarce TOT cheia lui A (cererea lui A poate fi comisă oricând).
+//         CONTROL POZITIV: B a avut cheia LUI, distinctă de a lui A; după
+//         succesul lui B, B primește cheie nouă. [PICĂ: un singur slot per
+//         (restaurant, sursă) — B înlocuia intrarea lui A (comportamentul de
+//         pe 376f5bba)]
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -277,6 +284,36 @@ describe('rezervarea introdusă de personal', () => {
     // O eliberare cu cheia VECHE nu atinge încercarea nouă.
     releaseStaffAttempt(built.args, 'k1', t2 + 60_000 + STAFF_ATTEMPT_TTL_MS + 1)
     expect(takeStaffAttempt(built.args, t2 + 60_000 + 3 * STAFF_ATTEMPT_TTL_MS, mk).key).toBe('k2')
+    resetStaffAttempts()
+  })
+
+  it('STR12 altă amprentă nu atinge cheia unei încercări în zbor', () => {
+    resetStaffAttempts()
+    const a = buildStaffReservationArgs('rest-1', { ...BASE, source: 'walk_in', name: '' }, 'Europe/Bucharest')
+    const b = buildStaffReservationArgs(
+      'rest-1',
+      { ...BASE, source: 'walk_in', name: 'Grupul B', partySize: '6' },
+      'Europe/Bucharest',
+    )
+    if (!a.ok || !b.ok) throw new Error('fixture')
+    let n = 0
+    const mk = () => `k${++n}`
+    const t0 = 1_800_000_000_000
+    // A pleacă și rămâne agățată; foaia se închide.
+    expect(takeStaffAttempt(a.args, t0, mk).key).toBe('k1')
+    // B (alte date, același restaurant + sursă): cheie PROPRIE (control pozitiv).
+    const kb = takeStaffAttempt(b.args, t0 + 1_000, mk).key
+    expect(kb).toBe('k2')
+    expect(kb).not.toBe('k1')
+    // B eșuează, apoi reușește văzut.
+    releaseStaffAttempt(b.args, kb, t0 + 2_000)
+    expect(takeStaffAttempt(b.args, t0 + 3_000, mk).key).toBe(kb)
+    releaseStaffAttempt(b.args, kb, t0 + 4_000)
+    settleStaffAttempt(b.args, kb)
+    // Retrimiterea lui A (chiar peste TTL — A e încă în zbor) → cheia inițială.
+    expect(takeStaffAttempt(a.args, t0 + STAFF_ATTEMPT_TTL_MS + 60_000, mk).key).toBe('k1')
+    // CONTROL POZITIV: B, încheiat, primește cheie nouă.
+    expect(takeStaffAttempt(b.args, t0 + STAFF_ATTEMPT_TTL_MS + 61_000, mk).key).toBe('k3')
     resetStaffAttempts()
   })
 })
