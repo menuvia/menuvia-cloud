@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { D } from '../../lib/constants'
-import { thumbUrlFor } from '../../lib/images'
+import { productThumbSources } from '../../lib/images'
 
 // ─────────────────────────────────────────────────────────────
 // ProductThumb — poza produsului din lista panoului (lotul C4d).
@@ -17,13 +17,6 @@ import { thumbUrlFor } from '../../lib/images'
 //   - fără thumb derivabil (imagine AI / URL extern) se cere direct originalul.
 // `alt=""`: imaginea e decorativă, numele produsului e scris chiar alături.
 // ─────────────────────────────────────────────────────────────
-
-/** Lanțul de surse încercate, în ordine. Pur, ca să poată fi testat. */
-export function productThumbSources(imageUrl: string | null | undefined): string[] {
-  if (!imageUrl) return []
-  const thumb = thumbUrlFor(imageUrl)
-  return thumb && thumb !== imageUrl ? [thumb, imageUrl] : [imageUrl]
-}
 
 export function ProductThumb({
   imageUrl,

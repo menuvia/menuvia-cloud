@@ -12,7 +12,8 @@
 //        emoji-ul eșecului vechi.
 import { describe, it, expect } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
-import { ProductThumb, productThumbSources } from '../ProductThumb'
+import { ProductThumb } from '../ProductThumb'
+import { productThumbSources } from '../../../lib/images'
 
 const BASE = 'https://x.supabase.co/storage/v1/object/public/product-images/r1/abc'
 

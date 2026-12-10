@@ -139,7 +139,7 @@ describe('useCategories.reorder', () => {
       res = await h.result.current.reorder([B, A, C])
     })
     expect(res.error?.code).toBe('42501')
-    expect(m.updates.at(-1)).toEqual({ id: 'a', display_order: 0 })
+    expect(m.updates[m.updates.length - 1]).toEqual({ id: 'a', display_order: 0 })
     expect(ids(h.result.current.categories)).toEqual(['a:0', 'b:1', 'c:2'])
   })
 })
