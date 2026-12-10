@@ -48,6 +48,21 @@
 //       reușită mută linia de bază; o scriere anterioară invalidării nu atinge
 //       intrarea nouă. [PICĂ pe `cur.base = …patch` scos, pe garda `token <
 //       since` scoasă sau pe rollback permis unei scrieri vechi]
+//
+// Rollback-ul peste alte scrieri încă în zbor (a treia recenzie pe #429):
+//   UW10 A (Confirmă) în zbor, B (Așezat) REFUZAT primul → rândul revine la
+//       `pending` și eroarea lui B ajunge la apelant; apoi A REUȘEȘTE → rândul
+//       se RE-CITEȘTE de la server după ultima scriere și ajunge `confirmed`.
+//       [PICĂ pe codul fără numărătoarea scrierilor în zbor: A nu mai găsea
+//       intrarea din registru și UI-ul rămânea `pending`; pică și pe
+//       `rolledBack && count > 0` scos din `endOptimisticFlight` sau pe apelul
+//       `rereadRow` scos de pe calea de succes] Control pozitiv: UW7 (ambele
+//       refuzate → `pending`, fără re-citire) și UW1/UW4 (o singură scriere
+//       refuzată → rollback simplu, fără re-citire).
+//   UW11 numărătoarea pură: re-citire DOAR după ultima scriere și DOAR dacă un
+//       rollback s-a făcut peste alte scrieri în zbor; o re-citire sosită cât o
+//       scriere nouă e în zbor se amână. [PICĂ pe re-citirea cerută la fiecare
+//       rollback sau pe `deferRereadIfInFlight` care nu marchează rândul]
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -81,6 +96,11 @@ const h = vi.hoisted(() => {
       error: { message: string; code?: string } | null
     },
     writes: [] as Call[][],
+    // Rezultate per scriere, consumate în ordinea apelurilor (au prioritate).
+    writeResults: [] as {
+      data: unknown[] | null
+      error: { message: string; code?: string } | null
+    }[],
     // Când e setat, scrierea rămâne „în zbor” până la rezolvarea porții.
     writeGate: null as Promise<void> | null,
     // Porți per scriere, consumate în ordinea apelurilor (au prioritate).
@@ -117,8 +137,11 @@ const h = vi.hoisted(() => {
       },
       then: (onFulfilled, onRejected) => {
         const isWrite = calls.some((c) => c.method === 'update')
+        const queued = isWrite ? state.writeResults.shift() : undefined
         const res: QueryResult = isWrite
-          ? { data: state.writeResult.data, error: state.writeResult.error }
+          ? queued
+            ? { data: queued.data, error: queued.error }
+            : { data: state.writeResult.data, error: state.writeResult.error }
           : { data: state.listRows, error: null }
         const gate = isWrite ? (state.writeGates.shift() ?? state.writeGate) : null
         return (gate ?? Promise.resolve())
@@ -150,8 +173,12 @@ vi.mock('../../lib/supabase', () => ({ supabase: h.supabase }))
 import { useReservations, type DateRange } from '../useReservations'
 import {
   beginOptimisticWrite,
+  deferRereadIfInFlight,
+  endOptimisticFlight,
   revertOptimisticRow,
   settleOptimisticWrite,
+  startOptimisticFlight,
+  type OptimisticFlights,
   type OptimisticLedger,
 } from '../../lib/reservations'
 
@@ -184,6 +211,7 @@ beforeEach(() => {
   h.state.listRows = [row('r1')]
   h.state.writeResult = { data: [], error: null }
   h.state.writes = []
+  h.state.writeResults = []
   h.state.writeGate = null
   h.state.writeGates = []
   h.state.rtHandler = null
@@ -403,6 +431,43 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     const e2 = await settle(w.b, g2.release)
     expect((e2 as { code?: string } | null)?.code).toBe('42501')
     expect(statusOf(view)).toBe('pending')
+    // Proprietarul a făcut rollback fără alte scrieri în zbor: nimic de re-citit.
+    expect(h.state.singleReads).toBe(0)
+  })
+
+  it('UW10: A în zbor, B refuzat primul, apoi A reușește → rândul re-citit ajunge `confirmed`', async () => {
+    const view = await mounted()
+    const g1 = gated()
+    const g2 = gated()
+    h.state.writeGates = [g1.gate, g2.gate]
+    // A (Confirmă) atinge rândul; B (Așezat) e refuzat de RLS (0 rânduri).
+    h.state.writeResults = [
+      { data: [{ id: 'r1' }], error: null },
+      { data: [], error: null },
+    ]
+    // Ce are serverul după A: rândul confirmat.
+    h.state.singleRow = { ...row('r1'), status: 'confirmed' }
+    const w: { a: Promise<void> | null; b: Promise<void> | null } = { a: null, b: null }
+    act(() => {
+      w.a = view.result.current.updateStatus('r1', 'confirmed')
+    })
+    act(() => {
+      w.b = view.result.current.updateStatus('r1', 'seated')
+    })
+    expect(statusOf(view)).toBe('seated')
+
+    // B e refuzat PRIMUL: proprietarul face rollback la baza autoritară.
+    const eb = await settle(w.b, g2.release)
+    expect((eb as { code?: string } | null)?.code).toBe('42501')
+    expect(statusOf(view)).toBe('pending')
+    // A e încă în zbor: re-citirea ar putea fi dinaintea lui, deci nu pornește.
+    expect(h.state.singleReads).toBe(0)
+
+    // A reușește: rândul se re-citește și poartă valoarea serverului.
+    const ea = await settle(w.a, g1.release)
+    expect(ea).toBeNull()
+    await waitFor(() => expect(statusOf(view)).toBe('confirmed'))
+    expect(h.state.singleReads).toBe(1)
   })
 
   it('UW8: valoare autoritară egală cu cea optimistă sosită pe realtime → fără rollback', async () => {
@@ -494,5 +559,35 @@ describe('registrul scrierilor optimiste (pur)', () => {
     beginOptimisticWrite(l4, r1, { status: 'cancelled' }, 8)
     expect(settleOptimisticWrite(l4, 'r1', 8, { status: 'cancelled' }, true)).toBeNull()
     expect(l4.size).toBe(0)
+  })
+})
+
+describe('numărătoarea scrierilor în zbor (pur)', () => {
+  it('UW11: re-citire doar după ultima scriere, doar după rollback peste altele', () => {
+    // Rollback peste o scriere încă în zbor → re-citire abia după ultima.
+    const f1: OptimisticFlights = new Map()
+    startOptimisticFlight(f1, 'r1')
+    startOptimisticFlight(f1, 'r1')
+    expect(endOptimisticFlight(f1, 'r1', true)).toBe(false)
+    expect(endOptimisticFlight(f1, 'r1', false)).toBe(true)
+    expect(f1.size).toBe(0)
+
+    // Control pozitiv: rollback-ul ultimei scrieri (fără altele în zbor) nu
+    // cere re-citire; nici o scriere reușită singură.
+    const f2: OptimisticFlights = new Map()
+    startOptimisticFlight(f2, 'r1')
+    startOptimisticFlight(f2, 'r1')
+    expect(endOptimisticFlight(f2, 'r1', false)).toBe(false)
+    expect(endOptimisticFlight(f2, 'r1', true)).toBe(false)
+    startOptimisticFlight(f2, 'r1')
+    expect(endOptimisticFlight(f2, 'r1', false)).toBe(false)
+    expect(f2.size).toBe(0)
+
+    // Re-citire sosită cât o scriere nouă e în zbor → amânată, apoi cerută.
+    const f3: OptimisticFlights = new Map()
+    expect(deferRereadIfInFlight(f3, 'r1')).toBe(false)
+    startOptimisticFlight(f3, 'r1')
+    expect(deferRereadIfInFlight(f3, 'r1')).toBe(true)
+    expect(endOptimisticFlight(f3, 'r1', false)).toBe(true)
   })
 })

@@ -5,8 +5,12 @@ import { playSound } from '../lib/utils'
 import {
   beginOptimisticWrite,
   buildStaleReservationsFilter,
+  deferRereadIfInFlight,
+  endOptimisticFlight,
   revertOptimisticRow,
   settleOptimisticWrite,
+  startOptimisticFlight,
+  type OptimisticFlights,
   type OptimisticLedger,
 } from '../lib/reservations'
 import { zeroRowsAsDenied } from '../lib/userMessages'
@@ -109,6 +113,10 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   // are voie să facă rollback și la ce valoare AUTORITARĂ. Orice valoare de la
   // server care atinge rândul (realtime, re-citire, fetch) invalidează intrarea.
   const optimisticRef = useRef<OptimisticLedger<Reservation>>(new Map())
+  // Câte scrieri sunt încă în zbor pe rând (NU se golește la valori
+  // autoritare): un rollback peste alte scrieri în zbor cere re-citirea rândului
+  // după ultima (vezi `endOptimisticFlight`).
+  const flightsRef = useRef<OptimisticFlights>(new Map())
   const writeTokenRef = useRef(0)
 
   const fetchReservations = useCallback(async () => {
@@ -159,6 +167,41 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     rangeRef.current = { from: range.from, to: range.to }
     fetchRef.current = fetchReservations
   }, [range.from, range.to, fetchReservations])
+
+  // Re-citirea AUTORITARĂ a unui singur rând (cu join pe masă) și upsert
+  // sortat. Folosită de handler-ul realtime (INSERT / UPDATE ne-mergeabil) și
+  // după un rollback făcut peste alte scrieri în zbor (`endOptimisticFlight`).
+  const rereadRow = useCallback((id: string) => {
+    void supabase
+      .from('reservations')
+      .select('*, table:tables(id,name,seats,zone)')
+      .eq('id', id)
+      .maybeSingle()
+      .then(({ data: fresh, error: fe }) => {
+        if (fe) {
+          void fetchRef.current()
+          return
+        }
+        // A pornit o scriere nouă pe rând cât citeam: rezultatul poate fi
+        // dinaintea ei. Nu-l aplicăm; rândul se re-citește după ea.
+        if (deferRereadIfInFlight(flightsRef.current, id)) return
+        const { from, to } = rangeRef.current
+        // Re-citirea e și ea autoritară (o scriere pornită între eveniment
+        // și sosirea ei și-a luat linia de bază din rândul vechi).
+        optimisticRef.current.delete(id)
+        setReservations((prev) => {
+          const without = prev.filter((r) => r.id !== id)
+          const f = fresh as Reservation | null
+          // Rând dispărut sau ieșit din fereastra curentă → doar scoatere.
+          if (!f || f.starts_at < from || f.starts_at > to) {
+            return without
+          }
+          const next = [...without, f]
+          next.sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+          return next
+        })
+      })
+  }, [])
 
   useEffect(() => {
     if (!restaurantId) return
@@ -225,48 +268,26 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
             if (merged) return
           }
           // INSERT sau UPDATE ne-mergeabil → un singur rând cu join.
-          void supabase
-            .from('reservations')
-            .select('*, table:tables(id,name,seats,zone)')
-            .eq('id', id)
-            .maybeSingle()
-            .then(({ data: fresh, error: fe }) => {
-              if (fe) {
-                void fetchRef.current()
-                return
-              }
-              const { from, to } = rangeRef.current
-              // Re-citirea e și ea autoritară (o scriere pornită între eveniment
-              // și sosirea ei și-a luat linia de bază din rândul vechi).
-              optimisticRef.current.delete(id)
-              setReservations((prev) => {
-                const without = prev.filter((r) => r.id !== id)
-                const f = fresh as Reservation | null
-                // Rând dispărut sau ieșit din fereastra curentă → doar scoatere.
-                if (!f || f.starts_at < from || f.starts_at > to) {
-                  return without
-                }
-                const next = [...without, f]
-                next.sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-                return next
-              })
-            })
+          rereadRow(id)
         },
       )
       .subscribe()
     return () => {
       void supabase.removeChannel(ch)
     }
-  }, [restaurantId])
+  }, [restaurantId, rereadRow])
 
   // Scriere optimistă cu rollback pe rând. Doar scrierea care e ÎNCĂ
   // proprietara rândului (ultima pornită, fără valoare autoritară sosită între
   // timp) restaurează, iar restaurează linia de bază AUTORITARĂ din registru —
   // nu valoarea văzută la pornire, care putea fi patch-ul altei scrieri în zbor.
-  // Eroarea ajunge mereu la apelant.
+  // Eroarea ajunge mereu la apelant. Un rollback făcut cât alte scrieri pe rând
+  // sunt încă în zbor lasă rezultatul lor fără loc de reconciliere: după ultima,
+  // rândul se RE-CITEȘTE de la server (UW10), nu se ghicește.
   const writeOptimistic = useCallback(
     async (id: string, patch: Partial<Reservation>) => {
       const token = ++writeTokenRef.current
+      startOptimisticFlight(flightsRef.current, id)
       beginOptimisticWrite(
         optimisticRef.current,
         reservations.find((r) => r.id === id),
@@ -279,11 +300,13 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       } catch (e) {
         const base = settleOptimisticWrite(optimisticRef.current, id, token, patch, false)
         if (base) setReservations((p) => revertOptimisticRow(p, id, base, patch))
+        if (endOptimisticFlight(flightsRef.current, id, base !== null)) rereadRow(id)
         throw e
       }
       settleOptimisticWrite(optimisticRef.current, id, token, patch, true)
+      if (endOptimisticFlight(flightsRef.current, id, false)) rereadRow(id)
     },
-    [reservations],
+    [reservations, rereadRow],
   )
 
   const updateStatus = useCallback(

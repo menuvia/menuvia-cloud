@@ -302,3 +302,60 @@ export function settleOptimisticWrite<T>(
   ledger.delete(id)
   return cur.base
 }
+
+/**
+ * Scrierile ÎN ZBOR pe rând, numărate SEPARAT de registrul de mai sus (a treia
+ * recenzie pe #429). Registrul e golit de orice valoare autoritară și de
+ * rollback-ul proprietarului; numărătoarea NU, fiindcă cererile încă pleacă.
+ * Golul închis: A (Confirmă) în zbor, B (Așezat) REFUZAT primul → rollback la
+ * `pending` + intrarea ștearsă; A reușește apoi, nu mai găsește intrarea și UI-ul
+ * rămânea `pending` deși serverul are `confirmed`. Nu ghicim starea: un rollback
+ * făcut cât alte scrieri sunt încă în zbor marchează rândul „murdar”, iar când
+ * ULTIMA scriere se încheie rândul se RE-CITEȘTE de la server (autoritar).
+ */
+export interface RowFlights {
+  count: number
+  dirty: boolean
+}
+export type OptimisticFlights = Map<string, RowFlights>
+
+/** O scriere pornește pe rând. */
+export function startOptimisticFlight(flights: OptimisticFlights, id: string): void {
+  const cur = flights.get(id)
+  flights.set(id, { count: (cur?.count ?? 0) + 1, dirty: cur?.dirty ?? false })
+}
+
+/**
+ * O scriere se încheie. `rolledBack` = scrierea tocmai a făcut rollback (era
+ * proprietara rândului). Întoarce `true` când rândul trebuie re-citit ACUM:
+ * ultima scriere s-a încheiat, iar între timp un rollback s-a făcut peste alte
+ * scrieri în zbor (al căror rezultat nu mai are unde fi reconciliat).
+ */
+export function endOptimisticFlight(
+  flights: OptimisticFlights,
+  id: string,
+  rolledBack: boolean,
+): boolean {
+  const cur = flights.get(id)
+  if (!cur) return false
+  const count = cur.count - 1
+  const dirty = cur.dirty || (rolledBack && count > 0)
+  if (count > 0) {
+    flights.set(id, { count, dirty })
+    return false
+  }
+  flights.delete(id)
+  return dirty
+}
+
+/**
+ * O re-citire a sosit. Dacă între timp a pornit o scriere nouă pe rând,
+ * rezultatul poate fi dinaintea ei: NU se aplică, rândul rămâne „murdar” și se
+ * re-citește când se încheie și acea scriere. Întoarce `true` = amânată.
+ */
+export function deferRereadIfInFlight(flights: OptimisticFlights, id: string): boolean {
+  const cur = flights.get(id)
+  if (!cur || cur.count === 0) return false
+  cur.dirty = true
+  return true
+}
