@@ -32,6 +32,21 @@
 //        rezervarea de la 00:00 intră în listă și e sortată pe instante; cea
 //        de la 23:30 ieri nu intră. [PICĂ: comparația pe șiruri în upsert-ul
 //        realtime]
+//   USR7 reconcilierea (refetch-ul integral) NU rescrie un rând atins de
+//        realtime cât era în zbor: răspunsul citește B `confirmed`, apoi vine
+//        realtime B→`no_show`, apoi se livrează răspunsul vechi → B rămâne
+//        `no_show`. Control pozitiv: A (neatins de realtime) ia valoarea din
+//        răspuns; un refetch ULTERIOR, fără evenimente, aplică iar serverul.
+//        [PICĂ: `setReservations(rows)` necondiționat (codul de dinainte →
+//        B `confirmed`); rândurile atinse „înghețate” pe veci (al doilea
+//        refetch pică); răspunsul ignorat cu totul (A rămâne `confirmed`)]
+//   USR8 un UPDATE realtime decis pe lista comisă, dar refuzat de lista
+//        cerută (patch-ul optimist al așezării încă necomis), NU se pierde:
+//        ref-ul se sincronizează la fiecare scriere, deci evenimentul cade pe
+//        re-citirea rândului. Control pozitiv: un UPDATE mergeabil pe B, în
+//        același lot, se aplică in-place fără re-citire.
+//        [PICĂ: ref sincronizat din efect + re-verificare în updater (codul
+//        de dinainte → A rămâne `seated` pe t2, evenimentul aruncat)]
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -65,6 +80,8 @@ const h = vi.hoisted(() => {
     listRows: [] as unknown[],
     /** Când e true, interogările de listă rămân în aer (reconcilierea nu „repară” testul). */
     holdLists: false,
+    /** Când e setat, răspunsul listei (instantaneu la apel) se livrează abia după poartă. */
+    listGate: null as Promise<void> | null,
     singleRow: null as unknown,
     updateError: null as { message: string } | null,
     overlapRows: [] as unknown[],
@@ -88,6 +105,10 @@ const h = vi.hoisted(() => {
         return Promise.resolve({ data: state.overlapRows, error: null })
       }
       if (state.holdLists) return new Promise<QueryResult>(() => undefined)
+      if (state.listGate) {
+        const snapshot = state.listRows
+        return state.listGate.then(() => ({ data: snapshot, error: null }))
+      }
       return Promise.resolve({ data: state.listRows, error: null })
     }
     const builder: Builder = {
@@ -173,6 +194,7 @@ const byId = (view: View, id: string) => view.result.current.reservations.find((
 beforeEach(() => {
   h.state.listRows = [row('A', 'confirmed', 't1', 'Masa 1'), row('B', 'confirmed', 't3', 'Masa 3')]
   h.state.holdLists = false
+  h.state.listGate = null
   h.state.singleRow = null
   h.state.updateError = null
   h.state.overlapRows = []
@@ -257,6 +279,70 @@ describe('useReservations.seat — reconcilierea', () => {
 
     expect(byId(view, 'A')?.status).toBe('confirmed')
     expect(byId(view, 'B')?.status).toBe('no_show')
+  })
+})
+
+describe('useReservations — reconcilierea față de realtime', () => {
+  it('USR7 răspunsul vechi livrat DUPĂ evenimentul realtime nu-l readuce pe B la confirmed', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'B')).toBeDefined())
+
+    // Serverul citește B încă `confirmed` (și A deja `seated`); răspunsul întârzie.
+    let open: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    h.state.listRows = [row('A', 'seated', 't1', 'Masa 1'), row('B', 'confirmed', 't3', 'Masa 3')]
+    let refetching: Promise<void> = Promise.resolve()
+    act(() => {
+      refetching = view.result.current.refetch()
+    })
+
+    emitBNoShow()
+    expect(byId(view, 'B')?.status).toBe('no_show')
+
+    await act(async () => {
+      open()
+      await refetching
+    })
+    expect(byId(view, 'B')?.status).toBe('no_show')
+    // Control pozitiv: rândul neatins de realtime vine din răspuns.
+    expect(byId(view, 'A')?.status).toBe('seated')
+
+    // Control pozitiv: fără evenimente noi, refetch-ul următor aplică serverul.
+    h.state.listGate = null
+    h.state.listRows = [row('A', 'seated', 't1', 'Masa 1'), row('B', 'confirmed', 't3', 'Masa 3')]
+    await act(async () => {
+      await view.result.current.refetch()
+    })
+    expect(byId(view, 'B')?.status).toBe('confirmed')
+  })
+
+  it('USR8 UPDATE realtime peste un patch optimist necomis cade pe re-citire, nu se pierde', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+
+    h.seatRpc.mockImplementation(() => new Promise<void>(() => undefined))
+    h.state.singleRow = row('A', 'no_show', 't1', 'Masa 1')
+    const singleReads = () =>
+      h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'maybeSingle')).length
+    const readsBefore = singleReads()
+    act(() => {
+      // Patch-ul optimist (A pe t2) și evenimentul (A încă pe t1) în ACELAȘI lot.
+      void view.result.current.seat('A', 't2')
+      handler({ eventType: 'UPDATE', new: { id: 'A', status: 'no_show', table_id: 't1' }, old: {} })
+      handler({ eventType: 'UPDATE', new: { id: 'B', status: 'no_show', table_id: 't3' }, old: {} })
+    })
+
+    await waitFor(() => expect(byId(view, 'A')?.status).toBe('no_show'))
+    expect(byId(view, 'A')?.table_id).toBe('t1')
+    expect(byId(view, 'A')?.table?.name).toBe('Masa 1')
+    // O singură re-citire (A); B s-a aplicat in-place.
+    expect(singleReads()).toBe(readsBefore + 1)
+    expect(byId(view, 'B')?.status).toBe('no_show')
+    expect(byId(view, 'B')?.table?.name).toBe('Masa 3')
   })
 })
 
