@@ -126,6 +126,10 @@ describe('pagini', () => {
     const shifted = plan.map((c, i) => (i === 1 ? ids(c.offset - 1, c.limit) : ids(c.offset, c.limit)))
     const dedup = mergeInvoiceChunks(shifted, plan, 20)
     expect(new Set(dedup.shown.map((r) => r.id)).size).toBe(dedup.shown.length)
+    // Rândul dublat la graniță NU stinge „mai sunt”: toate bucățile au venit
+    // pline, deci serverul a dovedit că mai există. Pică pe
+    // `full && rows.length > cap` (după dedup rămân exact `cap` rânduri).
+    expect(dedup.hasMore).toBe(true)
   })
 })
 
