@@ -163,6 +163,68 @@ test('File: răspuns care rămâne GOL până la termen → RESPONSE_TIMEOUT amb
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test('File: ștergerea răspunsului eșuează o dată → se reîncearcă, nu iese excepție ne-marcată', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fnbridge-'));
+  const bonuriDir = path.join(dir, 'Bonuri');
+  const raspunsDir = path.join(dir, 'Raspuns');
+  await fs.mkdir(bonuriDir);
+  await fs.mkdir(raspunsDir);
+  const cfg = {
+    fiscalnet: { mode: 'file', bonuriDir, raspunsDir, encoding: 'utf8', timeoutMs: 3000, pollResponseMs: 20 },
+  };
+  const id = 'file-bon-rm-o-data';
+  const respPath = path.join(raspunsDir, `${id}.txt`);
+  await fs.writeFile(respPath, 'BONOK=1\nNRBON=779');
+
+  const realRm = fs.rm;
+  let fails = 1;
+  fs.rm = async (p, opts) => {
+    if (p === respPath && fails > 0) {
+      fails -= 1;
+      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    }
+    return realRm(p, opts);
+  };
+  try {
+    const res = await sendReceipt(cfg, { id, payload: 'S^X^100^1000^buc^1^1\nP^1^100' });
+    assert.strictEqual(res.success, true);
+    assert.strictEqual(res.bonNumber, '779');
+    assert.strictEqual(fails, 0, 'prima ștergere trebuia să fi eșuat');
+  } finally {
+    fs.rm = realRm;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('File: ștergerea răspunsului eșuează mereu → RESPONSE_TIMEOUT ambiguu, nu excepție', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fnbridge-'));
+  const bonuriDir = path.join(dir, 'Bonuri');
+  const raspunsDir = path.join(dir, 'Raspuns');
+  await fs.mkdir(bonuriDir);
+  await fs.mkdir(raspunsDir);
+  const cfg = {
+    fiscalnet: { mode: 'file', bonuriDir, raspunsDir, encoding: 'utf8', timeoutMs: 200, pollResponseMs: 20 },
+  };
+  const id = 'file-bon-rm-mereu';
+  const respPath = path.join(raspunsDir, `${id}.txt`);
+  await fs.writeFile(respPath, 'BONOK=1\nNRBON=780');
+
+  const realRm = fs.rm;
+  fs.rm = async (p, opts) => {
+    if (p === respPath) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return realRm(p, opts);
+  };
+  try {
+    const res = await sendReceipt(cfg, { id, payload: 'S^X^100^1000^buc^1^1\nP^1^100' });
+    assert.strictEqual(res.success, false);
+    assert.strictEqual(res.errorCode, 'RESPONSE_TIMEOUT');
+    assert.ok(String(res.errorInfo).startsWith(AMBIGUOUS_PREFIX), 'eșecul trebuie marcat POSIBIL DUPLICAT');
+  } finally {
+    fs.rm = realRm;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('API: trimite Idempotency-Key = receipt.id (anti bon dublu la retry)', async () => {
   let capturedKey = null;
   const server = http.createServer((req, res) => {
