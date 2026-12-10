@@ -2,18 +2,18 @@
 // șterge. Aceleași căi RLS ca acțiunile pe un singur produs (tabela
 // `products`, politica „products: admin write”), un UPDATE/DELETE per bucată.
 //
-//   BH1  control pozitiv: activarea a 2 produse = O singură cerere, filtrată pe
+//   BKH1  control pozitiv: activarea a 2 produse = O singură cerere, filtrată pe
 //        restaurant ȘI pe id-uri, rezultat {done:2, error:null}, lista se
 //        reîncarcă o dată. [PICĂ: N cereri, câte una per produs]
-//   BH2  250 de id-uri → 3 bucăți (100/100/50), în ordine, fără pierderi.
+//   BKH2  250 de id-uri → 3 bucăți (100/100/50), în ordine, fără pierderi.
 //        [PICĂ: un singur `id=in.(…)` de 250 de uuid-uri în URL]
-//   BH3  eroarea serverului pe a doua bucată OPREȘTE lotul (a treia nu mai
+//   BKH3  eroarea serverului pe a doua bucată OPREȘTE lotul (a treia nu mai
 //        pleacă), `done` = ce a confirmat prima, eroarea ajunge la apelant, iar
 //        lista se reîncarcă (arată exact ce s-a aplicat).
 //        [PICĂ: lotul continuă după eroare / eroarea înghițită]
-//   BH4  refuzul RLS tăcut (200, mai puține rânduri) = eroare 42501, nu „gata”.
+//   BKH4  refuzul RLS tăcut (200, mai puține rânduri) = eroare 42501, nu „gata”.
 //        [PICĂ: rezultatul fără comparația cerut/scris]
-//   BH5  mutarea scrie `category_id`, ștergerea e DELETE pe aceleași filtre —
+//   BKH5  mutarea scrie `category_id`, ștergerea e DELETE pe aceleași filtre —
 //        niciuna nu atinge alt tabel (suprafața partenerului, mig 286).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
@@ -95,7 +95,7 @@ beforeEach(() => {
 })
 
 describe('useProducts — acțiuni în lot', () => {
-  it('BH1 o cerere pe lot, filtrată pe restaurant și id-uri', async () => {
+  it('BKH1 o cerere pe lot, filtrată pe restaurant și id-uri', async () => {
     const h = await mounted()
     let r: Awaited<ReturnType<typeof h.result.current.bulkSetActive>> | null = null
     await act(async () => {
@@ -116,7 +116,7 @@ describe('useProducts — acțiuni în lot', () => {
     expect(m.loads).toBe(1)
   })
 
-  it('BH2 250 de id-uri → 3 bucăți, în ordine', async () => {
+  it('BKH2 250 de id-uri → 3 bucăți, în ordine', async () => {
     const h = await mounted()
     const ids = Array.from({ length: 250 }, (_, i) => `p${i}`)
     let r: { done: number } = { done: 0 }
@@ -128,7 +128,7 @@ describe('useProducts — acțiuni în lot', () => {
     expect(r.done).toBe(250)
   })
 
-  it('BH3 eroarea pe a doua bucată oprește lotul', async () => {
+  it('BKH3 eroarea pe a doua bucată oprește lotul', async () => {
     const h = await mounted()
     m.respond = (i, chunk) =>
       i === 1 ? { data: null, error: { message: 'boom', code: 'P0001' } } : ok(i, chunk)
@@ -146,7 +146,7 @@ describe('useProducts — acțiuni în lot', () => {
     expect(m.loads).toBe(1)
   })
 
-  it('BH4 refuzul tăcut (mai puține rânduri) e eroare 42501', async () => {
+  it('BKH4 refuzul tăcut (mai puține rânduri) e eroare 42501', async () => {
     const h = await mounted()
     m.respond = () => ({ data: [{ id: 'a' }], error: null })
     let r: { done: number; error: { code: string } | null } = { done: -1, error: null }
@@ -157,7 +157,7 @@ describe('useProducts — acțiuni în lot', () => {
     expect(r.error?.code).toBe('42501')
   })
 
-  it('BH5 mutarea scrie category_id, ștergerea e DELETE — doar pe products', async () => {
+  it('BKH5 mutarea scrie category_id, ștergerea e DELETE — doar pe products', async () => {
     const h = await mounted()
     await act(async () => {
       await h.result.current.bulkMove(['a'], 'cat-2')

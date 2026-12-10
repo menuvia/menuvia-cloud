@@ -1,15 +1,15 @@
 // Regulile pure ale acțiunilor în lot din fila Produse (lotul C4e).
 //
-//   PB1  ținta = bifele ∩ ce e AFIȘAT, în ordinea listei; o bifă ascunsă de
+//   BKL1  ținta = bifele ∩ ce e AFIȘAT, în ordinea listei; o bifă ascunsă de
 //        filtru/căutare NU intră în acțiune. [PICĂ: ținta = toată selecția]
-//   PB2  „Selectează tot” bifează tot ce e afișat FĂRĂ să atingă bifele ascunse;
+//   BKL2  „Selectează tot” bifează tot ce e afișat FĂRĂ să atingă bifele ascunse;
 //        a doua apăsare (tot afișatul bifat) le scoate DOAR pe cele afișate.
 //        [PICĂ: toggle care golește/umple toată selecția]
-//   PB3  lista goală: apăsarea nu atinge bifele existente (no-op). Bifa „tot”
+//   BKL3  lista goală: apăsarea nu atinge bifele existente (no-op). Bifa „tot”
 //        din bară se calculează separat în ProductsTab, cu `filtered.length > 0`.
-//   PB4  bucăți de cel mult BULK_CHUNK id-uri, fără pierderi, în ordine; o
+//   BKL4  bucăți de cel mult BULK_CHUNK id-uri, fără pierderi, în ordine; o
 //        dimensiune nevalidă nu produce buclă infinită.
-//   PB5  rezultatul unui lot: eroarea serverului câștigă; mai puține rânduri
+//   BKL5  rezultatul unui lot: eroarea serverului câștigă; mai puține rânduri
 //        decât cerute FĂRĂ eroare = refuz (42501), nu „gata”; control pozitiv:
 //        tot scris → null. [PICĂ: `done < requested` ignorat → refuz RLS tăcut]
 import { describe, it, expect } from 'vitest'
@@ -24,13 +24,13 @@ import {
 const rows = (...ids: string[]) => ids.map((id) => ({ id }))
 
 describe('productBulk', () => {
-  it('PB1 ținta = selecția ∩ afișat, în ordinea listei', () => {
+  it('BKL1 ținta = selecția ∩ afișat, în ordinea listei', () => {
     const selected = new Set(['c', 'hidden', 'a'])
     expect(visibleSelection(selected, rows('a', 'b', 'c'))).toEqual(['a', 'c'])
     expect(visibleSelection(new Set(), rows('a'))).toEqual([])
   })
 
-  it('PB2 „Selectează tot” nu atinge bifele ascunse', () => {
+  it('BKL2 „Selectează tot” nu atinge bifele ascunse', () => {
     const start = new Set(['hidden'])
     const on = toggleAllVisible(start, rows('a', 'b'))
     expect([...on].sort()).toEqual(['a', 'b', 'hidden'])
@@ -42,11 +42,11 @@ describe('productBulk', () => {
     expect([...start]).toEqual(['hidden'])
   })
 
-  it('PB3 listă goală: no-op', () => {
+  it('BKL3 listă goală: no-op', () => {
     expect([...toggleAllVisible(new Set(['x']), [])]).toEqual(['x'])
   })
 
-  it('PB4 bucăți de cel mult BULK_CHUNK, fără pierderi', () => {
+  it('BKL4 bucăți de cel mult BULK_CHUNK, fără pierderi', () => {
     const ids = Array.from({ length: BULK_CHUNK * 2 + 5 }, (_, i) => `p${i}`)
     const chunks = chunkIds(ids)
     expect(chunks.map((c) => c.length)).toEqual([BULK_CHUNK, BULK_CHUNK, 5])
@@ -55,7 +55,7 @@ describe('productBulk', () => {
     expect(chunkIds(['a', 'b', 'c'], 0)).toEqual([['a'], ['b'], ['c']])
   })
 
-  it('PB5 refuzul tăcut e eroare, eroarea serverului câștigă', () => {
+  it('BKL5 refuzul tăcut e eroare, eroarea serverului câștigă', () => {
     expect(bulkOutcomeError(3, 3, null, 'nu')).toBeNull()
     expect(bulkOutcomeError(1, 3, null, 'nu')).toEqual({ message: 'nu', code: '42501' })
     expect(bulkOutcomeError(0, 3, { message: 'limit', code: 'P0001' }, 'nu')).toEqual({

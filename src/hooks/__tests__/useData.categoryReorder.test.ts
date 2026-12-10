@@ -4,14 +4,14 @@
 // trecea și cealaltă pica, baza rămânea cu două categorii pe aceeași poziție
 // și lista se reîncărca exact așa.
 //
-//   CR1  ambele scrieri trec → ordinea nouă rămâne, nicio readucere, nicio
+//   CRB1  ambele scrieri trec → ordinea nouă rămâne, nicio readucere, nicio
 //        reîncărcare (control pozitiv).
-//   CR2  una pică → rândul scris se readuce la poziția veche, lista locală
+//   CRB2  una pică → rândul scris se readuce la poziția veche, lista locală
 //        revine EXACT la ce era, eroarea ajunge la apelant, fără reîncărcare.
 //        [PICĂ pe codul vechi: nicio scriere de readucere, iar lista vine din
 //        reîncărcare — starea pe jumătate a serverului]
-//   CR3  și readucerea pică → abia atunci se reîncarcă ordinea reală.
-//   CR4  refuzul RLS tăcut (0 rânduri, fără eroare) contează ca eșec.
+//   CRB3  și readucerea pică → abia atunci se reîncarcă ordinea reală.
+//   CRB4  refuzul RLS tăcut (0 rânduri, fără eroare) contează ca eșec.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import type { Category } from '../useData'
@@ -81,7 +81,7 @@ beforeEach(() => {
 })
 
 describe('useCategories.reorder', () => {
-  it('CR1 ambele scrieri trec → ordinea nouă, fără readucere', async () => {
+  it('CRB1 ambele scrieri trec → ordinea nouă, fără readucere', async () => {
     const h = await mounted()
     let res: { error: unknown } = { error: 'x' }
     await act(async () => {
@@ -96,7 +96,7 @@ describe('useCategories.reorder', () => {
     expect(m.loads).toBe(0)
   })
 
-  it('CR2 o scriere pică → cea reușită se readuce, lista revine exact', async () => {
+  it('CRB2 o scriere pică → cea reușită se readuce, lista revine exact', async () => {
     const h = await mounted()
     // „a” → 1 pică; „b” → 0 trece (și readucerea lui la 1 trece).
     m.respond = (id, to) =>
@@ -117,7 +117,7 @@ describe('useCategories.reorder', () => {
     expect(m.loads).toBe(0)
   })
 
-  it('CR3 și readucerea pică → reîncarcă ordinea reală', async () => {
+  it('CRB3 și readucerea pică → reîncarcă ordinea reală', async () => {
     const h = await mounted()
     m.respond = (id, to) =>
       (id === 'a' && to === 1) || (id === 'b' && to === 1)
@@ -131,7 +131,7 @@ describe('useCategories.reorder', () => {
     expect(ids(h.result.current.categories)).toEqual(['b:0', 'a:0', 'c:2'])
   })
 
-  it('CR4 refuzul tăcut (0 rânduri) e eșec și declanșează readucerea', async () => {
+  it('CRB4 refuzul tăcut (0 rânduri) e eșec și declanșează readucerea', async () => {
     const h = await mounted()
     m.respond = (id, to) => (id === 'b' && to === 0 ? { data: [], error: null } : ok(id))
     let res: { error: { code: string } | null } = { error: null }

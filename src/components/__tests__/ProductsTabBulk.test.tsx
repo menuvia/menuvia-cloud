@@ -1,19 +1,19 @@
 // Acțiunile în LOT din fila Produse (lotul C4e), pe componenta reală.
 //
-//   BU1  control pozitiv: fără nicio bifă bara arată doar „Selectează tot”, nu
+//   BKU1  control pozitiv: fără nicio bifă bara arată doar „Selectează tot”, nu
 //        și acțiunile; după două bife, „Activează” trimite EXACT cele două
 //        id-uri și arată confirmarea; bifele se golesc după acțiune.
-//   BU2  ținta = ce e AFIȘAT: bifezi două produse, cauți un nume care o lasă
+//   BKU2  ținta = ce e AFIȘAT: bifezi două produse, cauți un nume care o lasă
 //        pe ecran doar pe una → „Dezactivează” trimite DOAR id-ul afișat.
 //        [PICĂ: ținta = toată selecția (`[...selected]`)]
-//   BU3  ștergerea cere confirmare; „Anulează” → nicio cerere; „Șterge” →
+//   BKU3  ștergerea cere confirmare; „Anulează” → nicio cerere; „Șterge” →
 //        cererea pleacă. [PICĂ: confirmDialog scos din handleBulkDelete]
-//   BU4  „Mută în categoria…” trimite id-urile bifate + categoria aleasă, iar
+//   BKU4  „Mută în categoria…” trimite id-urile bifate + categoria aleasă, iar
 //        confirmarea poartă numele categoriei.
-//   BU5  lot aplicat parțial: mesajul spune „Doar 1 din 2” ȘI motivul în
+//   BKU5  lot aplicat parțial: mesajul spune „Doar 1 din 2” ȘI motivul în
 //        română (refuzul de drepturi), nu un „gata” și nu textul brut.
 //        [PICĂ: `toast(success(r.done))` pe orice rezultat]
-//   BU6  „Selectează tot” bifează toate rândurile afișate.
+//   BKU6  „Selectează tot” bifează toate rândurile afișate.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { Product, Category } from '../../hooks/useData'
@@ -166,7 +166,7 @@ beforeEach(() => {
 
 describe('ProductsTab — acțiuni în lot', () => {
   for (const mobile of [false, true]) {
-    it(`BU1 ${mobile ? 'mobil' : 'desktop'}: acțiunile apar după bife și trimit exact bifele`, async () => {
+    it(`BKU1 ${mobile ? 'mobil' : 'desktop'}: acțiunile apar după bife și trimit exact bifele`, async () => {
       ui.mobile = mobile
       render(tab())
       expect(screen.getByText('Selectează tot (3 afișate)')).toBeInTheDocument()
@@ -181,7 +181,7 @@ describe('ProductsTab — acțiuni în lot', () => {
     })
   }
 
-  it('BU2 ținta = doar produsele afișate', async () => {
+  it('BKU2 ținta = doar produsele afișate', async () => {
     render(tab())
     pick('Supă de roșii')
     pick('Papanași')
@@ -192,7 +192,7 @@ describe('ProductsTab — acțiuni în lot', () => {
     expect(bulk.calls).toEqual([{ op: 'active', ids: ['p3'], arg: false }])
   })
 
-  it('BU3 ștergerea cere confirmare', async () => {
+  it('BKU3 ștergerea cere confirmare', async () => {
     render(tab())
     pick('Ciorbă de burtă')
     ui.confirm = false
@@ -206,7 +206,7 @@ describe('ProductsTab — acțiuni în lot', () => {
     expect(bulk.calls).toEqual([{ op: 'delete', ids: ['p2'], arg: undefined }])
   })
 
-  it('BU4 mutarea trimite categoria aleasă', async () => {
+  it('BKU4 mutarea trimite categoria aleasă', async () => {
     render(tab())
     pick('Supă de roșii')
     pick('Ciorbă de burtă')
@@ -217,7 +217,7 @@ describe('ProductsTab — acțiuni în lot', () => {
     expect(bulk.calls).toEqual([{ op: 'move', ids: ['p1', 'p2'], arg: 'cat-b' }])
   })
 
-  it('BU5 lot parțial: „Doar 1 din 2” + motivul în română', async () => {
+  it('BKU5 lot parțial: „Doar 1 din 2” + motivul în română', async () => {
     bulk.result = (ids) => ({
       done: 1,
       requested: ids.length,
@@ -232,7 +232,7 @@ describe('ProductsTab — acțiuni în lot', () => {
     expect(screen.queryByText('✓ 1 produs activat')).toBeNull()
   })
 
-  it('BU6 „Selectează tot” bifează rândurile afișate', () => {
+  it('BKU6 „Selectează tot” bifează rândurile afișate', () => {
     render(tab())
     fireEvent.click(screen.getByRole('checkbox', { name: 'Selectează tot (3 afișate)' }))
     expect(screen.getByText('3 produse selectate')).toBeInTheDocument()

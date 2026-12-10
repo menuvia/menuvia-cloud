@@ -1,14 +1,14 @@
 // Poza produsului în lista panoului (lotul C4d).
 //
-//   PT1  poza urcată din panou: se cere thumb-ul `_t.webp`, leneș (`loading=lazy`),
+//   C4T1  poza urcată din panou: se cere thumb-ul `_t.webp`, leneș (`loading=lazy`),
 //        NU originalul de 1200px. [PICĂ: `src={imageUrl}` direct]
-//   PT2  thumb-ul lipsă (imagine veche) → O singură trecere pe original, apoi
+//   C4T2  thumb-ul lipsă (imagine veche) → O singură trecere pe original, apoi
 //        emoji-ul, niciodată imaginea spartă. [PICĂ: fără onError / fallback
 //        pe original scos — după prima eroare src rămâne thumb-ul]
-//   PT3  control pozitiv: fără poză → emoji-ul, nicio cerere de imagine.
-//   PT4  imagine AI / externă (fără pereche `_t`) → originalul direct, fără un
+//   C4T3  control pozitiv: fără poză → emoji-ul, nicio cerere de imagine.
+//   C4T4  imagine AI / externă (fără pereche `_t`) → originalul direct, fără un
 //        404 garantat pe thumb.
-//   PT5  o poză NOUĂ pe același rând reia lanțul (thumb întâi), nu rămâne pe
+//   C4T5  o poză NOUĂ pe același rând reia lanțul (thumb întâi), nu rămâne pe
 //        emoji-ul eșecului vechi.
 import { describe, it, expect } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
@@ -17,7 +17,7 @@ import { ProductThumb, productThumbSources } from '../ProductThumb'
 const BASE = 'https://x.supabase.co/storage/v1/object/public/product-images/r1/abc'
 
 describe('ProductThumb', () => {
-  it('PT1 cere thumb-ul, leneș', () => {
+  it('C4T1 cere thumb-ul, leneș', () => {
     const { container } = render(<ProductThumb imageUrl={`${BASE}.webp`} emoji="🍕" />)
     const img = container.querySelector('img')
     expect(img?.getAttribute('src')).toBe(`${BASE}_t.webp`)
@@ -25,7 +25,7 @@ describe('ProductThumb', () => {
     expect(img?.getAttribute('alt')).toBe('')
   })
 
-  it('PT2 thumb lipsă → original o dată → emoji', () => {
+  it('C4T2 thumb lipsă → original o dată → emoji', () => {
     const { container } = render(<ProductThumb imageUrl={`${BASE}.webp`} emoji="🍕" />)
     fireEvent.error(container.querySelector('img') as HTMLImageElement)
     expect(container.querySelector('img')?.getAttribute('src')).toBe(`${BASE}.webp`)
@@ -34,13 +34,13 @@ describe('ProductThumb', () => {
     expect(container.textContent).toBe('🍕')
   })
 
-  it('PT3 fără poză → emoji, fără imagine', () => {
+  it('C4T3 fără poză → emoji, fără imagine', () => {
     const { container } = render(<ProductThumb imageUrl={null} emoji="🍲" />)
     expect(container.querySelector('img')).toBeNull()
     expect(container.textContent).toBe('🍲')
   })
 
-  it('PT4 imagine AI / externă → originalul direct', () => {
+  it('C4T4 imagine AI / externă → originalul direct', () => {
     const ai = 'https://x.supabase.co/storage/v1/object/public/product-images/ai/r1/z.png'
     expect(productThumbSources(ai)).toEqual([ai])
     expect(productThumbSources('https://cdn.example.com/a.jpg')).toEqual(['https://cdn.example.com/a.jpg'])
@@ -48,7 +48,7 @@ describe('ProductThumb', () => {
     expect(productThumbSources(undefined)).toEqual([])
   })
 
-  it('PT5 o poză nouă reia lanțul', () => {
+  it('C4T5 o poză nouă reia lanțul', () => {
     const { container, rerender } = render(<ProductThumb imageUrl={`${BASE}.webp`} emoji="🍕" />)
     fireEvent.error(container.querySelector('img') as HTMLImageElement)
     fireEvent.error(container.querySelector('img') as HTMLImageElement)

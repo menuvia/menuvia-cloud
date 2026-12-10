@@ -1,6 +1,6 @@
 // Lista din fila Produse arată poza produsului (lotul C4d).
 //
-//   PL1  desktop ȘI mobil: produsul cu poză are thumb-ul `_t.webp` leneș pe
+//   C4L1  desktop ȘI mobil: produsul cu poză are thumb-ul `_t.webp` leneș pe
 //        rând; produsul fără poză păstrează emoji-ul (control pozitiv).
 //        [PICĂ pe codul vechi: rândul randa doar `{p.emoji}`, nicio <img>]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -131,7 +131,7 @@ beforeEach(() => {
 
 describe('ProductsTab — poza produsului în listă', () => {
   for (const mobile of [false, true]) {
-    it(`PL1 ${mobile ? 'mobil' : 'desktop'}: thumb leneș pe rândul cu poză, emoji fără poză`, () => {
+    it(`C4L1 ${mobile ? 'mobil' : 'desktop'}: thumb leneș pe rândul cu poză, emoji fără poză`, () => {
       ui.mobile = mobile
       const { container } = render(tab())
       expect(screen.getByText('Supă de roșii')).toBeInTheDocument()
