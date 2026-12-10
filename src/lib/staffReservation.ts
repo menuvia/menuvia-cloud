@@ -213,20 +213,37 @@ export function attemptFor(
  * (următoarea rezervare legitimă primește cheie nouă; un succes sosit după
  * închiderea foii o lasă pe loc, ca retrimiterea să dea `already`; foaia NU
  * tratează `already` ca succes, ci întreabă „același grup / alt grup” — un
- * walk-in implicit al grupului URMĂTOR are aceeași amprentă) și expiră după `STAFF_ATTEMPT_TTL_MS`: o
- * încercare eșuată de acum o oră nu are voie să deduplice un walk-in nou cu
- * date identice (alt grup, aceeași formă a formularului).
+ * walk-in implicit al grupului URMĂTOR are aceeași amprentă) și expiră după
+ * `STAFF_ATTEMPT_TTL_MS`: o încercare eșuată de acum o oră nu are voie să
+ * deduplice un walk-in nou cu date identice (alt grup, aceeași formă a
+ * formularului).
+ *
+ * O încercare cu cereri ÎN ZBOR NU expiră (`inFlight` > 0): supabase-js n-are
+ * timeout, deci o cerere agățată poate fi comisă oricând; dacă foaia închisă și
+ * redeschisă după 10 min ar primi cheie nouă, serverul ar insera a DOUA
+ * rezervare, iar panoul `already` n-ar apărea (recenzie CodeRabbit pe #434).
+ * TTL-ul se măsoară de la ULTIMA rezolvare (`releaseStaffAttempt`), nu de la
+ * ultima trimitere.
  */
 export const STAFF_ATTEMPT_TTL_MS = 10 * 60_000
 
-const pendingAttempts = new Map<string, IdempotencyAttempt & { at: number }>()
+interface PendingAttempt extends IdempotencyAttempt {
+  /** Momentul ultimei trimiteri sau rezolvări (baza TTL-ului). */
+  at: number
+  /** Câte cereri cu această cheie n-au primit încă răspuns. */
+  inFlight: number
+}
+
+const pendingAttempts = new Map<string, PendingAttempt>()
 
 function staffAttemptScope(args: StaffReservationArgs): string {
   return `${args.p_restaurant_id}:${args.p_source}`
 }
 
 /** Cheia pentru trimiterea curentă: reia încercarea în așteptare a scope-ului
- *  dacă argumentele sunt identice și n-a expirat, altfel una nouă. */
+ *  dacă argumentele sunt identice și (are cereri în zbor sau n-a expirat),
+ *  altfel una nouă. Marchează o cerere ÎN ZBOR: apelantul cheamă OBLIGATORIU
+ *  `releaseStaffAttempt` la rezolvare (succes, eșec, foaie demontată). */
 export function takeStaffAttempt(
   args: StaffReservationArgs,
   now: number = Date.now(),
@@ -234,10 +251,25 @@ export function takeStaffAttempt(
 ): IdempotencyAttempt {
   const scope = staffAttemptScope(args)
   const prev = pendingAttempts.get(scope)
-  const fresh = prev && now - prev.at <= STAFF_ATTEMPT_TTL_MS ? prev : null
+  const fresh = prev && (prev.inFlight > 0 || now - prev.at <= STAFF_ATTEMPT_TTL_MS) ? prev : null
   const attempt = attemptFor(fresh, args, makeKey)
-  pendingAttempts.set(scope, { ...attempt, at: now })
+  const inFlight = fresh && fresh.key === attempt.key ? fresh.inFlight + 1 : 1
+  pendingAttempts.set(scope, { key: attempt.key, fingerprint: attempt.fingerprint, at: now, inFlight })
   return { key: attempt.key, fingerprint: attempt.fingerprint }
+}
+
+/** Cererea cu `key` a primit răspuns (orice răspuns): nu mai e în zbor, iar
+ *  TTL-ul pornește de acum. Fără efect dacă încercarea a fost între timp
+ *  încheiată (`settleStaffAttempt`) sau înlocuită de una cu altă cheie. */
+export function releaseStaffAttempt(
+  args: StaffReservationArgs,
+  key: string,
+  now: number = Date.now(),
+): void {
+  const entry = pendingAttempts.get(staffAttemptScope(args))
+  if (!entry || entry.key !== key) return
+  entry.inFlight = Math.max(0, entry.inFlight - 1)
+  entry.at = now
 }
 
 /** Succes: încercarea s-a încheiat, scope-ul primește cheie nouă data viitoare. */

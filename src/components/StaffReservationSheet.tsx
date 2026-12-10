@@ -17,6 +17,7 @@ import {
   buildStaffReservationArgs,
   type StaffReservationArgs,
   createStaffReservation,
+  releaseStaffAttempt,
   settleStaffAttempt,
   takeStaffAttempt,
   type CreatedStaffReservation,
@@ -174,17 +175,20 @@ export default function StaffReservationSheet({
     setBusy(true)
     setErr(null)
     setDup(null)
+    // Cererea e ÎN ZBOR până la `finally`: cât n-a primit răspuns, cheia nu
+    // expiră (o foaie redeschisă după 10 min o reia, nu inserează a doua oară).
+    const attempt = takeStaffAttempt(built.args)
     try {
-      const attempt = takeStaffAttempt(built.args)
       const created = await createStaffReservation(built.args, attempt.key)
-      // Succes NEVĂZUT (foaia închisă în zbor): încercarea RĂMÂNE, sub TTL —
+      // Succes NEVĂZUT (foaia închisă în zbor): încercarea RĂMÂNE, sub TTL
+      // măsurat de la acest răspuns (`releaseStaffAttempt` din `finally`) —
       // o foaie redeschisă cu aceleași date retrimite ACEEAȘI cheie, serverul
       // întoarce rândul existent (`already`) și abia succesul VĂZUT o șterge.
       // Ștearsă aici, retrimiterea ar primi cheie nouă → a doua rezervare
       // (recenzie #434). Lista se actualizează oricum prin realtime.
       if (!mountedRef.current) return
       // `already` pe o trimitere VĂZUTĂ NU e un succes obișnuit: după un succes
-      // nevăzut cheia rămâne 10 min, iar un walk-in implicit (fără nume / masă /
+      // nevăzut cheia rămâne 10 min de la răspuns, iar un walk-in implicit (fără nume / masă /
       // oră) are ACEEAȘI amprentă ca grupul următor — serverul ar întoarce
       // rândul primului grup și al doilea n-ar avea niciun rând, tăcut
       // (recenzie #434). Personalul decide: același grup sau alt grup.
@@ -213,6 +217,8 @@ export default function StaffReservationSheet({
         }),
       )
     } finally {
+      // Și pe foaia demontată: altfel încercarea ar rămâne „în zbor” pe veci.
+      releaseStaffAttempt(built.args, attempt.key)
       if (mountedRef.current) setBusy(false)
     }
   }

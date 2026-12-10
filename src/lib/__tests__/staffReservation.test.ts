@@ -28,6 +28,13 @@
 //         și redeschisă); după `settleStaffAttempt` sau după TTL → cheie NOUĂ;
 //         alt restaurant / altă sursă → cheie proprie. [PICĂ: TTL ignorat —
 //         un walk-in identic peste o oră ar fi deduplicat tăcut]
+//   STR11 o încercare cu cererea ÎN ZBOR nu expiră: trimisă la t0, avans peste
+//         TTL fără răspuns → `takeStaffAttempt` întoarce ACEEAȘI cheie (cererea
+//         agățată poate fi comisă oricând; cheie nouă = a doua rezervare, fără
+//         panoul `already`). CONTROL POZITIV: după `releaseStaffAttempt` (toate
+//         cererile rezolvate) + avans peste TTL de la REZOLVARE → cheie nouă;
+//         sub TTL de la rezolvare → aceeași. [PICĂ: TTL măsurat de la ultima
+//         trimitere, fără contorul `inFlight` (comportamentul de pe 7ebaa71c)]
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,6 +61,7 @@ import {
   createStaffReservation,
   isDialablePhone,
   isNoPhone,
+  releaseStaffAttempt,
   resetStaffAttempts,
   settleStaffAttempt,
   STAFF_ATTEMPT_TTL_MS,
@@ -236,8 +244,39 @@ describe('rezervarea introdusă de personal', () => {
     // Succes → cheie nouă data viitoare (CONTROL POZITIV pentru reutilizare).
     settleStaffAttempt(built.args, 'k1')
     expect(takeStaffAttempt(built.args, t0 + 180_000, mk).key).toBe('k4')
-    // Peste TTL de la ULTIMA trimitere → cheie nouă.
+    // Cererea k4 a primit răspuns (eșec) → peste TTL de la rezolvare → cheie nouă.
+    releaseStaffAttempt(built.args, 'k4', t0 + 180_000)
     expect(takeStaffAttempt(built.args, t0 + 180_000 + STAFF_ATTEMPT_TTL_MS + 1, mk).key).toBe('k5')
+    resetStaffAttempts()
+  })
+
+  it('STR11 cererea în zbor ține cheia peste TTL; TTL-ul curge de la rezolvare', () => {
+    resetStaffAttempts()
+    const built = buildStaffReservationArgs('rest-1', { ...BASE, source: 'walk_in', name: '' }, 'Europe/Bucharest')
+    if (!built.ok) throw new Error('fixture')
+    let n = 0
+    const mk = () => `k${++n}`
+    const t0 = 1_800_000_000_000
+    // Cererea A pleacă și rămâne agățată.
+    expect(takeStaffAttempt(built.args, t0, mk).key).toBe('k1')
+    // Foaia închisă, redeschisă după 11 min, aceleași date: A e ÎNCĂ în zbor.
+    const t1 = t0 + STAFF_ATTEMPT_TTL_MS + 60_000
+    expect(takeStaffAttempt(built.args, t1, mk).key).toBe('k1')
+    // A doua cerere (B) primește răspuns; A rămâne în zbor → tot nu expiră.
+    releaseStaffAttempt(built.args, 'k1', t1)
+    expect(takeStaffAttempt(built.args, t1 + STAFF_ATTEMPT_TTL_MS + 1, mk).key).toBe('k1')
+    // Acum se rezolvă AMÂNDOUĂ cererile rămase (A și a treia).
+    const t2 = t1 + STAFF_ATTEMPT_TTL_MS + 2
+    releaseStaffAttempt(built.args, 'k1', t2)
+    releaseStaffAttempt(built.args, 'k1', t2)
+    // Sub TTL de la rezolvare → aceeași cheie (răspuns pierdut, retrimitere).
+    expect(takeStaffAttempt(built.args, t2 + 60_000, mk).key).toBe('k1')
+    releaseStaffAttempt(built.args, 'k1', t2 + 60_000)
+    // CONTROL POZITIV: peste TTL de la ULTIMA rezolvare, fără nimic în zbor → cheie nouă.
+    expect(takeStaffAttempt(built.args, t2 + 60_000 + STAFF_ATTEMPT_TTL_MS + 1, mk).key).toBe('k2')
+    // O eliberare cu cheia VECHE nu atinge încercarea nouă.
+    releaseStaffAttempt(built.args, 'k1', t2 + 60_000 + STAFF_ATTEMPT_TTL_MS + 1)
+    expect(takeStaffAttempt(built.args, t2 + 60_000 + 3 * STAFF_ATTEMPT_TTL_MS, mk).key).toBe('k2')
     resetStaffAttempts()
   })
 })

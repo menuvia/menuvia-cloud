@@ -44,6 +44,13 @@
 //         [PICĂ: `already` tratat ca succes obișnuit (ramura `created.already`
 //         scoasă din `submit`, comportamentul de pe 5a88cc2) — rândul primului
 //         grup confirmat tăcut, al doilea grup fără rând]
+//   SRS11 cererea A agățată → foaia închisă → ceasul sare peste TTL (11 min) →
+//         foaia redeschisă cu aceleași date retrimite ACEEAȘI cheie (A poate fi
+//         comisă oricând; cheie nouă = a doua rezervare fără panoul `already`).
+//         CONTROL POZITIV: după ce A primește răspuns (nevăzut) și trec încă
+//         10 min fără nimic în zbor, walk-in-ul următor are cheie NOUĂ.
+//         [PICĂ: TTL măsurat de la ultima trimitere, fără `inFlight` /
+//         `releaseStaffAttempt` în `finally` (comportamentul de pe 7ebaa71c)]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -77,7 +84,7 @@ vi.mock('../../lib/supabase', () => ({
 }))
 
 import StaffReservationSheet from '../StaffReservationSheet'
-import { resetStaffAttempts } from '../../lib/staffReservation'
+import { STAFF_ATTEMPT_TTL_MS, resetStaffAttempts } from '../../lib/staffReservation'
 import { preloadNamespace } from '../../i18n/core'
 import { reservationsNs } from '../../i18n/ns/reservations'
 import { commonNs } from '../../i18n/ns/common'
@@ -336,5 +343,48 @@ describe('StaffReservationSheet', () => {
     expect(h.calls).toHaveLength(3)
     expect(h.calls[2]!.p_idempotency_key).not.toBe(h.calls[1]!.p_idempotency_key)
     expect(h.toast).toEqual(['Walk-in adăugat'])
+  })
+
+  it('SRS11 cererea agățată peste TTL → redeschiderea păstrează cheia', async () => {
+    const user = userEvent.setup()
+    // Ceasul avansează doar prin `offset` (fără fake timers: userEvent și
+    // waitFor rămân pe timpul real).
+    const realNow = Date.now.bind(Date)
+    let offset = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    try {
+      let resolve: (v: unknown) => void = () => {}
+      h.pending = new Promise((r) => {
+        resolve = r
+      })
+      sheet('walk_in')
+      await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+      await waitFor(() => expect(h.calls).toHaveLength(1))
+      // Foaia A se închide cu cererea în zbor; trec 11 minute.
+      cleanup()
+      offset += STAFF_ATTEMPT_TTL_MS + 60_000
+      h.pending = null
+      h.results = [{ data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null }]
+      const second = sheet('walk_in')
+      await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('există')
+      expect(h.calls).toHaveLength(2)
+      expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
+      expect(second.onCreated).not.toHaveBeenCalled()
+      cleanup()
+      // A primește răspuns abia acum (nevăzut).
+      resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
+      await new Promise((r) => setTimeout(r, 0))
+      await new Promise((r) => setTimeout(r, 0))
+      // CONTROL POZITIV: peste TTL de la rezolvare, fără nimic în zbor → cheie nouă.
+      offset += STAFF_ATTEMPT_TTL_MS + 60_000
+      const third = sheet('walk_in')
+      await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+      await waitFor(() => expect(third.onCreated).toHaveBeenCalledTimes(1))
+      expect(h.calls).toHaveLength(3)
+      expect(h.calls[2]!.p_idempotency_key).not.toBe(h.calls[0]!.p_idempotency_key)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
