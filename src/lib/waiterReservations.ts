@@ -112,3 +112,40 @@ export function takenTablesFor<R extends SeatConflictLike>(target: R, all: reado
   }
   return [...out]
 }
+
+/**
+ * Fereastra în care trebuie căutate conflictele pentru rezervările nesosite
+ * ale zilei: de la începutul zilei afișate până la cel mai târziu `ends_at`
+ * dintre ele (o rezervare de azi 23:30–01:00 se ciocnește și cu una de mâine
+ * 00:15). null când nu există nicio rezervare nesosită cu ore lizibile.
+ */
+export function seatConflictWindow<R extends SeatConflictLike>(
+  dayFrom: string,
+  dayTo: string,
+  reservations: readonly R[],
+): { from: string; to: string } | null {
+  let maxEnd = Number.NEGATIVE_INFINITY
+  for (const r of reservations) {
+    if (!isUnarrived(r.status)) continue
+    const e = Date.parse(r.ends_at)
+    if (Number.isFinite(e) && e > maxEnd) maxEnd = e
+  }
+  if (!Number.isFinite(maxEnd)) return null
+  const dayEnd = Date.parse(dayTo)
+  const to = Number.isFinite(dayEnd) && dayEnd > maxEnd ? dayEnd : maxEnd
+  return { from: dayFrom, to: new Date(to).toISOString() }
+}
+
+/**
+ * Lista pe care se calculează mesele ocupate: rezervările zilei + rândurile
+ * suplimentare care se suprapun cu ea (vezi `useSeatConflictRows`). La același
+ * id câștigă rândul din lista zilei — e cel ținut la zi prin realtime.
+ */
+export function mergeSeatConflictRows<R extends { id: string }>(
+  day: readonly R[],
+  extra: readonly R[],
+): R[] {
+  if (extra.length === 0) return [...day]
+  const ids = new Set(day.map((r) => r.id))
+  return [...day, ...extra.filter((r) => !ids.has(r.id))]
+}

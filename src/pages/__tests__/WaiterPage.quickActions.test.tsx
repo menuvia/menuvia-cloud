@@ -45,7 +45,12 @@ vi.mock('../../contexts/RestaurantContext', () => ({ useRestaurantCtx: h.useRest
 vi.mock('../../hooks/useOrders', () => ({ useOrders: h.useOrders }))
 vi.mock('../../hooks/useFeatures', () => ({ useFeatures: h.useFeatures }))
 vi.mock('../../hooks/useBridgeConnected', () => ({ useBridgeConnected: h.useBridgeConnected }))
-vi.mock('../../hooks/useReservations', () => ({ useReservations: h.useReservations }))
+// `useSeatConflictRows` (harta de conflicte peste miezul nopții): fără rânduri
+// suplimentare, aceeași referință la fiecare randare.
+vi.mock('../../hooks/useReservations', () => {
+  const none: never[] = []
+  return { useReservations: h.useReservations, useSeatConflictRows: () => none }
+})
 vi.mock('../../hooks/useOfflineOrderQueue', () => ({
   useOfflineOrderQueue: h.useOfflineOrderQueue,
 }))

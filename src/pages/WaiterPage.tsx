@@ -16,9 +16,15 @@ import { useZonedTodayRange } from '../hooks/useZonedTodayRange'
 import { formatTimeInZone, restaurantTimeZone } from '../lib/dates'
 import { BridgeOfflineBanner } from '../components/BridgeOfflineBanner'
 import { planSurface } from '../lib/planSurface'
-import { useReservations, type Reservation } from '../hooks/useReservations'
+import { useReservations, useSeatConflictRows, type Reservation } from '../hooks/useReservations'
 import { useRestaurantModules } from '../hooks/useRestaurantModules'
-import { isUnarrived, takenTablesFor, waiterReservationsView } from '../lib/waiterReservations'
+import {
+  isUnarrived,
+  mergeSeatConflictRows,
+  seatConflictWindow,
+  takenTablesFor,
+  waiterReservationsView,
+} from '../lib/waiterReservations'
 import { confirm as confirmDialog } from '../components/ui/confirm'
 import { useOfflineOrderQueue } from '../hooks/useOfflineOrderQueue'
 import { useAudioUnlock } from '../hooks/useAudioUnlock'
@@ -541,14 +547,22 @@ export default function WaiterPage() {
 
   // Mesele ocupate pentru fiecare rezervare nesosită (mig 343): calculate pe
   // TOATĂ lista zilei — inclusiv `completed`, care ține masa pe intervalul ei
-  // exact ca EXCLUDE-ul 121/289. Serverul rămâne autoritatea.
+  // exact ca EXCLUDE-ul 121/289 — plus rândurile din afara zilei care se
+  // suprapun cu ea (ieri 23:30–01:00, mâine 00:15), citite separat ca lista
+  // afișată să rămână neschimbată. Serverul rămâne autoritatea.
+  const conflictWindow = useMemo(
+    () => seatConflictWindow(todayRange.from, todayRange.to, reservations),
+    [todayRange.from, todayRange.to, reservations],
+  )
+  const conflictExtra = useSeatConflictRows(restaurantId, conflictWindow, reservations)
   const takenTables = useMemo<TakenTables>(() => {
     const out: TakenTables = {}
+    const pool = mergeSeatConflictRows(reservations, conflictExtra)
     for (const r of reservations) {
-      if (isUnarrived(r.status)) out[r.id] = takenTablesFor(r, reservations)
+      if (isUnarrived(r.status)) out[r.id] = takenTablesFor(r, pool)
     }
     return out
-  }, [reservations])
+  }, [reservations, conflictExtra])
 
   // Mese disponibile pentru alocare manuală la așezare
   const [tables, setTables] = useState<{ id: string; name: string; seats: number | null }[]>([])

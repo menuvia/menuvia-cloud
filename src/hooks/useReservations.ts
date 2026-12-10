@@ -4,6 +4,7 @@ import { pickAllowed } from '../lib/sanitize'
 import { playSound } from '../lib/utils'
 import { buildStaleReservationsFilter, seatReservationOnTable } from '../lib/reservations'
 import { reservationDayRange, reservationPresets } from '../lib/reservationRanges'
+import { NON_BLOCKING_RESERVATION_STATUSES } from '../lib/waiterReservations'
 
 export type ReservationStatus =
   | 'pending'
@@ -220,17 +221,49 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     }
   }, [restaurantId])
 
+  // Rollback-ul unei acțiuni optimiste readuce DOAR rândul atins, pe lista
+  // CURENTĂ — nu un instantaneu al întregii liste. Altfel, un eșec ar șterge
+  // actualizările sosite între timp pe ALTE rânduri (ex. B marcat `no_show`
+  // prin realtime revenea la `confirmed` și îi bloca masa în selectorul de
+  // așezare până la reload).
+  const restoreRow = useCallback((before: Reservation | undefined) => {
+    if (!before) return
+    setReservations((p) => p.map((r) => (r.id === before.id ? before : r)))
+  }, [])
+
+  // Re-citește UN rând cu join-ul de masă și îl pune în listă (sau îl scoate,
+  // dacă a ieșit din interval). Folosit după o așezare reușită: patch-ul
+  // optimist a schimbat deja `table_id`, deci merge-ul realtime ar vedea
+  // același id și ar păstra `table` (numele) mesei VECHI.
+  const reloadRow = useCallback(async (id: string): Promise<void> => {
+    const { data: fresh, error: fe } = await supabase
+      .from('reservations')
+      .select('*, table:tables(id,name,seats,zone)')
+      .eq('id', id)
+      .maybeSingle()
+    if (fe) {
+      await fetchRef.current()
+      return
+    }
+    const { from, to } = rangeRef.current
+    setReservations((prev) => {
+      const f = fresh as Reservation | null
+      if (!f || f.starts_at < from || f.starts_at > to) return prev.filter((r) => r.id !== id)
+      return prev.map((r) => (r.id === id ? f : r))
+    })
+  }, [])
+
   const updateStatus = useCallback(
     async (id: string, status: ReservationStatus) => {
-      const prev = reservations
+      const before = reservations.find((r) => r.id === id)
       setReservations((p) => p.map((r) => (r.id === id ? { ...r, status } : r)))
       const { error: e } = await supabase.from('reservations').update({ status }).eq('id', id)
       if (e) {
-        setReservations(prev)
+        restoreRow(before)
         throw new Error(e.message)
       }
     },
-    [reservations],
+    [reservations, restoreRow],
   )
 
   const assignTable = useCallback(
@@ -252,19 +285,41 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   const seat = useCallback(
     async (id: string, tableId: string) => {
       if (!tableId) throw new Error('Masă obligatorie pentru a marca rezervarea ca așezată')
-      const patch = { status: 'seated' as ReservationStatus, table_id: tableId }
-      const prev = reservations
-      setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+      const before = reservations.find((r) => r.id === id)
+      // Masă schimbată → numele joinat al mesei vechi nu mai e valabil; până la
+      // re-citire rândul arată „fără masă”, nu numele mesei greșite.
+      setReservations((p) =>
+        p.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                status: 'seated' as ReservationStatus,
+                table_id: tableId,
+                table: r.table_id === tableId ? r.table : null,
+              }
+            : r,
+        ),
+      )
       try {
         // Mig 343: RPC-ul `seat_reservation` (ospătarul poate alege masa);
         // eroarea păstrează `hint`-ul, pe care WaiterPage îl traduce.
         await seatReservationOnTable(id, tableId)
       } catch (e: unknown) {
-        setReservations(prev)
+        restoreRow(before)
+        // Reconciliere cu datele autoritare (serverul poate fi schimbat
+        // rândul între timp; realtime-ul poate fi ratat evenimentul).
+        void fetchRef.current()
         throw e
       }
+      // Succes: numele mesei noi vine din join, nu din evenimentul realtime.
+      // O re-citire eșuată nu transformă o așezare reușită într-un eșec.
+      try {
+        await reloadRow(id)
+      } catch {
+        void fetchRef.current()
+      }
     },
-    [reservations],
+    [reservations, restoreRow, reloadRow],
   )
 
   return {
@@ -321,6 +376,53 @@ export function useStaleReservations(restaurantId: string | null, reloadKey: unk
   }, [load, reloadKey])
 
   return { rows, error, refetch: load }
+}
+
+/**
+ * Rândurile care pot ocupa o masă în fereastra `[from, to)` dar NU sunt în
+ * lista zilei (care filtrează pe `starts_at` în ziua afișată): rezervarea de
+ * ieri 23:30–01:00 la un local deschis peste noapte, sau cea de mâine 00:15
+ * care se suprapune cu una de azi 23:30. Folosite DOAR pentru harta de
+ * conflicte a selectorului de masă (mig 343); lista afișată rămâne neatinsă.
+ * Filtrul de status oglindește EXCLUDE-ul 121/289 (cancelled/no_show/expired
+ * eliberează masa). Serverul rămâne autoritatea (`table_unavailable`).
+ * `window` null → nicio interogare. `reloadKey` = lista zilei (realtime).
+ */
+export function useSeatConflictRows(
+  restaurantId: string | null,
+  window: DateRange | null,
+  reloadKey: unknown,
+) {
+  const [rows, setRows] = useState<Reservation[]>([])
+  const seqRef = useRef(0)
+  const from = window?.from ?? null
+  const to = window?.to ?? null
+
+  const load = useCallback(async () => {
+    const seq = ++seqRef.current
+    if (!restaurantId || !from || !to) {
+      setRows([])
+      return
+    }
+    const { data, error: e } = await supabase
+      .from('reservations')
+      .select('*, table:tables(id,name,seats,zone)')
+      .eq('restaurant_id', restaurantId)
+      .not('table_id', 'is', null)
+      .not('status', 'in', `(${NON_BLOCKING_RESERVATION_STATUSES.join(',')})`)
+      .lt('starts_at', to)
+      .gt('ends_at', from)
+    if (seq !== seqRef.current) return
+    // Pe eroare harta rămâne pe lista zilei (comportamentul de dinainte).
+    setRows(e ? [] : ((data ?? []) as Reservation[]))
+  }, [restaurantId, from, to])
+
+  useEffect(() => {
+    void load()
+    // `reloadKey` e dependență intenționat (vezi docstring); nu e citit în corp.
+  }, [load, reloadKey])
+
+  return rows
 }
 
 export function useReservationSettings(restaurantId: string | null) {

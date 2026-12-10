@@ -1,0 +1,276 @@
+// „Așezat” cu masa aleasă (mig 343) — reconcilierea listei (recenzia
+// CodeRabbit pe #404).
+//   USR1 după o așezare reușită pe ALTĂ masă, rândul arată numele mesei NOI:
+//        rândul se re-citește cu join-ul de masă. Patch-ul optimist schimbase
+//        deja `table_id`, deci merge-ul realtime vedea același id și păstra
+//        `table` mesei VECHI. Control pozitiv: înainte de așezare, numele e al
+//        mesei vechi. [PICĂ: fără re-citire (codul de dinainte → „Masa 1”)]
+//   USR2 eșecul așezării lui A readuce DOAR rândul lui A; B, marcat `no_show`
+//        prin realtime cât A era în zbor, rămâne `no_show` (altfel masa lui B
+//        stătea blocată în selector până la reload) și se cere o reconciliere
+//        cu serverul. [PICĂ: rollback la instantaneul întregii liste (B
+//        redevine `confirmed`); fără refetch după eșec]
+//   USR3 același rollback pe rând pentru `updateStatus`.
+//        [PICĂ: `setReservations(prev)` cu lista capturată la apel]
+//   USR4 `useSeatConflictRows` caută rezervările care SE SUPRAPUN cu fereastra
+//        (`starts_at < to` și `ends_at > from`, fără masă/statusurile care
+//        eliberează masa) — deci și pe cea începută ieri. Control pozitiv:
+//        fereastră null → nicio interogare. [PICĂ: filtru pe `starts_at >=
+//        from` (exact lista zilei, ieri 23:30 lipsește)]
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { renderHook, waitFor, act } from '@testing-library/react'
+
+interface QueryResult {
+  data: unknown
+  error: { message: string } | null
+}
+interface Call {
+  method: string
+  args: unknown[]
+}
+interface Builder extends PromiseLike<QueryResult> {
+  select: (...args: unknown[]) => Builder
+  eq: (...args: unknown[]) => Builder
+  gte: (...args: unknown[]) => Builder
+  lte: (...args: unknown[]) => Builder
+  lt: (...args: unknown[]) => Builder
+  gt: (...args: unknown[]) => Builder
+  not: (...args: unknown[]) => Builder
+  order: (...args: unknown[]) => Builder
+  update: (...args: unknown[]) => Builder
+  maybeSingle: () => Promise<QueryResult>
+}
+interface FakeChannel {
+  on: (event: string, filter: unknown, cb: (payload: unknown) => void) => FakeChannel
+  subscribe: () => FakeChannel
+}
+
+const h = vi.hoisted(() => {
+  const state = {
+    listRows: [] as unknown[],
+    /** Când e true, interogările de listă rămân în aer (reconcilierea nu „repară” testul). */
+    holdLists: false,
+    singleRow: null as unknown,
+    updateError: null as { message: string } | null,
+    overlapRows: [] as unknown[],
+    queries: [] as Call[][],
+    handler: null as ((payload: unknown) => void) | null,
+  }
+  function makeBuilder(): Builder {
+    const calls: Call[] = []
+    state.queries.push(calls)
+    const record =
+      (method: string) =>
+      (...args: unknown[]): Builder => {
+        calls.push({ method, args })
+        return builder
+      }
+    const result = (): Promise<QueryResult> => {
+      if (calls.some((c) => c.method === 'update')) {
+        return Promise.resolve({ data: null, error: state.updateError })
+      }
+      if (calls.some((c) => c.method === 'gt')) {
+        return Promise.resolve({ data: state.overlapRows, error: null })
+      }
+      if (state.holdLists) return new Promise<QueryResult>(() => undefined)
+      return Promise.resolve({ data: state.listRows, error: null })
+    }
+    const builder: Builder = {
+      select: record('select'),
+      eq: record('eq'),
+      gte: record('gte'),
+      lte: record('lte'),
+      lt: record('lt'),
+      gt: record('gt'),
+      not: record('not'),
+      order: record('order'),
+      update: record('update'),
+      maybeSingle: () => {
+        calls.push({ method: 'maybeSingle', args: [] })
+        return Promise.resolve({ data: state.singleRow, error: null })
+      },
+      then: (onFulfilled, onRejected) => result().then(onFulfilled, onRejected),
+    }
+    return builder
+  }
+  const supabase = {
+    from: () => makeBuilder(),
+    channel: (): FakeChannel => {
+      const ch: FakeChannel = {
+        on: (_event, _filter, cb) => {
+          state.handler = cb
+          return ch
+        },
+        subscribe: () => ch,
+      }
+      return ch
+    },
+    removeChannel: () => Promise.resolve('ok'),
+  }
+  const seatRpc = vi.fn<(id: string, tableId: string) => Promise<void>>()
+  return { state, supabase, seatRpc }
+})
+
+vi.mock('../../lib/supabase', () => ({ supabase: h.supabase }))
+vi.mock('../../lib/reservations', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../lib/reservations')>()
+  return { ...real, seatReservationOnTable: h.seatRpc }
+})
+
+import { useReservations, useSeatConflictRows, type DateRange } from '../useReservations'
+
+const DAY: DateRange = { from: '2026-10-01T00:00:00.000Z', to: '2026-10-01T23:59:59.999Z' }
+
+function row(id: string, status: string, tableId: string | null, tableName: string | null) {
+  return {
+    id,
+    restaurant_id: 'rest-1',
+    table_id: tableId,
+    customer_name: 'Ana',
+    customer_phone: '+40722000000',
+    customer_email: null,
+    party_size: 2,
+    special_requests: null,
+    starts_at: '2026-10-01T18:00:00.000Z',
+    ends_at: '2026-10-01T20:00:00.000Z',
+    status,
+    source: 'public',
+    reminder_sent_at: null,
+    confirmation_code: 'ABC123',
+    requested_zone: null,
+    created_at: '2026-10-01T10:00:00.000Z',
+    updated_at: '2026-10-01T10:00:00.000Z',
+    table: tableId && tableName ? { id: tableId, name: tableName, seats: 4, zone: null } : null,
+  }
+}
+
+function listQueryCount(): number {
+  return h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'gte')).length
+}
+
+function mount() {
+  return renderHook(() => useReservations('rest-1', DAY))
+}
+
+type View = ReturnType<typeof mount>
+const byId = (view: View, id: string) => view.result.current.reservations.find((r) => r.id === id)
+
+beforeEach(() => {
+  h.state.listRows = [row('A', 'confirmed', 't1', 'Masa 1'), row('B', 'confirmed', 't3', 'Masa 3')]
+  h.state.holdLists = false
+  h.state.singleRow = null
+  h.state.updateError = null
+  h.state.overlapRows = []
+  h.state.queries = []
+  h.state.handler = null
+  h.seatRpc.mockReset()
+})
+
+/** B marcat `no_show` prin realtime (table_id neschimbat → merge in-place). */
+function emitBNoShow() {
+  const handler = h.state.handler
+  if (!handler) throw new Error('canalul nu are handler')
+  act(() => handler({ eventType: 'UPDATE', new: { id: 'B', status: 'no_show', table_id: 't3' }, old: {} }))
+}
+
+describe('useReservations.seat — reconcilierea', () => {
+  it('USR1 după așezarea pe altă masă, rândul arată numele mesei NOI (re-citire cu join)', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    expect(byId(view, 'A')?.table?.name).toBe('Masa 1')
+
+    h.seatRpc.mockResolvedValue(undefined)
+    h.state.singleRow = row('A', 'seated', 't2', 'Masa 2')
+    await act(async () => {
+      await view.result.current.seat('A', 't2')
+    })
+
+    expect(h.seatRpc).toHaveBeenCalledWith('A', 't2')
+    expect(byId(view, 'A')?.status).toBe('seated')
+    expect(byId(view, 'A')?.table_id).toBe('t2')
+    expect(byId(view, 'A')?.table?.name).toBe('Masa 2')
+  })
+
+  it('USR2 eșecul așezării readuce doar rândul lui A; B rămâne no_show; se reconciliază', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'B')).toBeDefined())
+
+    let reject: (e: unknown) => void = () => undefined
+    h.seatRpc.mockImplementation(
+      () =>
+        new Promise<void>((_res, rej) => {
+          reject = rej
+        }),
+    )
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = view.result.current.seat('A', 't2')
+    })
+    expect(byId(view, 'A')?.status).toBe('seated')
+
+    emitBNoShow()
+    expect(byId(view, 'B')?.status).toBe('no_show')
+
+    h.state.holdLists = true
+    const before = listQueryCount()
+    await act(async () => {
+      reject(new Error('table_unavailable'))
+      await expect(pending).rejects.toThrow('table_unavailable')
+    })
+
+    expect(byId(view, 'A')?.status).toBe('confirmed')
+    expect(byId(view, 'A')?.table_id).toBe('t1')
+    expect(byId(view, 'A')?.table?.name).toBe('Masa 1')
+    expect(byId(view, 'B')?.status).toBe('no_show')
+    expect(listQueryCount()).toBe(before + 1)
+  })
+
+  it('USR3 updateStatus eșuat readuce doar rândul atins', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'B')).toBeDefined())
+
+    h.state.updateError = { message: 'boom' }
+    // Hook-ul capturează lista la apel; B se schimbă între apel și răspuns.
+    let call: Promise<void> = Promise.resolve()
+    act(() => {
+      call = view.result.current.updateStatus('A', 'completed')
+    })
+    emitBNoShow()
+    await act(async () => {
+      await expect(call).rejects.toThrow('boom')
+    })
+
+    expect(byId(view, 'A')?.status).toBe('confirmed')
+    expect(byId(view, 'B')?.status).toBe('no_show')
+  })
+})
+
+describe('useSeatConflictRows', () => {
+  it('USR4 interogarea caută suprapunerea cu fereastra, nu ziua de start', async () => {
+    const overnight = {
+      ...row('Y', 'confirmed', 't9', 'Masa 9'),
+      starts_at: '2026-09-30T23:30:00.000Z',
+      ends_at: '2026-10-01T01:00:00.000Z',
+    }
+    h.state.overlapRows = [overnight]
+    const { result } = renderHook(() => useSeatConflictRows('rest-1', DAY, 1))
+    await waitFor(() => expect(result.current.map((r) => r.id)).toEqual(['Y']))
+
+    const q = h.state.queries.find((c: Call[]) => c.some((x: Call) => x.method === 'gt'))
+    expect(q).toBeDefined()
+    const args = (m: string) => q?.filter((c: Call) => c.method === m).map((c: Call) => c.args)
+    expect(args('lt')).toEqual([['starts_at', DAY.to]])
+    expect(args('gt')).toEqual([['ends_at', DAY.from]])
+    expect(args('gte')).toEqual([])
+    expect(args('not')).toEqual([
+      ['table_id', 'is', null],
+      ['status', 'in', '(cancelled,no_show,expired)'],
+    ])
+
+    // Control pozitiv: fără fereastră nu pleacă nicio interogare.
+    h.state.queries = []
+    const none = renderHook(() => useSeatConflictRows('rest-1', null, 1))
+    await waitFor(() => expect(none.result.current).toEqual([]))
+    expect(h.state.queries).toHaveLength(0)
+  })
+})
