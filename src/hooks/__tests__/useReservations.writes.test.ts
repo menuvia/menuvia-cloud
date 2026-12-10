@@ -565,6 +565,61 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     expect(view.result.current.reservations.map((r) => r.id)).toEqual(['y1'])
   })
 
+  it('UW13: o scriere din generația veche (X→Y→X) nu atinge numărătoarea unei scrieri noi pe același rând', async () => {
+    const view = renderHook(({ rid }: { rid: string }) => useReservations(rid, RANGE), {
+      initialProps: { rid: 'rest-1' },
+    })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r1']))
+    const g1 = gated()
+    const g2 = gated()
+    h.state.writeGates = [g1.gate, g2.gate]
+    h.state.writeResults = [
+      { data: [{ id: 'r1' }], error: null },
+      { data: [{ id: 'r1' }], error: null },
+    ]
+    const w: { a: Promise<void> | null; b: Promise<void> | null } = { a: null, b: null }
+    // A pornește pe R în X.
+    act(() => {
+      w.a = view.result.current.updateStatus('r1', 'confirmed')
+    })
+    // X → Y → X cât A e în zbor.
+    h.state.listRows = [{ ...row('y1'), restaurant_id: 'rest-2' }]
+    view.rerender({ rid: 'rest-2' })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['y1']))
+    h.state.listRows = [row('r1')]
+    view.rerender({ rid: 'rest-1' })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r1']))
+    // B pornește pe același R, în generația nouă.
+    act(() => {
+      w.b = view.result.current.updateStatus('r1', 'seated')
+    })
+    // A (generația veche) se termină cât B e încă în zbor.
+    const ea = await settle(w.a, g1.release)
+    expect(ea).toBeNull()
+
+    // Un INSERT realtime pe R cât B e în zbor; re-citirea lui întoarce valoarea
+    // de DINAINTEA lui B. Cu B încă în zbor rezultatul trebuie AMÂNAT (rândul
+    // rămâne pe patch-ul lui B). Cu A decrementând numărătoarea lui B, nu mai
+    // era amânat și rândul sărea înapoi la `confirmed`.
+    h.state.singleRow = { ...row('r1'), status: 'confirmed' }
+    act(() => {
+      h.state.rtHandler?.({ eventType: 'INSERT', new: { id: 'r1' }, old: null })
+    })
+    await waitFor(() => expect(h.state.singleReads).toBe(1))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(statusOf(view)).toBe('seated')
+
+    // Control pozitiv: după B, re-citirea amânată rulează din nou și rândul
+    // poartă valoarea serverului.
+    h.state.singleRow = { ...row('r1'), status: 'seated' }
+    const eb = await settle(w.b, g2.release)
+    expect(eb).toBeNull()
+    await waitFor(() => expect(h.state.singleReads).toBe(2))
+    await waitFor(() => expect(statusOf(view)).toBe('seated'))
+  })
+
   it('UW8: valoare autoritară egală cu cea optimistă sosită pe realtime → fără rollback', async () => {
     const view = await mounted()
     const g = gated()

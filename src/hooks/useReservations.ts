@@ -313,6 +313,11 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   const writeOptimistic = useCallback(
     async (id: string, patch: Partial<Reservation>) => {
       const token = ++writeTokenRef.current
+      // Registrul și numărătoarea sunt golite la comutarea restaurantului; o
+      // scriere pornită înainte de comutare NU are voie să atingă intrările
+      // create după (X→Y→X: ar decrementa numărătoarea unei scrieri noi pe
+      // același rând și re-citirea ei n-ar mai fi amânată, UW13).
+      const gen = restaurantGenRef.current
       startOptimisticFlight(flightsRef.current, id)
       beginOptimisticWrite(
         optimisticRef.current,
@@ -324,11 +329,13 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       try {
         await updateReservationRow(id, patch)
       } catch (e) {
+        if (gen !== restaurantGenRef.current) throw e
         const base = settleOptimisticWrite(optimisticRef.current, id, token, patch, false)
         if (base) setReservations((p) => revertOptimisticRow(p, id, base, patch))
         if (endOptimisticFlight(flightsRef.current, id, base !== null)) rereadRow(id)
         throw e
       }
+      if (gen !== restaurantGenRef.current) return
       settleOptimisticWrite(optimisticRef.current, id, token, patch, true)
       if (endOptimisticFlight(flightsRef.current, id, false)) rereadRow(id)
     },
