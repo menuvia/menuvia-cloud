@@ -45,7 +45,7 @@
 --      tranzacțional pe care un client NU îl poate seta: PostgREST nu expune
 --      `set_config` și execută o singură instrucțiune per cerere; iar un
 --      UPDATE direct al ospătarului cu masă schimbată e respins exact ca
---      înainte (SR4).
+--      înainte (SR2/SR7).
 --
 -- Neatins: politicile pe `reservations` (073/143/297), EXCLUDE-ul 121/289,
 -- trigger-ul de tenant 128. Owner/manager își păstrează UPDATE-ul direct.
