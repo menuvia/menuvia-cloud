@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { pickAllowed } from '../lib/sanitize'
 import { playSound } from '../lib/utils'
-import { buildStaleReservationsFilter, revertOptimisticRow } from '../lib/reservations'
+import {
+  beginOptimisticWrite,
+  buildStaleReservationsFilter,
+  revertOptimisticRow,
+  settleOptimisticWrite,
+  type OptimisticLedger,
+} from '../lib/reservations'
 import { zeroRowsAsDenied } from '../lib/userMessages'
 import { reservationDayRange, reservationPresets } from '../lib/reservationRanges'
 
@@ -99,6 +105,11 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   // fetch-uri în zbor; fără token, răspunsul VECHI ar putea ateriza ultimul și
   // afișa rezervările altui restaurant/interval.
   const fetchSeqRef = useRef(0)
+  // Scrierile optimiste în zbor, pe rând (vezi `beginOptimisticWrite`): cine
+  // are voie să facă rollback și la ce valoare AUTORITARĂ. Orice valoare de la
+  // server care atinge rândul (realtime, re-citire, fetch) invalidează intrarea.
+  const optimisticRef = useRef<OptimisticLedger<Reservation>>(new Map())
+  const writeTokenRef = useRef(0)
 
   const fetchReservations = useCallback(async () => {
     if (!restaurantId) {
@@ -117,6 +128,8 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       .lte('starts_at', range.to)
       .order('starts_at', { ascending: true })
     if (seq !== fetchSeqRef.current) return
+    // Lista vine acum de la server: nicio scriere în zbor nu mai are ce restaura.
+    optimisticRef.current.clear()
     if (e) {
       setError(e.message)
       setReservations([])
@@ -160,6 +173,12 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
           filter: `restaurant_id=eq.${restaurantId}`,
         },
         (payload) => {
+          // Valoare autoritară pe rând → scrierile optimiste în zbor pe el își
+          // pierd dreptul la rollback (fără id, refetch-ul integral golește tot).
+          const touchedId =
+            (payload.new as { id?: string } | null)?.id ??
+            (payload.old as { id?: string } | null)?.id
+          if (touchedId) optimisticRef.current.delete(touchedId)
           // Sunet DOAR pentru rezervare cu adevărat nouă: INSERT și ID
           // necunoscut. Evită beep retroactiv pe replay/catch-up și pe
           // INSERT-uri care ne-au ajuns deja prin fetch.
@@ -217,6 +236,9 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
                 return
               }
               const { from, to } = rangeRef.current
+              // Re-citirea e și ea autoritară (o scriere pornită între eveniment
+              // și sosirea ei și-a luat linia de bază din rândul vechi).
+              optimisticRef.current.delete(id)
               setReservations((prev) => {
                 const without = prev.filter((r) => r.id !== id)
                 const f = fresh as Reservation | null
@@ -237,22 +259,36 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     }
   }, [restaurantId])
 
-  const updateStatus = useCallback(
-    async (id: string, status: ReservationStatus) => {
-      const before = reservations.find((r) => r.id === id)
-      const seq = fetchSeqRef.current
-      setReservations((p) => p.map((r) => (r.id === id ? { ...r, status } : r)))
+  // Scriere optimistă cu rollback pe rând. Doar scrierea care e ÎNCĂ
+  // proprietara rândului (ultima pornită, fără valoare autoritară sosită între
+  // timp) restaurează, iar restaurează linia de bază AUTORITARĂ din registru —
+  // nu valoarea văzută la pornire, care putea fi patch-ul altei scrieri în zbor.
+  // Eroarea ajunge mereu la apelant.
+  const writeOptimistic = useCallback(
+    async (id: string, patch: Partial<Reservation>) => {
+      const token = ++writeTokenRef.current
+      beginOptimisticWrite(
+        optimisticRef.current,
+        reservations.find((r) => r.id === id),
+        patch,
+        token,
+      )
+      setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
       try {
-        await updateReservationRow(id, { status })
+        await updateReservationRow(id, patch)
       } catch (e) {
-        // Alt restaurant/interval încărcat între timp → lista e mai nouă; nu o atingem.
-        if (before && seq === fetchSeqRef.current) {
-          setReservations((p) => revertOptimisticRow(p, id, { status: before.status }, { status }))
-        }
+        const base = settleOptimisticWrite(optimisticRef.current, id, token, patch, false)
+        if (base) setReservations((p) => revertOptimisticRow(p, id, base, patch))
         throw e
       }
+      settleOptimisticWrite(optimisticRef.current, id, token, patch, true)
     },
     [reservations],
+  )
+
+  const updateStatus = useCallback(
+    (id: string, status: ReservationStatus) => writeOptimistic(id, { status }),
+    [writeOptimistic],
   )
 
   const assignTable = useCallback(
@@ -270,27 +306,9 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   const seat = useCallback(
     async (id: string, tableId: string) => {
       if (!tableId) throw new Error('Masă obligatorie pentru a marca rezervarea ca așezată')
-      const patch = { status: 'seated' as ReservationStatus, table_id: tableId }
-      const before = reservations.find((r) => r.id === id)
-      const seq = fetchSeqRef.current
-      setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
-      try {
-        await updateReservationRow(id, patch)
-      } catch (e) {
-        if (before && seq === fetchSeqRef.current) {
-          setReservations((p) =>
-            revertOptimisticRow(
-              p,
-              id,
-              { status: before.status, table_id: before.table_id },
-              patch,
-            ),
-          )
-        }
-        throw e
-      }
+      await writeOptimistic(id, { status: 'seated', table_id: tableId })
     },
-    [reservations],
+    [writeOptimistic],
   )
 
   return {

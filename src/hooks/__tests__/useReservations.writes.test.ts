@@ -25,6 +25,26 @@
 //       realtime/fetch) → rollback-ul NU îl readuce la starea veche; rândul încă
 //       optimist revine. [PICĂ pe un rollback care nu verifică valorile
 //       optimiste: `pending` peste `cancelled`]
+//
+// Proprietatea rollback-ului, pe rând (a doua recenzie CodeRabbit pe #429):
+//   UW7 două scrieri suprapuse pe același rând (Confirmă, apoi Așezat după
+//       randare), ambele refuzate în ordinea cererilor → rândul revine la
+//       `pending` (valoarea din bază), nu la `confirmed`. [PICĂ pe linia de bază
+//       luată din rândul vizibil la pornire: a doua scriere captura patch-ul
+//       optimist al primei și readucea `confirmed`]
+//   UW8 un eveniment realtime înlocuiește rândul cu o valoare AUTORITARĂ egală
+//       cu cea optimistă (`confirmed` de la alt membru al staff-ului) → refuzul
+//       scrierii fondatorului NU mai readuce `pending`; eroarea tot ajunge la
+//       apelant. [PICĂ pe un rollback decis doar prin egalitatea valorilor
+//       (`revertOptimisticRow` fără registru) sau pe un handler realtime care nu
+//       invalidează intrarea din registru]
+//   Control pozitiv pentru ambele: UW1/UW4 (o singură scriere refuzată, fără
+//   nimic sosit între timp → rollback) — un registru care nu restaurează
+//   niciodată le face să pice.
+//   UW9 registrul pur: doar scrierea curentă restaurează; o scriere mai veche
+//       reușită mută linia de bază; o scriere anterioară invalidării nu atinge
+//       intrarea nouă. [PICĂ pe `cur.base = …patch` scos, pe garda `token <
+//       since` scoasă sau pe rollback permis unei scrieri vechi]
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -59,6 +79,10 @@ const h = vi.hoisted(() => {
     writes: [] as Call[][],
     // Când e setat, scrierea rămâne „în zbor” până la rezolvarea porții.
     writeGate: null as Promise<void> | null,
+    // Porți per scriere, consumate în ordinea apelurilor (au prioritate).
+    writeGates: [] as Promise<void>[],
+    // Handler-ul realtime înregistrat de hook (pentru a injecta evenimente).
+    rtHandler: null as ((payload: unknown) => void) | null,
   }
   function makeBuilder(): Builder {
     const calls: Call[] = []
@@ -81,7 +105,7 @@ const h = vi.hoisted(() => {
         const res: QueryResult = isWrite
           ? { data: state.writeResult.data, error: state.writeResult.error }
           : { data: state.listRows, error: null }
-        const gate = isWrite ? state.writeGate : null
+        const gate = isWrite ? (state.writeGates.shift() ?? state.writeGate) : null
         return (gate ?? Promise.resolve())
           .then(() => res)
           .then(onFulfilled, onRejected)
@@ -92,7 +116,13 @@ const h = vi.hoisted(() => {
   const supabase = {
     from: () => makeBuilder(),
     channel: (): FakeChannel => {
-      const ch: FakeChannel = { on: () => ch, subscribe: () => ch }
+      const ch: FakeChannel = {
+        on: (_event, _filter, cb) => {
+          state.rtHandler = cb
+          return ch
+        },
+        subscribe: () => ch,
+      }
       return ch
     },
     removeChannel: () => Promise.resolve('ok'),
@@ -103,7 +133,12 @@ const h = vi.hoisted(() => {
 vi.mock('../../lib/supabase', () => ({ supabase: h.supabase }))
 
 import { useReservations, type DateRange } from '../useReservations'
-import { revertOptimisticRow } from '../../lib/reservations'
+import {
+  beginOptimisticWrite,
+  revertOptimisticRow,
+  settleOptimisticWrite,
+  type OptimisticLedger,
+} from '../../lib/reservations'
 
 const RANGE: DateRange = { from: '2026-10-01T00:00:00.000Z', to: '2026-10-01T23:59:59.999Z' }
 
@@ -135,6 +170,8 @@ beforeEach(() => {
   h.state.writeResult = { data: [], error: null }
   h.state.writes = []
   h.state.writeGate = null
+  h.state.writeGates = []
+  h.state.rtHandler = null
 })
 
 async function mounted() {
@@ -296,5 +333,126 @@ describe('revertOptimisticRow — doar rândul încă optimist revine', () => {
     expect(revertOptimisticRow(other, 'r1', { status: 'pending' }, { status: 'confirmed' })).toBe(
       other,
     )
+  })
+})
+
+function gated(): { gate: Promise<void>; release: () => void } {
+  const out: { gate: Promise<void>; release: () => void } = {
+    gate: Promise.resolve(),
+    release: () => undefined,
+  }
+  out.gate = new Promise<void>((res) => {
+    out.release = res
+  })
+  return out
+}
+
+async function settle(p: Promise<void> | null, release: () => void): Promise<unknown> {
+  let caught: unknown = null
+  await act(async () => {
+    release()
+    try {
+      await p
+    } catch (e) {
+      caught = e
+    }
+  })
+  return caught
+}
+
+describe('useReservations — rollback-ul e al scrierii care deține rândul', () => {
+  it('UW7: Confirmă apoi Așezat, ambele refuzate în ordine → revine la valoarea din bază', async () => {
+    const view = await mounted()
+    const g1 = gated()
+    const g2 = gated()
+    h.state.writeGates = [g1.gate, g2.gate]
+    const w: { a: Promise<void> | null; b: Promise<void> | null } = { a: null, b: null }
+    act(() => {
+      w.a = view.result.current.updateStatus('r1', 'confirmed')
+    })
+    expect(statusOf(view)).toBe('confirmed')
+    // A doua scriere pornește DUPĂ randare: closure-ul vede rândul optimist.
+    act(() => {
+      w.b = view.result.current.updateStatus('r1', 'seated')
+    })
+    expect(statusOf(view)).toBe('seated')
+
+    const e1 = await settle(w.a, g1.release)
+    expect((e1 as { code?: string } | null)?.code).toBe('42501')
+    // Prima refuzată NU mai e proprietara rândului: a doua e încă în zbor.
+    expect(statusOf(view)).toBe('seated')
+
+    const e2 = await settle(w.b, g2.release)
+    expect((e2 as { code?: string } | null)?.code).toBe('42501')
+    expect(statusOf(view)).toBe('pending')
+  })
+
+  it('UW8: valoare autoritară egală cu cea optimistă sosită pe realtime → fără rollback', async () => {
+    const view = await mounted()
+    const g = gated()
+    h.state.writeGates = [g.gate]
+    const w: { a: Promise<void> | null } = { a: null }
+    act(() => {
+      w.a = view.result.current.updateStatus('r1', 'confirmed')
+    })
+    expect(statusOf(view)).toBe('confirmed')
+    // Alt membru al staff-ului confirmă rezervarea; evenimentul sosește înaintea
+    // refuzului scrierii fondatorului.
+    act(() => {
+      h.state.rtHandler?.({
+        eventType: 'UPDATE',
+        new: { ...row('r1'), status: 'confirmed', updated_at: '2026-10-01T12:00:00.000Z' },
+        old: { id: 'r1' },
+      })
+    })
+    expect(h.state.rtHandler).not.toBeNull()
+    const e = await settle(w.a, g.release)
+    expect((e as { code?: string } | null)?.code).toBe('42501')
+    expect(statusOf(view)).toBe('confirmed')
+  })
+})
+
+describe('registrul scrierilor optimiste (pur)', () => {
+  type R = { id: string; status: string; table_id: string | null }
+  const r1: R = { id: 'r1', status: 'pending', table_id: null }
+
+  it('UW9: proprietate, bază mutată de o reușită veche, scriere anterioară invalidării', () => {
+    // Doar scrierea curentă restaurează, la baza autoritară.
+    const l1: OptimisticLedger<R> = new Map()
+    beginOptimisticWrite(l1, r1, { status: 'confirmed' }, 1)
+    beginOptimisticWrite(l1, { ...r1, status: 'confirmed' }, { status: 'seated', table_id: 't1' }, 2)
+    expect(settleOptimisticWrite(l1, 'r1', 1, { status: 'confirmed' }, false)).toBeNull()
+    expect(settleOptimisticWrite(l1, 'r1', 2, { status: 'seated', table_id: 't1' }, false)).toEqual({
+      status: 'pending',
+      table_id: null,
+    })
+    expect(l1.size).toBe(0)
+
+    // O scriere mai veche REUȘITĂ mută baza: refuzul celei noi revine la ea.
+    const l2: OptimisticLedger<R> = new Map()
+    beginOptimisticWrite(l2, r1, { status: 'confirmed' }, 1)
+    beginOptimisticWrite(l2, { ...r1, status: 'confirmed' }, { status: 'seated' }, 2)
+    expect(settleOptimisticWrite(l2, 'r1', 1, { status: 'confirmed' }, true)).toBeNull()
+    expect(settleOptimisticWrite(l2, 'r1', 2, { status: 'seated' }, false)).toEqual({
+      status: 'confirmed',
+    })
+
+    // Intrare invalidată (realtime) și recreată: scrierea de dinainte nu o atinge.
+    const l3: OptimisticLedger<R> = new Map()
+    beginOptimisticWrite(l3, r1, { status: 'confirmed' }, 1)
+    l3.delete('r1')
+    beginOptimisticWrite(l3, { ...r1, status: 'confirmed' }, { status: 'seated' }, 2)
+    expect(settleOptimisticWrite(l3, 'r1', 1, { status: 'confirmed' }, true)).toBeNull()
+    expect(l3.get('r1')?.base).toEqual({ status: 'confirmed' })
+
+    // Control pozitiv: o singură scriere refuzată restaurează; reușita golește.
+    const l4: OptimisticLedger<R> = new Map()
+    beginOptimisticWrite(l4, r1, { status: 'cancelled' }, 7)
+    expect(settleOptimisticWrite(l4, 'r1', 7, { status: 'cancelled' }, false)).toEqual({
+      status: 'pending',
+    })
+    beginOptimisticWrite(l4, r1, { status: 'cancelled' }, 8)
+    expect(settleOptimisticWrite(l4, 'r1', 8, { status: 'cancelled' }, true)).toBeNull()
+    expect(l4.size).toBe(0)
   })
 })
