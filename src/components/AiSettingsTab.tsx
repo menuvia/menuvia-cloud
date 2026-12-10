@@ -478,7 +478,7 @@ export default function AiSettingsTab({
           role="alert"
           style={{
             background: msg.kind === 'ok' ? D.greenA : D.redA,
-            border: `1px solid ${msg.kind === 'ok' ? D.green : D.red}44`,
+            border: `1px solid ${msg.kind === 'ok' ? D.greenBorder : D.redBorder}`,
             color: msg.kind === 'ok' ? D.green : D.red,
             borderRadius: 9,
             padding: '11px 14px',

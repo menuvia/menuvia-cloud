@@ -24,9 +24,12 @@
 //   HX3  registrul e ONEST: fiecare scutire există și chiar conține culori hex
 //        (o scutire care nu mai acoperă nimic pică — tiparul PR2/DC1b), iar
 //        niciun fișier migrat nu e scutit.
-//   HX4  sufixele de alfa pe token nu cresc peste ALPHA_CEILING (110 → 81).
+//   HX4  sufixele de alfa pe token nu cresc peste ALPHA_CEILING (110 → 81 → 0,
+//        PR #439: toate locurile reparate). La plafon 0 anti-vacuitatea e
+//        controlul pozitiv HX0 (un „total > 0" ar cere un sufix INVALID viu).
 //        Mutația care îl pică: `border: \`1px solid ${D.amber}55\`` nou în
-//        orice fișier din panou.
+//        orice fișier din panou. Clichetul pe tot src/ e IA4
+//        (src/lib/__tests__/invalidAlpha.test.ts).
 //   HX5  culorile scrise ca funcție — `rgba()`/`rgb()`/`hsl()`/`hsla()` — din
 //        panou, FĂRĂ fișierele din EXEMPT, nu cresc peste FN_COLOR_CEILING
 //        (înghețat la 199, recenzia #336: 200 → 199 cu toast-ul local scos din
@@ -45,7 +48,7 @@ const path = require('node:path')
 const { ROOT, uiFiles, read, hexColors, fnColors, alphaSuffixes } = require('./helpers/uiSourceScan')
 
 const HEX_CEILING = 191
-const ALPHA_CEILING = 81
+const ALPHA_CEILING = 0
 const FN_COLOR_CEILING = 199
 
 // Scutiri PE FIȘIER, fiecare cu motivul ei. Meniul oaspetelui are paleta lui
@@ -174,7 +177,6 @@ describe('clichet: culorile panoului vin din token-urile D', () => {
 
   it(`HX4 sufixele de alfa lipite de token (CSS invalid) nu cresc peste ${ALPHA_CEILING}`, () => {
     const total = uiFiles().reduce((s, f) => s + alphaSuffixes(read(f)).length, 0)
-    assert.ok(total > 0, 'anti-vacuitate: scannerul nu mai vede niciun sufix de alfa')
     assert.ok(
       total <= ALPHA_CEILING,
       `${total} sufixe de alfa pe token (plafon ${ALPHA_CEILING}): \`\${D.gold}44\` dă ` +

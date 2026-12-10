@@ -24,6 +24,7 @@ import { createTapGuard } from '../lib/tapGuard'
 import { waiterForwardStep } from '../lib/waiterSteps'
 import type { Order, PaymentMethod, OrderConfirmationPayload } from '../lib/orders'
 import { D } from '../lib/constants'
+import { alpha } from '../lib/alpha'
 import { playSound } from '../lib/utils'
 import { useInView, revealStyle } from '../lib/motion'
 import type { ReactNode } from 'react'
@@ -116,7 +117,7 @@ function SectionHeading({
       </span>
       <span
         style={{
-          background: `${color}1F`,
+          background: alpha(color, 12),
           color,
           borderRadius: 20,
           padding: '1px 8px',

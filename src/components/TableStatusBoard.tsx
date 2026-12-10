@@ -11,6 +11,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode, type CSSProperties } from 'react'
 import { D } from '../lib/constants'
+import { alpha } from '../lib/alpha'
 import { Icon } from './ui/Icon'
 import { EmptyState } from './ui/EmptyState'
 import type { IconName } from './ui/Icon'
@@ -99,7 +100,7 @@ const BoardTableCard = memo(function BoardTableCard({
     <div
       style={{
         background: D.s2,
-        border: `1px solid ${occupied ? meta.color + '55' : D.border}`,
+        border: `1px solid ${occupied ? alpha(meta.color, 33) : D.border}`,
         borderRadius: 14,
         padding: 16,
         display: 'flex',
@@ -135,7 +136,7 @@ const BoardTableCard = memo(function BoardTableCard({
             display: 'inline-flex',
             alignItems: 'center',
             gap: 4,
-            background: meta.color + '1F',
+            background: alpha(meta.color, 12),
             color: meta.color,
             borderRadius: 20,
             padding: '2px 9px',

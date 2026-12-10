@@ -1053,7 +1053,7 @@ function OrderCardInner({
             cursor: 'pointer',
             textAlign: 'left',
             textDecoration: 'underline',
-            textDecorationColor: `${D.t3}66`,
+            textDecorationColor: alpha(D.t3, 40),
             textUnderlineOffset: 3,
           }}
         >

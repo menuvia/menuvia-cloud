@@ -1004,7 +1004,7 @@ export default function FloorPlanEditor({
               // modul 'select'.
               touchAction: tool !== 'select' && !live ? 'none' : undefined,
               background: showGrid
-                ? `linear-gradient(${D.t1}04 1px, transparent 1px), linear-gradient(90deg, ${D.t1}04 1px, transparent 1px), ${D.bg}`
+                ? `linear-gradient(${alpha(D.t1, 2)} 1px, transparent 1px), linear-gradient(90deg, ${alpha(D.t1, 2)} 1px, transparent 1px), ${D.bg}`
                 : D.bg,
               backgroundSize: showGrid ? `${GRID}px ${GRID}px` : undefined,
             }}
@@ -1208,7 +1208,7 @@ export default function FloorPlanEditor({
                     width: t.w,
                     height: t.h,
                     borderRadius: t.shape === 'round' ? '50%' : t.shape === 'square' ? 10 : 8,
-                    background: live ? st.bg + '18' : isSel ? D.goldA : `${D.t1}06`,
+                    background: live ? alpha(st.bg, 9) : isSel ? D.goldA : alpha(D.t1, 2),
                     border: `2px solid ${live ? st.bg : isSel ? D.gold : D.border}`,
                     boxShadow: live ? st.glow : isSel ? `0 0 14px ${D.goldA}` : 'none',
                     display: 'flex',

@@ -20,15 +20,30 @@ import { D } from '../constants'
 const ROOT = process.cwd()
 const SRC = resolve(ROOT, 'src')
 
+// Numele tokenilor pot conține cifre (`D.t1`, `D.s2`): `[A-Za-z]+` era ORB la ei.
 const PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = [
-  // `${D.gold}55`, `${ D.red }1A`, `${D.x}CC00` …
-  { name: 'template', re: /\$\{\s*(?<![\w.$])D\.[A-Za-z]+\s*\}[0-9a-fA-F]{2,8}(?!\w)/g },
-  // D.gold + '44', D.red+"0d", D.x + `55`
-  { name: 'concat', re: /(?<![\w.$])D\.[A-Za-z]+\s*\+\s*(['"`])[0-9a-fA-F]{2,8}\1/g },
+  // `${D.gold}55`, `${ D.red }1A`, `${D.t1}04`, și orice interpolare care
+  // CONȚINE un token: `${ok ? D.green : D.red}44`.
+  {
+    name: 'template',
+    re: /\$\{[^{}`]*(?<![\w.$])D\.[A-Za-z][A-Za-z0-9_]*[^{}`]*\}[0-9a-fA-F]{2,8}(?!\w)/g,
+  },
+  // D.gold + '44', D.red+"0d", D.x + `55`, inclusiv rupt pe două linii.
+  { name: 'concat', re: /(?<![\w.$])D\.[A-Za-z][A-Za-z0-9_]*\s*\+\s*(['"`])[0-9a-fA-F]{2,8}\1/g },
 ]
 
 // Ideal gol. O intrare nouă cere un motiv real (ex. un token care NU e culoare).
 const ALLOWED: ReadonlyArray<{ hit: string; reason: string }> = []
+
+// Un `/` deschide un literal regex (nu o împărțire) după un operator, o
+// paranteză/acoladă deschisă, o virgulă, un `;` sau un cuvânt-cheie de expresie.
+// `<` NU e în listă: în JSX `</div>` ar fi citit drept regex.
+function regexAllowed(before: string): boolean {
+  const t = before.trimEnd()
+  if (t === '') return true
+  if (/[(,=:[!&|?{};+\-*%~^]$/.test(t)) return true
+  return /(?:^|[^\w$.])(?:return|typeof|case|in|of|void|delete|throw|new)$/.test(t)
+}
 
 // Elimină comentariile `//` și `/* */`, păstrând șirurile și template
 // literal-urile (inclusiv `${…}` imbricate). Liniile se păstrează, ca
@@ -60,7 +75,23 @@ function stripComments(src: string): string {
       }
       continue
     }
-    if (c === '/' && n === '/') {
+    if (c === '/' && n !== '/' && n !== '*' && regexAllowed(out)) {
+      // Literal regex (`/^https?:\/\//`): `//` din el NU e comentariu.
+      out += c
+      i++
+      let inClass = false
+      while (i < src.length && src[i] !== '\n') {
+        const ch = src[i]
+        out += ch
+        i++
+        if (ch === '\\') {
+          out += src[i] ?? ''
+          i++
+        } else if (ch === '[') inClass = true
+        else if (ch === ']') inClass = false
+        else if (ch === '/' && !inClass) break
+      }
+    } else if (c === '/' && n === '/') {
       while (i < src.length && src[i] !== '\n') i++
     } else if (c === '/' && n === '*') {
       i += 2
@@ -104,14 +135,15 @@ function stripComments(src: string): string {
 }
 
 function findInvalidAlpha(src: string): Array<{ line: number; text: string }> {
+  // Pe tot textul, nu pe linii: o concatenare ruptă (`D.red +\n '44'`) e prinsă.
   const hits: Array<{ line: number; text: string }> = []
-  stripComments(src)
-    .split('\n')
-    .forEach((line, i) => {
-      for (const p of PATTERNS) {
-        for (const m of line.matchAll(p.re)) hits.push({ line: i + 1, text: m[0] })
-      }
-    })
+  const text = stripComments(src)
+  for (const p of PATTERNS) {
+    for (const m of text.matchAll(p.re)) {
+      const line = text.slice(0, m.index ?? 0).split('\n').length
+      hits.push({ line, text: m[0].replace(/\s+/g, ' ') })
+    }
+  }
   return hits
 }
 
@@ -157,6 +189,11 @@ describe('clichet: niciun sufix hex lipit de un token D.*', () => {
       "const c = D.red + '0d'",
       'const d = D.gold+"55"',
       'const e = `${x ? `${D.green}55` : D.border}`',
+      'const f = `linear-gradient(${D.t1}04 1px, transparent 1px)`',
+      "const g = D.s2 + '1F'",
+      "const h = `1px solid ${ok ? D.green : D.red}44`",
+      "const i = D.red +\n  '44'",
+      "const j = /^https?:\\/\\//.test(u) ? `${D.red}44` : ''",
     ]
     for (const s of bad) expect(findInvalidAlpha(s), s).toHaveLength(1)
     const good = [
@@ -167,6 +204,9 @@ describe('clichet: niciun sufix hex lipit de un token D.*', () => {
       '// explicație: `${D.red}44` era CSS invalid',
       '/* D.gold + \'44\' */ const e = D.goldBorder',
       "const f = 'https://x.ro' // ${D.red}11",
+      'const g = `${alpha(D.t1, 2)} 1px`',
+      'const h = `${a / b}px ${D.t1}`',
+      'const i = `${D.radius}px`',
     ]
     for (const s of good) expect(findInvalidAlpha(s), s).toEqual([])
   })
