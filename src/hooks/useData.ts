@@ -10,7 +10,8 @@ import {
 } from '../lib/sanitize'
 import { createRestaurant } from '../lib/restaurants'
 import { getFounderView } from '../lib/founder'
-import { zeroRowsAsDenied } from '../lib/userMessages'
+import { zeroRowsAsDenied, MSG_NO_PERMISSION } from '../lib/userMessages'
+import { chunkIds, bulkOutcomeError, type BulkResult } from '../lib/productBulk'
 import { setProductSoldOut, isMissingSoldOutRpc, type SoldOutSource } from '../lib/soldOut'
 
 export interface Restaurant {
@@ -344,8 +345,17 @@ export function useCategories(restaurantId: string | null) {
   // și suprascrie cu categoriile restaurantului precedent (fără realtime/polling
   // care să auto-corecteze, meniul greșit persistă până la un create/update).
   const loadSeqRef = useRef(0)
+  // Restaurantul ACTIV (sincronizat la fiecare randare). Guard-ul de secvență
+  // nu e de ajuns: o scriere pornită în A care se termină după comutarea pe B
+  // cheamă `load()`-ul capturat al lui A, care primește o secvență MAI NOUĂ și
+  // ar instala lista lui A sub B. Un load al cărui restaurant nu mai e cel
+  // activ se respinge ÎNAINTE de a lua secvența (altfel ar invalida load-ul
+  // în zbor al lui B) și din nou după răspuns.
+  const activeIdRef = useRef(restaurantId)
+  activeIdRef.current = restaurantId
 
   const load = useCallback(async () => {
+    if (restaurantId !== activeIdRef.current) return
     if (!restaurantId) {
       setCategories([])
       setLoading(false)
@@ -358,7 +368,7 @@ export function useCategories(restaurantId: string | null) {
       .select('*')
       .eq('restaurant_id', restaurantId)
       .order('display_order')
-    if (seq !== loadSeqRef.current) return
+    if (seq !== loadSeqRef.current || restaurantId !== activeIdRef.current) return
     if (err) {
       setError(err.message)
       setLoading(false)
@@ -411,8 +421,23 @@ export function useCategories(restaurantId: string | null) {
   // Lotul O5b (MENU-08): ordinea nouă apare IMEDIAT (o a doua apăsare pornește
   // de la ea, nu de la cea veche), se scriu doar rândurile care chiar își
   // schimbă poziția, iar un refuz RLS (0 rânduri, FĂRĂ eroare) nu mai arată
-  // „salvat” — orice eșec reîncarcă ordinea reală și întoarce eroarea.
+  // „salvat”.
+  // Lotul C4d — ROLLBACK, nu ordine pe jumătate: o mutare scrie DOUĂ rânduri
+  // (cererile pleacă în paralel, PostgREST n-are UPDATE cu valori diferite pe
+  // rând). Dacă una pică și cealaltă trece, baza rămânea cu ordinea pe
+  // jumătate (două categorii pe aceeași poziție), iar reîncărcarea o arăta ca
+  // atare. Acum rândurile scrise se readuc la poziția veche, iar lista locală
+  // revine EXACT la ce era înainte de apăsare; doar dacă și readucerea pică se
+  // reîncarcă ordinea reală din server. Atomicitate reală (o tranzacție) ar
+  // cere un RPC — un upsert pe tot lotul ar re-crea o categorie ștearsă între
+  // timp de alt dispozitiv (INSERT-ul din ON CONFLICT) și ar rescrie numele.
   const reorder = async (ordered: Category[]): Promise<{ error: WriteDenied }> => {
+    const owner = restaurantId
+    // Ordinea de DINAINTE de apăsare, ca departajare la rollback: pozițiile
+    // pot fi egale în date reale (importul CSV / onboarding-ul nu garantează
+    // unicitatea), iar o sortare stabilă pe `display_order` singur ar păstra
+    // ordinea încercată lângă mesajul de eroare.
+    const prevIdx = new Map(categories.map((c, i) => [c.id, i] as const))
     setCategories(ordered.map((c, i) => ({ ...c, display_order: i })))
     const changed = ordered
       .map((c, i) => ({ id: c.id, from: c.display_order, to: i }))
@@ -422,12 +447,38 @@ export function useCategories(restaurantId: string | null) {
         supabase.from('categories').update({ display_order: x.to }).eq('id', x.id).select('id'),
       ),
     )
-    const denied = results.map((r) => zeroRowsAsDenied(r)).find((e) => e != null) ?? null
-    if (denied) {
-      await load()
-      return { error: denied }
-    }
-    return { error: null }
+    const outcomes = results.map((r) => zeroRowsAsDenied(r))
+    const denied = outcomes.find((e) => e != null) ?? null
+    if (!denied) return { error: null }
+    const written = changed.filter((_, i) => outcomes[i] == null)
+    const undo = await Promise.all(
+      written.map((x) =>
+        supabase.from('categories').update({ display_order: x.from }).eq('id', x.id).select('id'),
+      ),
+    )
+    if (undo.every((r) => zeroRowsAsDenied(r) == null)) {
+      // Se readuc DOAR pozițiile mutate, pe rândurile CURENTE: o categorie
+      // creată sau redenumită cât reordonarea era în zbor (reîncărcarea după
+      // create a adus-o deja în listă) rămâne. Înlocuirea cu instantaneul de
+      // dinainte de apăsare o făcea să dispară local, deși era salvată.
+      if (owner === activeIdRef.current) {
+        const from = new Map(changed.map((x) => [x.id, x.from] as const))
+        setCategories((cur) =>
+          cur
+            .map((c) => {
+              const pos = from.get(c.id)
+              return pos === undefined ? c : { ...c, display_order: pos }
+            })
+            .sort(
+              (a, b) =>
+                a.display_order - b.display_order ||
+                (prevIdx.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+                  (prevIdx.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+            ),
+        )
+      }
+    } else await load()
+    return { error: denied }
   }
 
   return { categories, loading, error, refetch: load, create, update, remove, reorder }
@@ -440,8 +491,15 @@ export function useProducts(restaurantId: string | null) {
   // Guard de secvență (ca useRestaurants/useCategories): răspunsul unui load()
   // vechi nu mai suprascrie produsele restaurantului curent la schimbare rapidă.
   const loadSeqRef = useRef(0)
+  // Restaurantul ACTIV — același tipar ca la useCategories: o acțiune în lot
+  // pornită în A și terminată după comutarea pe B nu mai instalează produsele
+  // lui A sub B (controalele pe un singur produs ar acționa apoi pe rândurile
+  // lui A prin id). Contorul lotului (`done`) rămâne al operației originale.
+  const activeIdRef = useRef(restaurantId)
+  activeIdRef.current = restaurantId
 
   const load = useCallback(async () => {
+    if (restaurantId !== activeIdRef.current) return
     if (!restaurantId) {
       setProducts([])
       setLoading(false)
@@ -457,7 +515,7 @@ export function useProducts(restaurantId: string | null) {
       // Departajare stabilă (MENU-10): produsele cu aceeași poziție (importul
       // CSV vechi le dădea tuturor 0) nu mai sar între încărcări.
       .order('name')
-    if (seq !== loadSeqRef.current) return
+    if (seq !== loadSeqRef.current || restaurantId !== activeIdRef.current) return
     if (err) {
       setError(err.message)
       setLoading(false)
@@ -592,6 +650,67 @@ export function useProducts(restaurantId: string | null) {
     return { error: denied }
   }
 
+  // Acțiunile în LOT (lotul C4e): activează/dezactivează, mută în categorie,
+  // șterge. Aceleași căi RLS ca acțiunile pe un singur produs (politica
+  // „products: admin write”, care include și partenerul cu acces acordat —
+  // mig 286), DOAR pe tabela `products`, deci suprafața partenerului nu se
+  // lărgește. Un UPDATE/DELETE per bucată de id-uri (`.in`), nu N cereri;
+  // bucățile pleacă pe rând și lotul se OPREȘTE la prima eroare a serverului
+  // (ex. plafonul de plan pe activare). Un refuz RLS nu dă eroare, ci mai
+  // puține rânduri — numărul scris se compară cu cel cerut. La final lista se
+  // reîncarcă din server: ce s-a aplicat parțial se vede așa cum e.
+  const runBulk = async (
+    ids: readonly string[],
+    write: (chunk: string[]) => PromiseLike<{
+      data: readonly unknown[] | null
+      error: { message: string; code?: string } | null
+    }>,
+  ): Promise<BulkResult> => {
+    let done = 0
+    let serverError: { message: string; code?: string } | null = null
+    for (const chunk of chunkIds(ids)) {
+      const r = await write(chunk)
+      if (r.error) {
+        serverError = r.error
+        break
+      }
+      done += r.data?.length ?? 0
+    }
+    if (ids.length > 0) await load()
+    return {
+      done,
+      requested: ids.length,
+      error: bulkOutcomeError(done, ids.length, serverError, MSG_NO_PERMISSION),
+    }
+  }
+  const bulkSetActive = (ids: readonly string[], active: boolean) =>
+    runBulk(ids, (chunk) =>
+      supabase
+        .from('products')
+        .update({ is_active: active })
+        .eq('restaurant_id', restaurantId)
+        .in('id', chunk)
+        .select('id'),
+    )
+  const bulkMove = (ids: readonly string[], categoryId: string | null) =>
+    runBulk(ids, (chunk) =>
+      supabase
+        .from('products')
+        .update({ category_id: categoryId })
+        .eq('restaurant_id', restaurantId)
+        .in('id', chunk)
+        .select('id'),
+    )
+  const bulkRemove = (ids: readonly string[]) =>
+    runBulk(ids, (chunk) =>
+      supabase
+        .from('products')
+        .delete()
+        .eq('restaurant_id', restaurantId)
+        .in('id', chunk)
+        .select('id'),
+    )
+
   return {
     products,
     loading,
@@ -605,5 +724,8 @@ export function useProducts(restaurantId: string | null) {
     toggleSoldOut,
     toggleDailySpecial,
     reorder,
+    bulkSetActive,
+    bulkMove,
+    bulkRemove,
   }
 }

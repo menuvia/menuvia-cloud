@@ -42,6 +42,9 @@ import { fillNodes } from '../i18n/fillNodes'
 import { productsNs } from '../i18n/ns/products'
 import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
+import { ProductThumb } from './_dashboard/ProductThumb'
+import { ProductBulkBar, ProductSelectBox, type BulkAction } from './_dashboard/ProductBulkBar'
+import { visibleSelection, toggleAllVisible, type BulkResult } from '../lib/productBulk'
 import type productsRo from '../i18n/ns/products/ro'
 
 const ProductsCsvImport = lazy(() => import('./ProductsCsvImport'))
@@ -2489,6 +2492,9 @@ export default function ProductsTab({
     toggleDailySpecial,
     reorder: reorderProducts,
     refetch: refetchProducts,
+    bulkSetActive,
+    bulkMove,
+    bulkRemove,
   } = useProducts(restaurantId)
   // Fereastra „Ordonează produsele” (lotul O5b, MENU-10).
   const [orderOpen, setOrderOpen] = useState(false)
@@ -2505,6 +2511,9 @@ export default function ProductsTab({
   // butonul respectiv cât timp requestul e pending, ca userul să nu dea click
   // de mai multe ori sau să rămână nesigur dacă a mers.
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  // Bifele acțiunilor în lot (lotul C4e) și acțiunea în zbor.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+  const [bulkBusy, setBulkBusy] = useState<BulkAction | null>(null)
   const [csvImportOpen, setCsvImportOpen] = useState(false)
   const [aiImportOpen, setAiImportOpen] = useState(false)
   const [aiBulkOpen, setAiBulkOpen] = useState(false)
@@ -2664,6 +2673,69 @@ export default function ProductsTab({
     } finally {
       setTogglingId(null)
     }
+  }
+
+  // ── Acțiuni în lot (lotul C4e) ────────────────────────────
+  // Ținta = bifele ∩ ce e AFIȘAT (lib/productBulk): un produs bifat și ascuns
+  // apoi de filtru/căutare nu se șterge/mută fără să-l vezi.
+  const bulkTargets = visibleSelection(selected, filtered)
+  const bulkAllSelected = filtered.length > 0 && bulkTargets.length === filtered.length
+  const toggleSelected = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  // Un singur drum pentru toate acțiunile: blochează bara, raportează succesul
+  // sau eroarea (cu „doar X din Y” pe un lot aplicat parțial — lista e deja
+  // reîncărcată din server, deci arată exact ce s-a aplicat) și scoate din
+  // selecție doar produsele țintite.
+  const runBulkAction = async (
+    kind: BulkAction,
+    run: (ids: string[]) => Promise<BulkResult>,
+    success: (n: number) => string,
+  ) => {
+    const ids = bulkTargets
+    if (ids.length === 0 || bulkBusy) return
+    setBulkBusy(kind)
+    try {
+      const r = await run(ids)
+      if (r.error) {
+        const why = describeProductError(r.error, tr, tc, t('bulk_err'))
+        toast(r.done > 0 ? `${t('bulk_partial', { done: r.done, total: r.requested })} ${why}` : why, 'error')
+      } else {
+        toast(success(r.done))
+      }
+      setSelected((prev) => {
+        const next = new Set(prev)
+        for (const id of ids) next.delete(id)
+        return next
+      })
+    } finally {
+      setBulkBusy(null)
+    }
+  }
+  const handleBulkDelete = async () => {
+    const n = bulkTargets.length
+    if (n === 0 || bulkBusy) return
+    const ok = await confirmDialog({
+      title: tp('bulk_deleteTitle', n),
+      description: t('bulk_deleteDesc'),
+      confirmLabel: tc.t('delete'),
+      cancelLabel: tc.t('cancel'),
+      destructive: true,
+    })
+    if (!ok) return
+    await runBulkAction('delete', bulkRemove, (k) => tp('bulk_doneDeleted', k))
+  }
+  const handleBulkMove = (categoryId: string) => {
+    const cat = catNameById.get(categoryId) ?? ''
+    void runBulkAction(
+      'move',
+      (ids) => bulkMove(ids, categoryId),
+      (k) => tp('bulk_doneMoved', k, { cat }),
+    )
   }
 
   // ── Mobile: card layout. Desktop: table grid ──────────────
@@ -2857,6 +2929,25 @@ export default function ProductsTab({
           )}
         </div>
       )}
+      {!loading && (
+        <ProductBulkBar
+          visibleCount={filtered.length}
+          selectedCount={bulkTargets.length}
+          allSelected={bulkAllSelected}
+          categories={categories}
+          busy={bulkBusy}
+          onToggleAll={() => setSelected((prev) => toggleAllVisible(prev, filtered))}
+          onClear={() => setSelected(new Set())}
+          onActivate={() =>
+            void runBulkAction('activate', (ids) => bulkSetActive(ids, true), (k) => tp('bulk_doneActivated', k))
+          }
+          onDeactivate={() =>
+            void runBulkAction('deactivate', (ids) => bulkSetActive(ids, false), (k) => tp('bulk_doneDeactivated', k))
+          }
+          onMove={handleBulkMove}
+          onDelete={() => void handleBulkDelete()}
+        />
+      )}
       <div
         style={{
           background: D.s2,
@@ -2959,21 +3050,13 @@ export default function ProductsTab({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 9,
-                      background: D.s4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1rem',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {p.emoji}
-                  </div>
+                  <ProductSelectBox
+                    name={p.name}
+                    checked={selected.has(p.id)}
+                    disabled={bulkBusy !== null}
+                    onChange={() => toggleSelected(p.id)}
+                  />
+                  <ProductThumb imageUrl={p.image_url} emoji={p.emoji} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div
                       style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
@@ -3148,21 +3231,13 @@ export default function ProductsTab({
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 9,
-                      background: D.s4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1rem',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {p.emoji}
-                  </div>
+                  <ProductSelectBox
+                    name={p.name}
+                    checked={selected.has(p.id)}
+                    disabled={bulkBusy !== null}
+                    onChange={() => toggleSelected(p.id)}
+                  />
+                  <ProductThumb imageUrl={p.image_url} emoji={p.emoji} />
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span style={{ fontSize: '0.875rem', color: D.t1, fontWeight: 500 }}>

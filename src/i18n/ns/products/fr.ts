@@ -303,6 +303,25 @@ const fr: Translation<typeof ro> = {
   order_up: 'Monter « {name} »',
   order_down: 'Descendre « {name} »',
   order_save: 'Enregistrer l’ordre',
+
+  // ── Actions groupées (lot C4e, ProductBulkBar) ──
+  bulk_toolbar: 'Actions sur les produits sélectionnés',
+  bulk_selectOne: 'Sélectionner « {name} »',
+  bulk_selectAll: 'Tout sélectionner ({n} affichés)',
+  bulk_selected: { one: '{n} produit sélectionné', many: '{n} de produits sélectionnés', other: '{n} produits sélectionnés' },
+  bulk_activate: 'Activer',
+  bulk_deactivate: 'Désactiver',
+  bulk_moveTo: 'Déplacer vers la catégorie…',
+  bulk_delete: 'Supprimer',
+  bulk_clear: 'Annuler la sélection',
+  bulk_deleteTitle: { one: 'Supprimer {n} produit ?', many: 'Supprimer {n} de produits ?', other: 'Supprimer {n} produits ?' },
+  bulk_deleteDesc: 'Les produits disparaissent du menu et du tableau de bord. Les anciennes commandes gardent leur nom. Action irréversible.',
+  bulk_doneActivated: { one: '✓ {n} produit activé', many: '✓ {n} de produits activés', other: '✓ {n} produits activés' },
+  bulk_doneDeactivated: { one: '✓ {n} produit désactivé', many: '✓ {n} de produits désactivés', other: '✓ {n} produits désactivés' },
+  bulk_doneMoved: { one: '✓ {n} produit déplacé vers « {cat} »', many: '✓ {n} de produits déplacés vers « {cat} »', other: '✓ {n} produits déplacés vers « {cat} »' },
+  bulk_doneDeleted: { one: '✓ {n} produit supprimé', many: '✓ {n} de produits supprimés', other: '✓ {n} produits supprimés' },
+  bulk_partial: 'Seuls {done} produits sur {total} ont été modifiés.',
+  bulk_err: 'L’action sur les produits sélectionnés a échoué.',
 }
 
 export default fr
