@@ -27,6 +27,13 @@
 //         instanța); după un SUCCES, următorul walk-in identic primește cheie
 //         NOUĂ (CONTROL POZITIV — altfel serverul l-ar deduplica tăcut).
 //         [PICĂ: cheia ținută într-un `useRef` al foii]
+//   SRS9  foaia închisă în zbor → REDESCHISĂ → cererea veche REUȘEȘTE (nevăzut)
+//         → retrimiterea din foaia nouă cu aceleași date pleacă cu ACEEAȘI
+//         cheie (serverul întoarce rândul existent, `already` — o singură
+//         rezervare); abia succesul văzut eliberează cheia (CONTROL POZITIV:
+//         walk-in-ul următor are cheie nouă).
+//         [PICĂ: `settleStaffAttempt` chemat înaintea gărzii `mountedRef`
+//         (comportamentul de pe 35f277b8)]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -240,6 +247,39 @@ describe('StaffReservationSheet', () => {
     expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
     cleanup()
     // CONTROL POZITIV: următorul walk-in legitim, după succes, are cheie nouă.
+    const third = sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(third.onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(3)
+    expect(h.calls[2]!.p_idempotency_key).not.toBe(h.calls[1]!.p_idempotency_key)
+  })
+
+  it('SRS9 succes nevăzut după redeschidere → retrimiterea păstrează cheia', async () => {
+    const user = userEvent.setup()
+    let resolve: (v: unknown) => void = () => {}
+    h.pending = new Promise((r) => {
+      resolve = r
+    })
+    sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(h.calls).toHaveLength(1))
+    // Foaia A se închide în zbor; foaia B se deschide.
+    cleanup()
+    const second = sheet('walk_in')
+    await screen.findByRole('button', { name: 'Așază clienții' })
+    // Cererea lui A reușește ACUM, nevăzută de nicio foaie montată.
+    h.pending = null
+    resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    // B retrimite aceleași date → aceeași cheie → serverul dă rândul existent.
+    h.results = [{ data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null }]
+    await user.click(screen.getByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(second.onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
+    cleanup()
+    // CONTROL POZITIV: succesul VĂZUT al lui B eliberează cheia.
     const third = sheet('walk_in')
     await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
     await waitFor(() => expect(third.onCreated).toHaveBeenCalledTimes(1))

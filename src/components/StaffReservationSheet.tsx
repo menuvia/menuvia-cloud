@@ -147,8 +147,13 @@ export default function StaffReservationSheet({
     try {
       const attempt = takeStaffAttempt(built.args)
       const created = await createStaffReservation(built.args, attempt.key)
-      settleStaffAttempt(built.args, attempt.key)
+      // Succes NEVĂZUT (foaia închisă în zbor): încercarea RĂMÂNE, sub TTL —
+      // o foaie redeschisă cu aceleași date retrimite ACEEAȘI cheie, serverul
+      // întoarce rândul existent (`already`) și abia succesul VĂZUT o șterge.
+      // Ștearsă aici, retrimiterea ar primi cheie nouă → a doua rezervare
+      // (recenzie #434). Lista se actualizează oricum prin realtime.
       if (!mountedRef.current) return
+      settleStaffAttempt(built.args, attempt.key)
       toast.success(walkIn ? rv.t('form_createdWalkIn') : rv.t('form_created'))
       onCreated(created)
     } catch (e) {
@@ -176,8 +181,9 @@ export default function StaffReservationSheet({
   // Foaia se închide ORICÂND, și cu o cerere în zbor: supabase-js n-are timeout,
   // deci o cerere agățată pe Wi-Fi slab ar ține ospătarul blocat în spatele unui
   // overlay pe tot ecranul (recenzie #434). Închiderea e sigură: cheia stă la
-  // nivel de modul (redeschiderea cu aceleași date retrimite ACEEAȘI cheie), iar
-  // `mountedRef` oprește un `onCreated` întârziat al foii demontate.
+  // nivel de modul (redeschiderea cu aceleași date retrimite ACEEAȘI cheie, și
+  // după un succes întârziat nevăzut — vezi `submit`), iar `mountedRef` oprește
+  // un `onCreated` întârziat al foii demontate.
   function requestClose() {
     onClose()
   }

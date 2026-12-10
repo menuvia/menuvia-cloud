@@ -209,8 +209,9 @@ export function attemptFor(
  * foii după un răspuns pierdut + redeschiderea cu ACELEAȘI date (cazul tipic:
  * walk-in fără nume și fără masă) trebuie să trimită aceeași cheie — altfel
  * serverul inserează a doua rezervare `seated` (recenzia CodeRabbit pe #434).
- * Scope = restaurant + sursă. Se ȘTERGE pe succes (următoarea rezervare
- * legitimă primește cheie nouă) și expiră după `STAFF_ATTEMPT_TTL_MS`: o
+ * Scope = restaurant + sursă. Se ȘTERGE pe succesul VĂZUT de o foaie montată
+ * (următoarea rezervare legitimă primește cheie nouă; un succes sosit după
+ * închiderea foii o lasă pe loc, ca retrimiterea să dea `already`) și expiră după `STAFF_ATTEMPT_TTL_MS`: o
  * încercare eșuată de acum o oră nu are voie să deduplice un walk-in nou cu
  * date identice (alt grup, aceeași formă a formularului).
  */
