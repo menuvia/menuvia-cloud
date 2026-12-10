@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { pickAllowed } from '../lib/sanitize'
 import { playSound } from '../lib/utils'
-import { buildStaleReservationsFilter } from '../lib/reservations'
+import { buildStaleReservationsFilter, revertOptimisticRow } from '../lib/reservations'
 import { zeroRowsAsDenied } from '../lib/userMessages'
 import { reservationDayRange, reservationPresets } from '../lib/reservationRanges'
 
@@ -239,12 +239,16 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
 
   const updateStatus = useCallback(
     async (id: string, status: ReservationStatus) => {
-      const prev = reservations
+      const before = reservations.find((r) => r.id === id)
+      const seq = fetchSeqRef.current
       setReservations((p) => p.map((r) => (r.id === id ? { ...r, status } : r)))
       try {
         await updateReservationRow(id, { status })
       } catch (e) {
-        setReservations(prev)
+        // Alt restaurant/interval încărcat între timp → lista e mai nouă; nu o atingem.
+        if (before && seq === fetchSeqRef.current) {
+          setReservations((p) => revertOptimisticRow(p, id, { status: before.status }, { status }))
+        }
         throw e
       }
     },
@@ -267,12 +271,22 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     async (id: string, tableId: string) => {
       if (!tableId) throw new Error('Masă obligatorie pentru a marca rezervarea ca așezată')
       const patch = { status: 'seated' as ReservationStatus, table_id: tableId }
-      const prev = reservations
+      const before = reservations.find((r) => r.id === id)
+      const seq = fetchSeqRef.current
       setReservations((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)))
       try {
         await updateReservationRow(id, patch)
       } catch (e) {
-        setReservations(prev)
+        if (before && seq === fetchSeqRef.current) {
+          setReservations((p) =>
+            revertOptimisticRow(
+              p,
+              id,
+              { status: before.status, table_id: before.table_id },
+              patch,
+            ),
+          )
+        }
         throw e
       }
     },

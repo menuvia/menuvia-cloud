@@ -14,6 +14,17 @@
 //   UW3 seat cu 0 rânduri → respinge și revine; assignTable cu 0 rânduri →
 //       respinge.
 //   UW4 eroarea Supabase reală trece mai departe, cu rollback.
+//
+// Rollback-ul nu are voie să suprascrie o listă MAI NOUĂ (recenzie CodeRabbit
+// pe #429): refuzul poate sosi după ce omul a trecut pe „Mâine”.
+//   UW5 intervalul se schimbă cât scrierea e în zbor → lista nouă RĂMÂNE, iar
+//       refuzul tot ajunge la apelant. [PICĂ pe `setReservations(prev)`: lista
+//       de ieri înlocuiește rândurile de mâine] Controlul pozitiv e UW1 (același
+//       interval → rollback); UW5 îl repetă pentru seat.
+//   UW6 rândul a fost înlocuit între timp de ceva mai nou (alt status venit pe
+//       realtime/fetch) → rollback-ul NU îl readuce la starea veche; rândul încă
+//       optimist revine. [PICĂ pe un rollback care nu verifică valorile
+//       optimiste: `pending` peste `cancelled`]
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -46,6 +57,8 @@ const h = vi.hoisted(() => {
       error: { message: string; code?: string } | null
     },
     writes: [] as Call[][],
+    // Când e setat, scrierea rămâne „în zbor” până la rezolvarea porții.
+    writeGate: null as Promise<void> | null,
   }
   function makeBuilder(): Builder {
     const calls: Call[] = []
@@ -68,7 +81,10 @@ const h = vi.hoisted(() => {
         const res: QueryResult = isWrite
           ? { data: state.writeResult.data, error: state.writeResult.error }
           : { data: state.listRows, error: null }
-        return Promise.resolve(res).then(onFulfilled, onRejected)
+        const gate = isWrite ? state.writeGate : null
+        return (gate ?? Promise.resolve())
+          .then(() => res)
+          .then(onFulfilled, onRejected)
       },
     }
     return builder
@@ -87,6 +103,7 @@ const h = vi.hoisted(() => {
 vi.mock('../../lib/supabase', () => ({ supabase: h.supabase }))
 
 import { useReservations, type DateRange } from '../useReservations'
+import { revertOptimisticRow } from '../../lib/reservations'
 
 const RANGE: DateRange = { from: '2026-10-01T00:00:00.000Z', to: '2026-10-01T23:59:59.999Z' }
 
@@ -117,6 +134,7 @@ beforeEach(() => {
   h.state.listRows = [row('r1')]
   h.state.writeResult = { data: [], error: null }
   h.state.writes = []
+  h.state.writeGate = null
 })
 
 async function mounted() {
@@ -195,5 +213,88 @@ describe('useReservations — scrierile refuzate de RLS nu mai par reușite', ()
     expect((caught as Error).message).toBe('boom')
     expect((caught as { code?: string }).code).toBe('XX000')
     expect(statusOf(view)).toBe('pending')
+  })
+})
+
+const TOMORROW: DateRange = {
+  from: '2026-10-02T00:00:00.000Z',
+  to: '2026-10-02T23:59:59.999Z',
+}
+
+describe('useReservations — rollback-ul nu suprascrie o listă mai nouă', () => {
+  for (const op of ['updateStatus', 'seat'] as const) {
+    it(`UW5 (${op}): intervalul schimbat în timpul scrierii → lista nouă rămâne`, async () => {
+      const view = renderHook(({ range }) => useReservations('rest-1', range), {
+        initialProps: { range: RANGE },
+      })
+      await waitFor(() =>
+        expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r1']),
+      )
+      const gate: { release: () => void } = { release: () => undefined }
+      h.state.writeGate = new Promise<void>((res) => {
+        gate.release = res
+      })
+      const inFlight: { write: Promise<void> | null } = { write: null }
+      act(() => {
+        inFlight.write =
+          op === 'seat'
+            ? view.result.current.seat('r1', 'table-1')
+            : view.result.current.updateStatus('r1', 'confirmed')
+      })
+      // Scrierea optimistă s-a aplicat pe lista de azi.
+      expect(view.result.current.reservations[0]?.status).toBe(
+        op === 'seat' ? 'seated' : 'confirmed',
+      )
+      // Omul trece pe „Mâine” cât scrierea e în zbor; fetch-ul nou aterizează.
+      h.state.listRows = [{ ...row('r2'), starts_at: '2026-10-02T18:00:00.000Z' }]
+      view.rerender({ range: TOMORROW })
+      await waitFor(() =>
+        expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r2']),
+      )
+      let caught: unknown = null
+      await act(async () => {
+        gate.release()
+        try {
+          await inFlight.write
+        } catch (e) {
+          caught = e
+        }
+      })
+      expect((caught as { code?: string } | null)?.code).toBe('42501')
+      expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r2'])
+    })
+  }
+})
+
+describe('revertOptimisticRow — doar rândul încă optimist revine', () => {
+  type R = { id: string; status: string; table_id: string | null }
+  it('UW6: rândul înlocuit de ceva mai nou rămâne neatins; cel optimist revine', () => {
+    const replaced: R[] = [{ id: 'r1', status: 'cancelled', table_id: null }]
+    expect(
+      revertOptimisticRow(replaced, 'r1', { status: 'pending' }, { status: 'confirmed' }),
+    ).toBe(replaced)
+
+    // Control pozitiv: rândul poartă încă valorile optimiste → revine.
+    const optimistic: R[] = [
+      { id: 'r1', status: 'seated', table_id: 't1' },
+      { id: 'r2', status: 'pending', table_id: null },
+    ]
+    expect(
+      revertOptimisticRow(
+        optimistic,
+        'r1',
+        { status: 'pending', table_id: null },
+        { status: 'seated', table_id: 't1' },
+      ),
+    ).toEqual([
+      { id: 'r1', status: 'pending', table_id: null },
+      { id: 'r2', status: 'pending', table_id: null },
+    ])
+
+    // Rândul a dispărut din listă (alt interval) → lista rămâne aceeași.
+    const other: R[] = [{ id: 'r2', status: 'pending', table_id: null }]
+    expect(revertOptimisticRow(other, 'r1', { status: 'pending' }, { status: 'confirmed' })).toBe(
+      other,
+    )
   })
 })

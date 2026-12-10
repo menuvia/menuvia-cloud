@@ -38,7 +38,9 @@
 --   TS9  izolare: owner R2 vede 0 rezervări/setări din R1 (control pozitiv:
 --        ale lui R2 le vede), un cont fără nicio membership vede 0 peste tot.
 --        [PICĂ: politică `using (true)` în loc de is_platform_admin()]
---   TS10 anon: 0 rânduri sau 42501 pe ambele tabele.
+--   TS10 anon: 0 rânduri sau 42501, judecat SEPARAT pe fiecare tabelă.
+--   TS10b/TS10c control: o tabelă citibilă de anon e semnalată chiar când
+--        cealaltă dă 42501. [PICĂ: un singur bloc de excepție pentru ambele]
 --   TS11 fondatorul NU scrie: UPDATE/DELETE ating 0 rânduri, INSERT e respins
 --        de RLS; rândurile rămân intacte (verificat ca postgres).
 --        [PICĂ: politica fondatorului `for all` în loc de `for select`]
@@ -103,9 +105,13 @@ insert into public.profiles (id, email) values
   ('33900000-0000-4000-8000-0000000000a5', 'ts-x@ts339.test') on conflict (id) do nothing;
 
 -- Numără rezervările (rv*) și setările (st*) vizibile pe R1 / R2 SUB rolul dat.
+-- Fiecare tabelă are blocul de excepție PROPRIU (rv_err / st_err; recenzie
+-- CodeRabbit pe #429): cu un singur bloc, un 42501 pe `reservations` sărea
+-- interogarea pe `reservation_settings`, iar TS10 trecea fără s-o fi citit.
+-- `err` = primul refuz, pentru asserțiile care cer „niciun refuz".
 create function pg_temp.ts339_resv(p_uid text, p_role text, p_claims text,
                                    out rv1 int, out rv2 int, out st1 int, out st2 int,
-                                   out err text)
+                                   out err text, out rv_err text, out st_err text)
 language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_uid, ''), true);
@@ -118,6 +124,10 @@ begin
       from public.reservations
      where restaurant_id in ('339b0000-0000-4000-8000-000000000001',
                              '339b0000-0000-4000-8000-000000000002');
+  exception when insufficient_privilege then
+    rv_err := sqlstate;
+  end;
+  begin
     select count(*) filter (where restaurant_id = '339b0000-0000-4000-8000-000000000001'),
            count(*) filter (where restaurant_id = '339b0000-0000-4000-8000-000000000002')
       into st1, st2
@@ -125,12 +135,21 @@ begin
      where restaurant_id in ('339b0000-0000-4000-8000-000000000001',
                              '339b0000-0000-4000-8000-000000000002');
   exception when insufficient_privilege then
-    err := sqlstate;
+    st_err := sqlstate;
   end;
+  err := coalesce(rv_err, st_err);
   perform set_config('role', 'none', true);
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', '', true);
 end $$;
+
+-- Refuz pe O tabelă: 42501 SAU zero rânduri pe ambele restaurante. Folosit de
+-- TS10 și de controalele TS10b/TS10c, ca predicatul dovedit să fie ACELAȘI.
+create function pg_temp.ts339_denied(p_err text, p_n1 int, p_n2 int) returns boolean
+language sql immutable as $$
+  select p_err is not distinct from '42501'
+      or (p_err is null and coalesce(p_n1, -1) = 0 and coalesce(p_n2, -1) = 0)
+$$;
 
 -- Rulează o instrucțiune de SCRIERE sub rolul dat; întoarce rândurile atinse sau
 -- SQLSTATE-ul refuzului (42501 = RLS/privilegiu).
@@ -350,14 +369,58 @@ do $$
 declare s record;
 begin
   s := pg_temp.ts339_resv(null, 'anon', null);
-  -- Setările au politică anon gate-uită pe modul (222); modulul e OFF implicit
-  -- în fixtură, deci anon trebuie să vadă 0 și acolo.
-  if s.err is distinct from '42501'
-     and (coalesce(s.rv1, -1) <> 0 or coalesce(s.rv2, -1) <> 0
-          or coalesce(s.st1, -1) <> 0 or coalesce(s.st2, -1) <> 0) then
-    raise exception 'TS10 FAIL: anon vede rezervări %/% setări %/% (err=%)',
-      s.rv1, s.rv2, s.st1, s.st2, s.err; end if;
-  raise notice 'TS10 PASS (anon: %)', coalesce('SQLSTATE ' || s.err, '0 rânduri');
+  -- Fiecare tabelă e judecată SEPARAT: un 42501 pe rezervări nu mai acoperă
+  -- setările. Setările au politică anon gate-uită pe modul (222); modulul e OFF
+  -- implicit în fixtură, deci anon trebuie să vadă 0 și acolo.
+  if not pg_temp.ts339_denied(s.rv_err, s.rv1, s.rv2) then
+    raise exception 'TS10 FAIL: anon vede rezervări %/% (err=%)', s.rv1, s.rv2, s.rv_err; end if;
+  if not pg_temp.ts339_denied(s.st_err, s.st1, s.st2) then
+    raise exception 'TS10 FAIL: anon vede setări %/% (err=%)', s.st1, s.st2, s.st_err; end if;
+  raise notice 'TS10 PASS (anon: rezervări %, setări %)',
+    coalesce('SQLSTATE ' || s.rv_err, '0 rânduri'), coalesce('SQLSTATE ' || s.st_err, '0 rânduri');
+end $$;
+
+-- ═══════ TS10b/TS10c: controale — fiecare bloc pică SINGUR ═══════
+-- Mutație simulată într-o subtranzacție derulată înapoi: o tabelă devine
+-- citibilă de anon, cealaltă îi refuză SELECT-ul (42501). Exact scenariul în
+-- care varianta cu un singur bloc de excepție tăcea: refuzul pe prima tabelă
+-- sărea citirea celei de-a doua. Predicatul TS10 trebuie să semnaleze tabela
+-- citibilă, oricare ar fi ea.
+do $$
+declare s record;
+begin
+  begin
+    -- TS10b: rezervări refuzate (42501), setări citibile de anon.
+    revoke select on public.reservations from public, anon;
+    grant select on public.reservation_settings to anon;
+    create policy ts339_mut_settings_anon on public.reservation_settings
+      for select to anon using (true);
+    s := pg_temp.ts339_resv(null, 'anon', null);
+    if s.rv_err is distinct from '42501' then
+      raise exception 'TS10b FAIL: fixtura mutației nu refuză rezervările (err=%)', s.rv_err; end if;
+    if pg_temp.ts339_denied(s.st_err, s.st1, s.st2) then
+      raise exception 'TS10b FAIL: setări citibile de anon (%/%) NU sunt semnalate — 42501 pe rezervări a mascat setările',
+        s.st1, s.st2; end if;
+    raise exception 'ts339_rollback';
+  exception when raise_exception then
+    if sqlerrm <> 'ts339_rollback' then raise; end if;
+  end;
+  begin
+    -- TS10c: setări refuzate (42501), rezervări citibile de anon.
+    revoke select on public.reservation_settings from public, anon;
+    grant select on public.reservations to anon;
+    create policy ts339_mut_resv_anon on public.reservations
+      for select to anon using (true);
+    s := pg_temp.ts339_resv(null, 'anon', null);
+    if s.st_err is distinct from '42501' then
+      raise exception 'TS10c FAIL: fixtura mutației nu refuză setările (err=%)', s.st_err; end if;
+    if pg_temp.ts339_denied(s.rv_err, s.rv1, s.rv2) then
+      raise exception 'TS10c FAIL: rezervări citibile de anon (%/%) NU sunt semnalate', s.rv1, s.rv2; end if;
+    raise exception 'ts339_rollback';
+  exception when raise_exception then
+    if sqlerrm <> 'ts339_rollback' then raise; end if;
+  end;
+  raise notice 'TS10b/TS10c PASS (fiecare tabelă citibilă de anon e semnalată independent)';
 end $$;
 
 -- ═══════ TS11: fondatorul NU scrie ═══════

@@ -205,3 +205,29 @@ function toReservationError(e: { message?: string; hint?: string; code?: string 
   if (e.code) err.code = e.code
   return err
 }
+
+/**
+ * Rollback-ul unei scrieri optimiste refuzate, PE UN SINGUR RÂND (recenzie
+ * CodeRabbit pe #429). Înainte se restaura lista capturată la începutul
+ * scrierii (`setReservations(prev)`): dacă între timp omul trecuse pe „Mâine”
+ * sau pe alt restaurant, refuzul care sosea după fetch suprascria lista NOUĂ cu
+ * rândurile de ieri. Acum câmpurile atinse revin la valorile de dinainte DOAR
+ * dacă rândul e încă în lista curentă ȘI poartă încă exact valorile optimiste —
+ * altfel ceva mai nou (fetch, realtime) l-a înlocuit și nu e treaba noastră.
+ */
+export function revertOptimisticRow<T extends { id: string }>(
+  list: T[],
+  id: string,
+  before: Partial<T>,
+  optimistic: Partial<T>,
+): T[] {
+  const keys = Object.keys(optimistic) as (keyof T)[]
+  let changed = false
+  const next = list.map((r) => {
+    if (r.id !== id) return r
+    if (!keys.every((k) => r[k] === optimistic[k])) return r
+    changed = true
+    return { ...r, ...before }
+  })
+  return changed ? next : list
+}
