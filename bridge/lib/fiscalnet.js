@@ -170,8 +170,19 @@ async function sendViaFile(cfg, receiptId, lines) {
     // Îl lăsăm pe loc și mai așteptăm; dacă rămâne gol până la termen, cădem pe
     // RESPONSE_TIMEOUT, care e AMBIGUU (corect: nu știm ce a făcut casa).
     if (raw !== null && raw.trim() !== '') {
-      await fs.rm(respPath, { force: true });
-      return parseFiscalNetResponse(raw);
+      // Ștergerea rămâne în calea păzită: un răspuns care nu poate fi șters
+      // (EACCES, fișier blocat de driver) NU iese ca excepție ne-marcată
+      // (BRIDGE_EXCEPTION, retry fără ack) și NU e returnat — lăsat pe loc,
+      // ar fi re-citit de retrimiterea cu ACELAȘI id ca răspuns la bonul nou.
+      // Reîncercăm; un eșec persistent cade pe RESPONSE_TIMEOUT ambiguu.
+      let removed = false;
+      try {
+        await fs.rm(respPath, { force: true });
+        removed = true;
+      } catch {
+        // mai încercăm la următorul poll
+      }
+      if (removed) return parseFiscalNetResponse(raw);
     }
     await sleep(pollResponseMs);
   }
