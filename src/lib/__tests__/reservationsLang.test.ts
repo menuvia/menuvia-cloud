@@ -11,10 +11,10 @@
 //   RV8  în celelalte limbi contoarele urmează regulile limbii: „1 guest” /
 //        „2 guests”, franceza cu „0 réservation” (0 e „one”), germana „1
 //        Person”. Mutația care pică: regula veche aplicată și în engleză.
-//   RV9  statusurile: în română EXACT etichetele de dinainte (oracolul
-//        `RESERVATION_STATUS_LABEL` e verificat și de RV1, pe DOM); în fiecare
+//   RV9  statusurile (din sursa unică `lib/statusLabels`, lotul C2f): în
+//        română EXACT etichetele de dinainte (verificate și de RV1, pe DOM); în fiecare
 //        limbă cele 7 etichete sunt ne-goale și „expirată” ≠ „anulată” ≠
-//        „no-show” (decizia D1 din mig 289). Mutația care pică: `status_expired:
+//        „no-show” (decizia D1 din mig 289). Mutația care pică: `status_resv_expired:
 //        'Anulată'` în ro sau `'Cancelled'` în en.
 //   RV10 data și ora: în română EXACT `toLocaleDateString('ro-RO', …)` /
 //        `toLocaleTimeString('ro-RO', …)` de dinainte; în engleză/franceză/
@@ -41,8 +41,12 @@ import {
   legacyRoPluralCategory,
   publicReservationUrl,
   reservationCountT,
-  reservationStatusLabelT,
 } from '../reservationsLang'
+import { reservationStatusLabel } from '../statusLabels'
+import commonRo from '../../i18n/ns/common/ro'
+import commonEn from '../../i18n/ns/common/en'
+import commonFr from '../../i18n/ns/common/fr'
+import commonDe from '../../i18n/ns/common/de'
 
 // Copia EXACTĂ a funcției șterse din ReservationsTab (oracolul româniei).
 function legacyPlural(n: number, one: string, many: string): string {
@@ -54,6 +58,9 @@ function legacyPlural(n: number, one: string, many: string): string {
 
 const DICTS = { ro: resvRo, en: resvEn, fr: resvFr, de: resvDe } as const
 const tr = (lang: StaffLang) => makeTranslator<typeof resvRo>(DICTS[lang], lang)
+// Numele statusurilor stau în `common` (sursa unică, lotul C2f).
+const COMMON = { ro: commonRo, en: commonEn, fr: commonFr, de: commonDe } as const
+const tc = (lang: StaffLang) => makeTranslator<typeof commonRo>(COMMON[lang], lang)
 const STATUSES = ['pending', 'confirmed', 'seated', 'completed', 'cancelled', 'no_show', 'expired'] as const
 
 describe('contoarele filei Rezervări', () => {
@@ -92,8 +99,7 @@ describe('contoarele filei Rezervări', () => {
 
 describe('statusurile, data și linkul', () => {
   it('RV9: statusurile în cele patru limbi', () => {
-    const ro = tr('ro')
-    expect(STATUSES.map((s) => reservationStatusLabelT(ro, s))).toEqual([
+    expect(STATUSES.map((s) => reservationStatusLabel(tc('ro'), s))).toEqual([
       'În așteptare',
       'Confirmată',
       'La masă',
@@ -102,7 +108,7 @@ describe('statusurile, data și linkul', () => {
       'No-show',
       'Expirată',
     ])
-    expect(STATUSES.map((s) => reservationStatusLabelT(tr('en'), s))).toEqual([
+    expect(STATUSES.map((s) => reservationStatusLabel(tc('en'), s))).toEqual([
       'Pending',
       'Confirmed',
       'Seated',
@@ -112,7 +118,7 @@ describe('statusurile, data și linkul', () => {
       'Expired',
     ])
     for (const lang of ['ro', 'en', 'fr', 'de'] as const) {
-      const labels = STATUSES.map((s) => reservationStatusLabelT(tr(lang), s))
+      const labels = STATUSES.map((s) => reservationStatusLabel(tc(lang), s))
       for (const l of labels) expect(l.trim().length).toBeGreaterThan(0)
       const [expired, cancelled, noShow] = [labels[6], labels[4], labels[5]]
       expect(new Set([expired, cancelled, noShow]).size).toBe(3)

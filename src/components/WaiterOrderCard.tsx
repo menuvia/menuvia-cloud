@@ -21,14 +21,14 @@ import { OrderLineDetails } from './OrderLineDetails'
 import { confirm as confirmDialog } from './ui/confirm'
 import { ActionErrorNote } from './ActionErrorNote'
 import { waiterForwardStep } from '../lib/waiterSteps'
+import { orderStatusLabel } from '../lib/statusLabels'
 import { useT } from '../i18n/useT'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { fillNodes } from '../i18n/fillNodes'
-import type { StringKey, Translator } from '../i18n/core'
+import type { Translator } from '../i18n/core'
 import type commonRo from '../i18n/ns/common/ro'
 import { elapsedT } from '../i18n/elapsed'
-import type ordersRo from '../i18n/ns/orders/ro'
 import { paymentsNs } from '../i18n/ns/payments'
 import { describeStaffError } from '../i18n/staffErrors'
 
@@ -52,17 +52,17 @@ function useElapsed(anchor: string, tc: Translator<typeof commonRo>): string {
 // `advance_order` close_order (mig 270: new/confirmed/preparing/ready/served).
 const OPEN_STATUSES: readonly string[] = ['new', 'confirmed', 'preparing', 'ready', 'served']
 
-// STATUS_META — local display metadata for order status badges (eticheta e
-// cheia din `orders`, tradusă la randare)
-const STATUS_META: Record<string, { labelKey: StringKey<typeof ordersRo>; color: string; bg: string }> = {
-  new: { labelKey: 'card_status_new', color: D.t2, bg: D.s3 },
-  confirmed: { labelKey: 'card_status_confirmed', color: D.amber, bg: 'rgba(232,160,32,0.12)' },
-  preparing: { labelKey: 'card_status_preparing', color: D.goldL, bg: D.goldA },
-  ready: { labelKey: 'card_status_ready', color: D.green, bg: 'rgba(76,175,110,0.12)' },
-  served: { labelKey: 'card_status_served', color: '#7EB8F7', bg: 'rgba(126,184,247,0.12)' },
-  closed: { labelKey: 'card_status_closed', color: D.t3, bg: D.s2 },
-  paid: { labelKey: 'card_status_paid', color: D.t3, bg: D.s2 },
-  cancelled: { labelKey: 'card_status_cancelled', color: D.red, bg: 'rgba(224,85,85,0.10)' },
+// STATUS_COLORS — culorile insignei de stare (doar culoarea e locală: NUMELE
+// stării vine din sursa unică `lib/statusLabels`, lotul C2f — clichet NR*).
+const STATUS_COLORS: Record<string, { color: string; bg: string }> = {
+  new: { color: D.t2, bg: D.s3 },
+  confirmed: { color: D.amber, bg: 'rgba(232,160,32,0.12)' },
+  preparing: { color: D.goldL, bg: D.goldA },
+  ready: { color: D.green, bg: 'rgba(76,175,110,0.12)' },
+  served: { color: '#7EB8F7', bg: 'rgba(126,184,247,0.12)' },
+  closed: { color: D.t3, bg: D.s2 },
+  paid: { color: D.t3, bg: D.s2 },
+  cancelled: { color: D.red, bg: 'rgba(224,85,85,0.10)' },
 }
 
 // ── PayModal ──────────────────────────────────────────────────
@@ -783,7 +783,7 @@ function OrderCardInner({
 }: OrderCardProps) {
   const { t, tp } = useT(ordersNs)
   const tc = useT(commonNs)
-  const meta = STATUS_META[order.status]
+  const meta = STATUS_COLORS[order.status]
   // Vârsta afișată are ACEEAȘI ancoră ca culoarea (ageLevel): un pickup
   // programat a cărui oră a trecut se măsoară față de ora promisă — altfel
   // cardul scria „3h 20m · întârziată" pentru o comandă întârziată de 25 de
@@ -940,7 +940,7 @@ function OrderCardInner({
             fontWeight: 600,
           }}
         >
-          {t(meta.labelKey)}
+          {orderStatusLabel(tc, order.status)}
         </div>
       </div>
 
@@ -1209,7 +1209,7 @@ function OrderCardInner({
 // cardurile. Handlerii din părinți sunt stabilizați cu useCallback.
 const OrderCard = memo(OrderCardInner)
 
-// STATUS_META rămâne LOCAL: nu-l importă nimeni de aici (WaiterPage folosește
-// varianta canonică din lib/constants), iar react-refresh 0.5.x semnalează
+// STATUS_COLORS rămâne LOCAL: nu-l importă nimeni de aici (numele stării vin
+// din lib/statusLabels), iar react-refresh 0.5.x semnalează
 // corect mixul componentă+constantă în exporturi (strica Fast Refresh).
 export { PayModal, OrderCard }

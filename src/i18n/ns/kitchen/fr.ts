@@ -34,8 +34,6 @@ const fr: Translation<typeof ro> = {
   sync_dismiss: 'Fermer le message d’erreur',
 
   col_new: 'Nouvelles commandes',
-  col_preparing: 'En préparation',
-  col_ready: 'Prêtes à servir',
   empty_title: 'Aucune commande',
   empty_newHint: 'Les commandes passées par QR apparaîtront ici automatiquement.',
 

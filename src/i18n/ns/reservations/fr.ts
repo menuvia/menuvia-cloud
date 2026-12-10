@@ -18,13 +18,6 @@ const fr: Translation<typeof ro> = {
   },
   party: { one: '{n} personne', many: '{n} de personnes', other: '{n} personnes' },
 
-  status_pending: 'En attente',
-  status_confirmed: 'Confirmée',
-  status_seated: 'Installée',
-  status_completed: 'Terminée',
-  status_cancelled: 'Annulée',
-  status_no_show: 'Absent',
-  status_expired: 'Expirée',
 
   stale_aria: 'Réservations non confirmées ou expirées',
   stale_show: 'Afficher',

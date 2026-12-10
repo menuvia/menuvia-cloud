@@ -145,14 +145,6 @@ const fr: Translation<typeof ro> = {
 
   pickup_at: 'À emporter pour {time}',
 
-  card_status_new: 'Nouvelle',
-  card_status_confirmed: 'Confirmée',
-  card_status_preparing: 'En préparation',
-  card_status_ready: 'Prête à servir',
-  card_status_served: 'Servie',
-  card_status_closed: 'Clôturée',
-  card_status_paid: 'Payée',
-  card_status_cancelled: 'Annulée',
   card_srcPickup: 'À emporter',
   card_srcManual: 'Manuelle',
   card_late: 'en retard',

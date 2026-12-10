@@ -22,6 +22,7 @@ import { useOfflineOrderQueue } from '../hooks/useOfflineOrderQueue'
 import { useAudioUnlock } from '../hooks/useAudioUnlock'
 import { createTapGuard } from '../lib/tapGuard'
 import { waiterForwardStep } from '../lib/waiterSteps'
+import { orderStatusLabel, reservationStatusLabel } from '../lib/statusLabels'
 import type { Order, PaymentMethod, OrderConfirmationPayload } from '../lib/orders'
 import { D } from '../lib/constants'
 import { playSound } from '../lib/utils'
@@ -1221,11 +1222,7 @@ export default function WaiterPage() {
                           color: r.status === 'seated' ? D.green : D.gold,
                         }}
                       >
-                        {r.status === 'seated'
-                          ? tw.t('resv_seated')
-                          : r.status === 'confirmed'
-                            ? tw.t('resv_confirmed')
-                            : tw.t('resv_pending')}
+                        {reservationStatusLabel(tc, r.status)}
                       </span>
                     </div>
                     <div style={{ fontSize: 13, color: D.t2, marginBottom: 10 }}>
@@ -1364,7 +1361,7 @@ export default function WaiterPage() {
           <>
         {readyOrders.length > 0 && (
           <div>
-            <SectionHeading label={tw.t('section_ready')} count={readyOrders.length} color={D.green} />
+            <SectionHeading label={orderStatusLabel(tc, 'ready')} count={readyOrders.length} color={D.green} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {readyOrders.map((order, i) => (
                 <RevealItem key={order.id} delay={Math.min(i, 5) * 40}>

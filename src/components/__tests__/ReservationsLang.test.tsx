@@ -10,7 +10,7 @@
 //        română, comparată cu dicționarul englez, ARE resturi.
 //   RV1  fără provider (azi, mereu româna): textele de dinainte — „3 rezervări
 //        în interval”, „Neconfirmate / expirate: 1 rezervare din trecut”, ziua
-//        și ora în formatul „ro-RO”, statusul = `RESERVATION_STATUS_LABEL`,
+//        și ora în formatul „ro-RO”, statusul („În așteptare”, „Confirmată”, „La masă”),
 //        „· 21 de persoane”, „⚠ 2 no-show” cu titlul lui, „· zonă cerută: …”,
 //        cererea specială între ghilimele DREPTE, pașii Google (textContent
 //        identic cu JSX-ul de dinainte). Mutația care pică: `party: { other:
@@ -143,7 +143,6 @@ import commonFr from '../../i18n/ns/common/fr'
 import commonDe from '../../i18n/ns/common/de'
 import { UiLangScope } from '../../i18n/UiLangContext'
 import type { StaffLang } from '../../i18n/langs'
-import { RESERVATION_STATUS_LABEL } from '../../lib/reservations'
 import { toUserMessage } from '../../lib/userMessages'
 
 beforeAll(async () => {
@@ -304,9 +303,9 @@ describe('fila Rezervări în limba personalului', () => {
     expect(screen.getByText('Arată')).toBeInTheDocument()
     expect(screen.getByText(new Date(ISO).toLocaleDateString('ro-RO', DAY_OPTS))).toBeInTheDocument()
     expect(screen.getAllByText(new Date(ISO).toLocaleTimeString('ro-RO', TIME_OPTS))).toHaveLength(3)
-    expect(screen.getByText(RESERVATION_STATUS_LABEL.pending)).toBeInTheDocument()
-    expect(screen.getByText(RESERVATION_STATUS_LABEL.confirmed)).toBeInTheDocument()
-    expect(screen.getByText(RESERVATION_STATUS_LABEL.seated)).toBeInTheDocument()
+    expect(screen.getByText('În așteptare')).toBeInTheDocument()
+    expect(screen.getByText('Confirmată')).toBeInTheDocument()
+    expect(screen.getByText('La masă')).toBeInTheDocument()
     expect(screen.getByText('· 4 persoane')).toBeInTheDocument()
     expect(screen.getByText('· 21 de persoane')).toBeInTheDocument()
     expect(screen.getByText('· 1 persoană')).toBeInTheDocument()

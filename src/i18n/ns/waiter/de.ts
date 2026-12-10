@@ -58,9 +58,6 @@ const de: Translation<typeof ro> = {
   view_tables: 'Tischstatus',
 
   resv_title: 'Reservierungen heute ({n})',
-  resv_seated: 'PLATZIERT',
-  resv_confirmed: 'BESTÄTIGT',
-  resv_pending: 'AUSSTEHEND',
   resv_party: { one: '{n} Person', other: '{n} Personen' },
   resv_atTable: 'Tisch {table}',
   resv_noTable: 'ohne Tisch',
@@ -75,7 +72,6 @@ const de: Translation<typeof ro> = {
   resv_tablesError: 'Die Tischliste konnte nicht geladen werden: {error}',
   resv_tablesErrorFallback: 'Die Tische konnten nicht geladen werden.',
 
-  section_ready: 'Bereit zum Servieren',
   section_calls: 'Service-Rufe',
   section_open: 'Alle offenen Bestellungen',
   group_orders: { one: '{n} Bestellung', other: '{n} Bestellungen' },
@@ -148,11 +144,6 @@ const de: Translation<typeof ro> = {
   loyalty_inactive: 'Das Treueprogramm ist nicht aktiv.',
   loyalty_err: 'Der Code konnte nicht geprüft werden. Bitte erneut versuchen.',
 
-  state_bill: 'Möchte zahlen',
-  state_calling: 'Ruft den Service',
-  state_ready: 'Zu servieren',
-  state_occupied: 'Besetzt',
-  state_free: 'Frei',
   board_openMin: 'seit {n} Min.',
   board_openH: 'seit {h} Std.',
   board_openHM: 'seit {h} Std. {m} Min.',

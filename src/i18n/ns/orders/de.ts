@@ -143,14 +143,6 @@ const de: Translation<typeof ro> = {
 
   pickup_at: 'Abholung um {time}',
 
-  card_status_new: 'Neu',
-  card_status_confirmed: 'Bestätigt',
-  card_status_preparing: 'In Zubereitung',
-  card_status_ready: 'Bereit zum Servieren',
-  card_status_served: 'Serviert',
-  card_status_closed: 'Abgeschlossen',
-  card_status_paid: 'Bezahlt',
-  card_status_cancelled: 'Storniert',
   card_srcPickup: 'Abholung',
   card_srcManual: 'Manuell',
   card_late: 'verspätet',
