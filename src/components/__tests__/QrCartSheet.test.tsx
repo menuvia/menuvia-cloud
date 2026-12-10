@@ -21,6 +21,7 @@ const PUB = {
   text3: '#777',
   border: '#ddd',
   borderStrong: '#bbb',
+  error: '#C0392B',
 }
 
 // Produsul din coș al testelor de recomandări: e în meniu (lotul O4a — o linie
