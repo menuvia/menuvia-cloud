@@ -54,6 +54,11 @@
 //        refetch pornit DUPĂ scriere aplică serverul (rândul nu e înghețat).
 //        [PICĂ: fără `markTouched` în `updateStatus` (codul de dinainte → A
 //        `confirmed`); notația fără epocă, „pe veci” (al doilea refetch pică)]
+//   USR9b controlul fără refetch în zbor: după `updateStatus` reușit NU există
+//        niciun fetch care să golească notația, deci primul refetch pornit
+//        DUPĂ scriere trebuie să aplice serverul pe A doar prin comparația pe
+//        EPOCĂ. [PICĂ: filtrul `at > epoch` scos (orice id notat = atins) —
+//        USR9 nu-l prinde, fiindcă refetch-ul în zbor golește notația înainte]
 //   USR10 clichet pe sursă: `setReservations(` apare O SINGURĂ dată în
 //        useReservations.ts (în `commitReservations`) — o scriere directă ar
 //        ocoli ref-ul listei (USR8). Control pozitiv: apelul din
@@ -391,6 +396,24 @@ describe('useReservations — scrierile locale față de refetch', () => {
     // Control pozitiv: un refetch pornit DUPĂ scriere aplică serverul.
     h.state.listGate = null
     h.state.listRows = [row('A', 'no_show', 't1', 'Masa 1'), row('B', 'seated', 't3', 'Masa 3')]
+    await act(async () => {
+      await view.result.current.refetch()
+    })
+    expect(byId(view, 'A')?.status).toBe('no_show')
+  })
+
+  it('USR9b primul refetch pornit DUPĂ scriere (fără fetch între) aplică serverul', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+
+    h.state.listGate = null
+    await act(async () => {
+      await view.result.current.updateStatus('A', 'completed')
+    })
+    expect(byId(view, 'A')?.status).toBe('completed')
+
+    // Serverul are altă stare pentru A; nicio cerere nu a fost în zbor.
+    h.state.listRows = [row('A', 'no_show', 't1', 'Masa 1'), row('B', 'confirmed', 't3', 'Masa 3')]
     await act(async () => {
       await view.result.current.refetch()
     })
