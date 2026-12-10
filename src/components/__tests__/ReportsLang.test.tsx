@@ -51,6 +51,12 @@ const m = vi.hoisted(() => {
         { product_name_snapshot: 'Papanași', quantity: 1, unit_price_snapshot: 20, product_id: 'p2' },
       ],
       products: [{ id: 'p1', emoji: '🍅' }],
+      // Top produse + bon mediu din sursa unică (mig 338, lotul C6c).
+      get_top_products: [
+        { product_id: 'p1', product_name: 'Supă de roșii', emoji: '🍅', quantity: 2, order_count: 1, revenue: 30 },
+        { product_id: 'p2', product_name: 'Papanași', emoji: null, quantity: 1, order_count: 1, revenue: 20 },
+      ],
+      get_average_ticket: [{ paid_orders: 2, revenue: 80, avg_ticket: 40 }],
       v_daily_payments_by_method: [
         { cash_revenue: 30, card_revenue: 20, voucher_revenue: 10, online_revenue: 15, other_revenue: 5, total_revenue: 80 },
       ],
@@ -79,7 +85,10 @@ vi.mock('../../lib/supabase', () => {
     }
     return b
   }
-  return { supabase: { from: vi.fn((t: string) => chain(t)), rpc: vi.fn() } }
+  // Defalcarea pe metodă vine din RPC-ul din mig 268 (lotul C6b): aceleași
+  // rânduri ca view-ul de dinainte.
+  const rpc = vi.fn((fn: string) => chain(fn === 'get_daily_payments_by_method' ? 'v_daily_payments_by_method' : fn))
+  return { supabase: { from: vi.fn((t: string) => chain(t)), rpc } }
 })
 vi.mock('../../lib/reports', async (importOriginal) => ({
   ...((await importOriginal()) as typeof import('../../lib/reports')),

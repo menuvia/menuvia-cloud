@@ -1,5 +1,5 @@
 // Namespace `analytics` — fila Statistici (lotul L7): AnalyticsTab cu
-// intervalul (7/14/30 de zile), cele patru cifre de sus, graficele recharts
+// perioada („Azi”, 7/14/30 de zile, interval ales — lotul C6b), cele patru cifre de sus, graficele recharts
 // (venit și comenzi pe zi, sursa comenzilor, metoda de plată, orele de vârf —
 // titluri, etichetele seriilor din tooltip-uri, numele feliilor), tabelele
 // „Top produse” și „Performanță ospătar” (antete + rezerva „Anonim”), starea
@@ -24,6 +24,13 @@ const ro = {
     'România.',
   period_last: { one: 'Ultimele {n} zile', few: 'Ultimele {n} zile', other: 'Ultimele {n} zile' },
   range_days: { one: '{n} zile', few: '{n} zile', other: '{n} zile' },
+  // Perioada (lotul C6b): „Azi” și intervalul ales, ca în Vânzări.
+  period_today: 'Azi',
+  period_range: '{from} – {to}',
+  btn_today: 'Azi',
+  btn_custom: 'Alt interval',
+  date_from: 'De la data',
+  date_to: 'Până la data',
   empty_title: 'Nicio comandă în perioada selectată',
   empty_desc: 'Schimbă intervalul de zile sau așteaptă primele comenzi.',
   stat_orders: 'Comenzi',
@@ -48,6 +55,9 @@ const ro = {
   hourly_sub: '· ultimele 30 de zile',
   top_title: 'Top produse',
   sub_allTime: '· total istoric',
+  // Top produse pe PERIOADA aleasă (lotul C6c, mig 338); `sub_allTime`
+  // rămâne doar pentru rezerva pe o bază fără migrație.
+  sub_period: '· {period}',
   col_product: 'Produs',
   col_qty: 'Cant.',
   col_orders: 'Comenzi',

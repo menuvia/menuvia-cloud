@@ -42,6 +42,11 @@ const { rows, filters } = vi.hoisted(() => {
       ],
       products: [{ id: 'p1', emoji: '🍅' }],
       v_daily_payments_by_method: [],
+      // Top produse + bon mediu din sursa unică (mig 338, lotul C6c).
+      get_top_products: [
+        { product_id: 'p1', product_name: 'Supă de roșii', emoji: '🍅', quantity: 2, order_count: 1, revenue: 30 },
+      ],
+      get_average_ticket: [{ paid_orders: 1, revenue: 30, avg_ticket: 30 }],
     } as Record<string, unknown[]>,
   }
 })
@@ -64,7 +69,10 @@ vi.mock('../../lib/supabase', () => {
     ) => Promise.resolve({ data: rows[table] ?? [], error: null }).then(onFulfilled, onRejected)
     return b
   }
-  return { supabase: { from: vi.fn((t: string) => chain(t)), rpc: vi.fn() } }
+  // Defalcarea pe metodă vine din RPC-ul din mig 268 (lotul C6b): aceleași
+  // rânduri ca view-ul de dinainte.
+  const rpc = vi.fn((fn: string) => chain(fn === 'get_daily_payments_by_method' ? 'v_daily_payments_by_method' : fn))
+  return { supabase: { from: vi.fn((t: string) => chain(t)), rpc } }
 })
 vi.mock('../../lib/reports', () => ({
   fetchWaiterSales: async () => [],

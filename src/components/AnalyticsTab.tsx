@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { D, D_RAW } from '../lib/constants'
 import { QueryError } from './PageLoader'
@@ -7,7 +7,15 @@ import { EmptyState } from './ui/EmptyState'
 import { Skeleton } from './ui/Skeleton'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { analyticsAccess } from '../lib/features'
-import { formatYmd, lastDaysStartYmd, toRomaniaYMD } from '../lib/dates'
+import { DEFAULT_RESTAURANT_TZ, formatYmd, toRomaniaYMD, zonedDayRange } from '../lib/dates'
+import { fetchAverageTicket, fetchTopProducts, type TopProduct } from '../lib/salesReports'
+import {
+  ANALYTICS_DEFAULT_PERIOD,
+  ANALYTICS_LAST_DAYS,
+  analyticsRange,
+  type AnalyticsPeriod,
+  type YmdRange,
+} from '../lib/analyticsPeriod'
 import {
   LineChart,
   Line,
@@ -203,17 +211,61 @@ function DataTable({
 // Cache de sesiune (nivel de modul): tab-urile mari sunt lazy + se demontează
 // la schimbare, deci re-vizitarea reface toate cele 5 query-uri. Analytics-ul pe
 // 30 de zile nu se schimbă de la secundă la secundă → în fereastra TTL servim
-// din cache și SĂRIM rețeaua. Cheia include `days` (alt filtru = alt fetch), iar
+// din cache și SĂRIM rețeaua. Cheia include intervalul de zile cerut (alt
+// filtru = alt fetch; o fereastră care trece de miezul nopții = altă cheie), iar
 // erorile NU se cache-uiesc (retry-ul reîncarcă). Persistă cât ține sesiunea de
 // browser; la altă restaurantId cheia diferă, deci fără scurgeri cross-tenant.
 type AnalyticsSnapshot = {
   daily: Record<string, unknown>[]
-  products: Record<string, unknown>[]
+  products: TopProduct[]
+  // true = topul e pe PERIOADA aleasă (`get_top_products`, mig 338); false =
+  // rezerva pe `v_product_performance` (bază fără migrație, total istoric).
+  productsInPeriod: boolean
+  // Bonul mediu din definiția UNICĂ din bază (`get_average_ticket`, mig 338).
+  avgTicket: number | null
   waiters: Record<string, unknown>[]
   hourly: Record<string, unknown>[]
   staffNames: Record<string, { full_name: string | null; email: string }>
 }
 const ANALYTICS_TTL_MS = 60_000
+
+// Intervalul ales pornește pe ziua românească de azi (ambele capete). Funcție
+// de modul, nu inițializator inline: clichetul AY6 caută primul `return` din
+// componentă și cere namespace-urile ȘI gate-ul de acces înaintea lui.
+function todayRange(): YmdRange {
+  const today = toRomaniaYMD(new Date())
+  return { from: today, to: today }
+}
+
+/** Cât de des se verifică trecerea miezului nopții românești (ms). */
+const ANALYTICS_DAY_POLL_MS = 60_000
+
+// Ziua românească de azi, REACTIVĂ (recenzie CodeRabbit pe #420): calculată o
+// singură dată la randare, „Azi” lăsat deschis peste miezul nopții rămânea pe
+// cifrele de IERI, fiindcă nimic din dependențele încărcării nu se schimba.
+// Aceeași formă ca `useZonedTodayRange` (verificare periodică + la revenirea
+// în prim-plan — un interval nu rulează cât timp tableta doarme), dar pe ziua
+// ROMÂNEASCĂ, cum cere `v_daily_orders` (mig 267). Hook de modul, nu efect în
+// componentă: clichetul AY6 caută primul `return` din corpul ei.
+function useRomaniaTodayYmd(): string {
+  const [ymd, setYmd] = useState(() => toRomaniaYMD(new Date()))
+  useEffect(() => {
+    const refresh = (): void => setYmd(toRomaniaYMD(new Date()))
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    refresh() // între prima randare și montarea efectului poate trece miezul nopții
+    const id = setInterval(refresh, ANALYTICS_DAY_POLL_MS)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+  return ymd
+}
 const analyticsCache = new Map<string, { ts: number; data: AnalyticsSnapshot }>()
 
 export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null }: Props) {
@@ -225,7 +277,9 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   const { lang: uiLang } = useUiLang()
   const isMobile = useIsMobile()
   const [daily, setDaily] = useState<Record<string, unknown>[]>([])
-  const [products, setProducts] = useState<Record<string, unknown>[]>([])
+  const [products, setProducts] = useState<TopProduct[]>([])
+  const [productsInPeriod, setProductsInPeriod] = useState(true)
+  const [avgTicket, setAvgTicket] = useState<number | null>(null)
   const [waiters, setWaiters] = useState<Record<string, unknown>[]>([])
   // Nume ospătari pe user_id — embed-ul profiles din view-ul agregat nu rezolvă
   // FK-ul, deci numele veneau „Anonim". Mapăm separat din restaurant_memberships
@@ -238,7 +292,10 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   // Eroarea de încărcare ținută ca DATĂ (cauza), tradusă la randare: o
   // schimbare de limbă cu eroarea pe ecran o retraduce.
   const [error, setError] = useState<{ cause: unknown } | null>(null)
-  const [days, setDays] = useState(30)
+  // Perioada (lotul C6b): „Azi”, ultimele 7/14/30 de zile sau un interval
+  // ales — ca în Vânzări. Intervalul ales pornește pe ziua românească de azi.
+  const [period, setPeriod] = useState<AnalyticsPeriod>(ANALYTICS_DEFAULT_PERIOD)
+  const [custom, setCustom] = useState<YmdRange>(todayRange)
   // 'business' a fost eliminat din taxonomie (mig 062 → free/starter/growth/pro/enterprise).
   // Enterprise include tot Pro, deci ambele au acces.
   // analyticsAccess (lib/features.ts): pe RO identic cu `plan === 'pro' ||
@@ -246,15 +303,36 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   // fiscal în view) nu se încarcă — altfel „Nicio comandă" ar minți.
   const access = analyticsAccess(plan, fiscalEnabled)
   const hasAccess = access === 'full'
+  // Fereastra pe ziua ROMÂNEASCĂ (`day` din v_daily_orders e ziua românească
+  // a comenzii, mig 267), ca șiruri YYYY-MM-DD comparate cu o coloană `date`
+  // — înainte era ziua UTC a unui instant al browserului, deci între 00:00 și
+  // 02:00/03:00 ora României fereastra pornea cu o zi mai devreme. Ambele
+  // capete sunt INCLUSIVE și ambele se trimit: cu doar `gte`, „Azi” sau un
+  // interval din trecut ar fi adus și zilele de după el (lotul C6b).
+  // Calculată la randare din ziua REACTIVĂ: la miezul nopții „Azi”/„N zile”
+  // își mută capetele, deci `loadData` se schimbă, efectul cere fereastra nouă
+  // și guard-ul de secvență aruncă răspunsul cererii vechi aflate în zbor. Un
+  // interval ales din trecut are aceleași capete și nu se re-cere.
+  const todayYmd = useRomaniaTodayYmd()
+  const { from: rangeFrom, to: rangeTo } = analyticsRange(period, custom, todayYmd)
 
+  // Guard de secvență (lotul C6b): cu intervalul ales, două schimbări rapide de
+  // dată pornesc două cereri; răspunsul celei vechi, sosit al doilea, ar fi
+  // pus cifrele altui interval sub eticheta celui de pe ecran.
+  const loadSeqRef = useRef(0)
   const loadData = useCallback(async () => {
     if (!restaurantId || !hasAccess) return
+    const seq = ++loadSeqRef.current
+    const from = rangeFrom
+    const to = rangeTo
     // Servire din cache-ul de sesiune dacă e proaspăt (fără spinner, fără rețea).
-    const cacheKey = `${restaurantId}:${days}`
+    const cacheKey = `${restaurantId}:${from}:${to}`
     const cached = analyticsCache.get(cacheKey)
     if (cached && Date.now() - cached.ts < ANALYTICS_TTL_MS) {
       setDaily(cached.data.daily)
       setProducts(cached.data.products)
+      setProductsInPeriod(cached.data.productsInPeriod)
+      setAvgTicket(cached.data.avgTicket)
       setWaiters(cached.data.waiters)
       setHourly(cached.data.hourly)
       setStaffNames(cached.data.staffNames)
@@ -265,25 +343,26 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
     setLoading(true)
     setError(null)
     try {
-      // Fereastra pe ziua ROMÂNEASCĂ (`day` din v_daily_orders e ziua românească
-      // a comenzii, mig 267), ca șir YYYY-MM-DD comparat cu o coloană `date` —
-      // înainte era ziua UTC a unui instant al browserului, deci între 00:00 și
-      // 02:00/03:00 ora României fereastra pornea cu o zi mai devreme.
-      // „Ultimele N zile” = N date, inclusiv azi (`gte` e inclusiv).
-      const since = lastDaysStartYmd(toRomaniaYMD(new Date()), days)
-      const [d, p, w, h, m] = await Promise.all([
+      // Top produse + bon mediu din sursa unică din bază (mig 338, lotul C6c):
+      // VÂNZĂRILE din perioadă (nu tot istoricul, nu comenzile deschise), cu
+      // opțiuni/extra și reducerea de comandă; bonul mediu = venit încasat /
+      // comenzi plătite, ACEEAȘI definiție ca în Vânzări. Granițele de zi sunt
+      // ale zilei românești, ca `day` din `v_daily_orders`.
+      const [d, top, avg, w, h, m] = await Promise.all([
         supabase
           .from('v_daily_orders')
           .select('*')
           .eq('restaurant_id', restaurantId)
-          .gte('day', since)
+          .gte('day', from)
+          .lte('day', to)
           .order('day', { ascending: true }),
-        supabase
-          .from('v_product_performance')
-          .select('*')
-          .eq('restaurant_id', restaurantId)
-          .order('revenue', { ascending: false })
-          .limit(10),
+        fetchTopProducts(
+          restaurantId,
+          zonedDayRange(from, DEFAULT_RESTAURANT_TZ).from,
+          zonedDayRange(to, DEFAULT_RESTAURANT_TZ).to,
+          { limit: 10, sort: 'revenue' },
+        ),
+        fetchAverageTicket(restaurantId, from, to),
         supabase.from('v_waiter_performance').select('*').eq('restaurant_id', restaurantId),
         supabase.from('v_hourly_distribution').select('*').eq('restaurant_id', restaurantId),
         supabase
@@ -291,14 +370,38 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           .select('user_id, user:profiles(full_name,email)')
           .eq('restaurant_id', restaurantId),
       ])
+      if (seq !== loadSeqRef.current) return
       // supabase-js NU aruncă pe eroare — fără verificare explicită, un blip
       // RLS/rețea colapsează tăcut totul la [] și pagina minte cu „Nicio comandă".
       // Aruncăm prima eroare găsită ca să activeze QueryError + Reîncearcă.
-      for (const r of [d, p, w, h, m]) {
+      for (const r of [d, w, h, m]) {
         if (r.error) throw r.error
       }
+      // Bază fără mig 338 → rezerva pe view-ul vechi (total istoric).
+      let topProducts = top
+      if (!topProducts) {
+        const p = await supabase
+          .from('v_product_performance')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('revenue', { ascending: false })
+          .limit(10)
+        if (p.error) throw p.error
+        topProducts = ((p.data || []) as Record<string, unknown>[]).map((r) => ({
+          productId: typeof r.product_id === 'string' ? r.product_id : null,
+          name: String(r.product_name ?? ''),
+          emoji: null,
+          qty: Number(r.total_quantity || 0),
+          orders: Number(r.order_appearances || 0),
+          revenue: Number(r.revenue || 0),
+        }))
+      }
+      if (seq !== loadSeqRef.current) return
+      const inPeriod = top !== null
       setDaily(d.data || [])
-      setProducts(p.data || [])
+      setProducts(topProducts)
+      setProductsInPeriod(inPeriod)
+      setAvgTicket(avg.avgTicket)
       setWaiters(w.data || [])
       setHourly(h.data || [])
       // Map user_id → nume (pentru tabelul „Performanță ospătar").
@@ -321,17 +424,20 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
         ts: Date.now(),
         data: {
           daily: d.data || [],
-          products: p.data || [],
+          products: topProducts,
+          productsInPeriod: inPeriod,
+          avgTicket: avg.avgTicket,
           waiters: w.data || [],
           hourly: h.data || [],
           staffNames: names,
         },
       })
     } catch (e: unknown) {
+      if (seq !== loadSeqRef.current) return
       setError({ cause: e })
     }
     setLoading(false)
-  }, [restaurantId, days, hasAccess])
+  }, [restaurantId, rangeFrom, rangeTo, hasAccess])
 
   useEffect(() => {
     loadData()
@@ -364,7 +470,8 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
 
   const totalOrders = daily.reduce((s, d) => s + Number(d.total_orders || 0), 0)
   const totalRevenue = daily.reduce((s, d) => s + Number(d.revenue || 0), 0)
-  const avgTicket = totalOrders > 0 ? (totalRevenue / totalOrders).toFixed(2) : '—'
+  // „Bon mediu” NU se mai calculează aici (venit / TOATE comenzile create,
+  // inclusiv cele deschise): vine din definiția unică din bază, ca în Vânzări.
   const qrOrders = daily.reduce((s, d) => s + Number(d.qr_orders || 0), 0)
   const qrRate = totalOrders > 0 ? Math.round((qrOrders / totalOrders) * 100) : 0
   const cashRev = daily.reduce((s, d) => s + Number(d.cash_revenue || 0), 0)
@@ -402,71 +509,118 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
     { name: ta.t('src_waiter'), value: totalOrders - qrOrders, color: D.t2 },
   ].filter((x) => x.value > 0)
 
-  if (loading)
-    return (
+  // Eticheta perioadei: intervalul cerut (normalizat exact ca în `loadData`),
+  // cu datele formatate în limba personalului; ziua e o DATĂ fără oră.
+  const fullDay = (ymd: string) => formatYmd(ymd, dayLocale, { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const periodLabel =
+    period === 'today'
+      ? ta.t('period_today')
+      : period === 'custom'
+        ? ta.t('period_range', { from: fullDay(rangeFrom), to: fullDay(rangeTo) })
+        : ta.tp('period_last', period)
+  const periodOptions: AnalyticsPeriod[] = ['today', ...ANALYTICS_LAST_DAYS, 'custom']
+  const dateInput = {
+    background: D.s3,
+    border: `1px solid ${D.border}`,
+    borderRadius: 7,
+    padding: '6px 10px',
+    minHeight: 40,
+    color: D.t1,
+    fontSize: '0.8rem',
+    fontFamily: 'DM Sans,sans-serif',
+  }
+
+  // Antetul (eticheta + perioada) rămâne pe ecran și în timpul încărcării și
+  // pe eroare: înainte dispărea cu scheletul, deci un câmp de dată din
+  // intervalul ales s-ar fi demontat sub degetul omului la fiecare schimbare.
+  const header = (
+    <div
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 20,
+        flexWrap: 'wrap',
+        gap: 12,
+      }}
+    >
       <div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))',
-            gap: 10,
-            marginBottom: 20,
-          }}
-        >
-          <Skeleton variant="card" count={4} />
-        </div>
-        <Skeleton variant="card" />
+        <p style={{ color: D.t2, fontSize: '0.78rem', marginTop: 3 }}>{periodLabel}</p>
       </div>
-    )
-  if (error)
-    return (
-      <div>
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+        {periodOptions.map((p) => (
+          <button
+            key={String(p)}
+            onClick={() => setPeriod(p)}
+            aria-pressed={period === p}
+            style={{
+              padding: '6px 14px',
+              borderRadius: 8,
+              border: 'none',
+              cursor: 'pointer',
+              fontFamily: 'DM Sans,sans-serif',
+              fontSize: '0.82rem',
+              background: period === p ? D.goldA : D.s2,
+              color: period === p ? D.goldL : D.t2,
+            }}
+          >
+            {p === 'today' ? ta.t('btn_today') : p === 'custom' ? ta.t('btn_custom') : ta.tp('range_days', p)}
+          </button>
+        ))}
+        {period === 'custom' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              type="date"
+              aria-label={ta.t('date_from')}
+              value={custom.from}
+              max={custom.to}
+              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
+              style={dateInput}
+            />
+            <span style={{ color: D.t3, fontSize: 12 }}>→</span>
+            <input
+              type="date"
+              aria-label={ta.t('date_to')}
+              value={custom.to}
+              min={custom.from}
+              max={todayYmd}
+              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
+              style={dateInput}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+
+  return (
+    <div>
+      {header}
+
+      {loading ? (
+        <>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))',
+              gap: 10,
+              marginBottom: 20,
+            }}
+          >
+            <Skeleton variant="card" count={4} />
+          </div>
+          <Skeleton variant="card" />
+        </>
+      ) : error ? (
         <QueryError
           message={describeStaffError(error.cause, tc, { fallback: ta.t('err_load') })}
           onRetry={loadData}
           retryLabel={tc.t('retry')}
         />
-      </div>
-    )
-
-  return (
-    <div>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 20,
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
-        <div>
-          <p style={{ color: D.t2, fontSize: '0.78rem', marginTop: 3 }}>{ta.tp('period_last', days)}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 5 }}>
-          {[7, 14, 30].map((d) => (
-            <button
-              key={d}
-              onClick={() => setDays(d)}
-              style={{
-                padding: '6px 14px',
-                borderRadius: 8,
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: 'DM Sans,sans-serif',
-                fontSize: '0.82rem',
-                background: days === d ? D.goldA : D.s2,
-                color: days === d ? D.goldL : D.t2,
-              }}
-            >
-              {ta.tp('range_days', d)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {daily.length === 0 ? (
+      ) : daily.length === 0 && (!productsInPeriod || products.length === 0) && avgTicket == null ? (
+        // Gol DOAR când toate sursele sunt goale: zilele (v_daily_orders) se
+        // grupează pe created_at, iar topul și bonul mediu pe paid_at — o
+        // comandă creată ieri și plătită azi lasă „azi” fără zile, dar cu vânzări.
         <EmptyState
           icon="chart"
           title={ta.t('empty_title')}
@@ -484,92 +638,96 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           >
             <Stat label={ta.t('stat_orders')} value={totalOrders} />
             <Stat label={ta.t('stat_revenue')} value={`${totalRevenue.toFixed(0)} lei`} color={D.gold} />
-            <Stat label={ta.t('stat_avgTicket')} value={avgTicket !== '—' ? `${avgTicket} lei` : '—'} />
+            <Stat label={ta.t('stat_avgTicket')} value={avgTicket != null ? `${avgTicket.toFixed(2)} lei` : '—'} />
             <Stat label={ta.t('stat_qrRate')} value={`${qrRate}%`} />
           </div>
 
-          {/* Revenue chart */}
-          <div
-            style={{
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: D.t1,
-              marginBottom: 10,
-              marginTop: 4,
-            }}
-          >
-            {ta.t('chart_revenue')}
-          </div>
-          <div
-            style={{
-              background: D.s2,
-              border: `1px solid ${D.border}`,
-              borderRadius: 14,
-              padding: '20px 20px 12px',
-              marginBottom: 16,
-            }}
-          >
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={chartData} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fill: D_RAW.t3, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis tick={{ fill: D_RAW.t3, fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={tt}
-                  formatter={(v: unknown) => [`${Number(v ?? 0).toFixed(2)} lei`, ta.t('series_revenue')]}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke={D_RAW.gold}
-                  strokeWidth={2.5}
-                  dot={{ fill: D_RAW.gold, r: 3 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {daily.length > 0 && (
+            <>
+              {/* Revenue chart */}
+              <div
+                style={{
+                  fontSize: '0.875rem',
+                  fontWeight: 600,
+                  color: D.t1,
+                  marginBottom: 10,
+                  marginTop: 4,
+                }}
+              >
+                {ta.t('chart_revenue')}
+              </div>
+              <div
+                style={{
+                  background: D.s2,
+                  border: `1px solid ${D.border}`,
+                  borderRadius: 14,
+                  padding: '20px 20px 12px',
+                  marginBottom: 16,
+                }}
+              >
+                <ResponsiveContainer width="100%" height={200}>
+                  <LineChart data={chartData} margin={{ left: -20, right: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis tick={{ fill: D_RAW.t3, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={tt}
+                      formatter={(v: unknown) => [`${Number(v ?? 0).toFixed(2)} lei`, ta.t('series_revenue')]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke={D_RAW.gold}
+                      strokeWidth={2.5}
+                      dot={{ fill: D_RAW.gold, r: 3 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
 
-          {/* Orders chart */}
-          <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
-            {ta.t('chart_orders')}
-          </div>
-          <div
-            style={{
-              background: D.s2,
-              border: `1px solid ${D.border}`,
-              borderRadius: 14,
-              padding: '20px 20px 12px',
-              marginBottom: 16,
-            }}
-          >
-            <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={chartData} margin={{ left: -20, right: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fill: D_RAW.t3, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: D_RAW.t3, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  allowDecimals={false}
-                />
-                <Tooltip
-                  contentStyle={tt}
-                  formatter={(v: unknown) => [String(v ?? ''), ta.t('series_orders')]}
-                />
-                <Bar dataKey="orders" fill={D_RAW.goldL} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+              {/* Orders chart */}
+              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
+                {ta.t('chart_orders')}
+              </div>
+              <div
+                style={{
+                  background: D.s2,
+                  border: `1px solid ${D.border}`,
+                  borderRadius: 14,
+                  padding: '20px 20px 12px',
+                  marginBottom: 16,
+                }}
+              >
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={chartData} margin={{ left: -20, right: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={D_RAW.border} vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      allowDecimals={false}
+                    />
+                    <Tooltip
+                      contentStyle={tt}
+                      formatter={(v: unknown) => [String(v ?? ''), ta.t('series_orders')]}
+                    />
+                    <Bar dataKey="orders" fill={D_RAW.goldL} radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
 
           {/* Pie charts */}
           {(srcPie.length > 0 || payPie.length > 0) && (
@@ -711,7 +869,10 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           {products.length > 0 && (
             <>
               <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
-                {ta.t('top_title')} <span style={{ fontWeight: 400, color: D.t3 }}>{ta.t('sub_allTime')}</span>
+                {ta.t('top_title')}{' '}
+                <span style={{ fontWeight: 400, color: D.t3 }}>
+                  {productsInPeriod ? ta.t('sub_period', { period: periodLabel }) : ta.t('sub_allTime')}
+                </span>
               </div>
               <div
                 style={{
@@ -727,11 +888,11 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
                   gridCols="1fr 70px 70px 80px"
                   headers={[ta.t('col_product'), ta.t('col_qty'), ta.t('col_orders'), ta.t('col_revenue')]}
                   rows={products.map((p) => ({
-                    name: p.product_name as string,
+                    name: p.name,
                     cells: [
-                      { text: String(p.total_quantity as number) },
-                      { text: String(p.order_appearances as number) },
-                      { text: `${Number(p.revenue).toFixed(0)} lei`, accent: true },
+                      { text: String(p.qty) },
+                      { text: String(p.orders) },
+                      { text: p.revenue != null ? `${p.revenue.toFixed(0)} lei` : '—', accent: true },
                     ],
                   }))}
                 />
