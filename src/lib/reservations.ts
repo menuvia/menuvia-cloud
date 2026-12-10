@@ -205,3 +205,35 @@ function toReservationError(e: { message?: string; hint?: string; code?: string 
   if (e.code) err.code = e.code
   return err
 }
+
+/**
+ * „Așezat” de pe ecranul ospătarului: statusul `seated` + masa ALEASĂ la
+ * sosire, printr-un singur apel (mig 343, `seat_reservation`, DEFINER).
+ *
+ * De ce RPC și nu UPDATE: pentru ospătar, trigger-ul de coloane din mig 143
+ * respinge orice schimbare în afara statusului (`waiter_field_locked`), deci
+ * UPDATE-ul direct `{status, table_id}` trecea DOAR pe masa pre-alocată —
+ * selectorul de masă al ospătarului mințea. RPC-ul verifică rolul, masa
+ * (același local, activă) și suprapunerea cu alte rezervări (predicatul
+ * EXCLUDE-ului 121/289), cu refuzuri pe HINT: `table_unavailable`,
+ * `table_invalid`, `reservation_not_seatable`, `reservation_not_found`,
+ * `role_insufficient`.
+ *
+ * Ordinea de deploy e liberă: pe o bază fără 343 (PGRST202) se cade pe
+ * UPDATE-ul de dinainte — owner/manager merg ca până acum, ospătarul doar pe
+ * masa pre-alocată. Orice altă eroare iese imediat, ca `Error` real cu
+ * `hint`/`code` (ecranul mapează mesajul în limba personalului pe hint).
+ */
+export async function seatReservationOnTable(id: string, tableId: string): Promise<void> {
+  const { error } = await supabase.rpc('seat_reservation', {
+    p_reservation_id: id,
+    p_table_id: tableId,
+  })
+  if (!error) return
+  if (error.code !== 'PGRST202') throw toReservationError(error)
+  const { error: legacy } = await supabase
+    .from('reservations')
+    .update({ status: 'seated', table_id: tableId })
+    .eq('id', id)
+  if (legacy) throw toReservationError(legacy)
+}
