@@ -63,6 +63,22 @@
 //       rollback s-a făcut peste alte scrieri în zbor; o re-citire sosită cât o
 //       scriere nouă e în zbor se amână. [PICĂ pe re-citirea cerută la fiecare
 //       rollback sau pe `deferRereadIfInFlight` care nu marchează rândul]
+//
+// Re-citirea pe `id` nu are voie să treacă între restaurante (verificarea
+// adversarială pe a504ad50): `rereadRow` rulează și în afara canalului realtime
+// filtrat pe restaurant, iar fetch-ul ei e doar pe `id`.
+//   UW12 Confirmă + Așezat pe R al lui X, Așezat refuzat (rând marcat murdar),
+//       comutare pe Y, apoi Confirmă reușește → R NU apare în lista lui Y și nu
+//       se mai face nicio re-citire. [PICĂ pe a504ad50: `endOptimisticFlight`
+//       cerea re-citirea, iar R (al lui X, în același interval) era inserat în
+//       lista lui Y; pică și pe golirea `flightsRef` scoasă din efectul de
+//       comutare, prin numărul de re-citiri] Control pozitiv: UW10 (aceeași
+//       secvență fără comutare → R ajunge `confirmed`).
+//   UW12b o re-citire pornită pe canalul lui X (INSERT) rămâne în zbor peste
+//       comutarea pe Y → la sosire NU inserează rândul lui X în lista lui Y.
+//       [PICĂ pe `rereadRow` fără generația de restaurant ȘI fără verificarea
+//       `restaurant_id` — oricare dintre ele singură o ține verde] Control
+//       pozitiv în același test: fără comutare, același INSERT ajunge în listă.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -468,6 +484,85 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     expect(ea).toBeNull()
     await waitFor(() => expect(statusOf(view)).toBe('confirmed'))
     expect(h.state.singleReads).toBe(1)
+  })
+
+  it('UW12: scrierea pe rezervarea lui X încheiată după comutarea pe Y nu inserează R în lista lui Y', async () => {
+    const view = renderHook(({ rid }: { rid: string }) => useReservations(rid, RANGE), {
+      initialProps: { rid: 'rest-1' },
+    })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r1']))
+    const g1 = gated()
+    const g2 = gated()
+    h.state.writeGates = [g1.gate, g2.gate]
+    h.state.writeResults = [
+      { data: [{ id: 'r1' }], error: null },
+      { data: [], error: null },
+    ]
+    // Serverul are R confirmat — dar R e al restaurantului X (`rest-1`).
+    h.state.singleRow = { ...row('r1'), status: 'confirmed' }
+    const w: { a: Promise<void> | null; b: Promise<void> | null } = { a: null, b: null }
+    act(() => {
+      w.a = view.result.current.updateStatus('r1', 'confirmed')
+    })
+    act(() => {
+      w.b = view.result.current.updateStatus('r1', 'seated')
+    })
+    // Așezat refuzat cât Confirmă e în zbor → rândul e marcat „murdar”.
+    const eb = await settle(w.b, g2.release)
+    expect((eb as { code?: string } | null)?.code).toBe('42501')
+
+    // Utilizatorul comută pe restaurantul Y.
+    h.state.listRows = [{ ...row('y1'), restaurant_id: 'rest-2' }]
+    view.rerender({ rid: 'rest-2' })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['y1']))
+
+    // Confirmă (al lui X) se termină abia acum.
+    const ea = await settle(w.a, g1.release)
+    expect(ea).toBeNull()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(view.result.current.reservations.map((r) => r.id)).toEqual(['y1'])
+    expect(h.state.singleReads).toBe(0)
+  })
+
+  it('UW12b: re-citirea pornită pe canalul lui X și sosită după comutarea pe Y e aruncată', async () => {
+    // Control pozitiv: fără comutare, INSERT-ul ajunge în listă.
+    {
+      const view = await mounted()
+      h.state.singleRow = { ...row('r2') }
+      act(() => {
+        h.state.rtHandler?.({ eventType: 'INSERT', new: { id: 'r2' }, old: null })
+      })
+      await waitFor(() =>
+        expect(view.result.current.reservations.map((r) => r.id).sort()).toEqual(['r1', 'r2']),
+      )
+      view.unmount()
+    }
+
+    const view = renderHook(({ rid }: { rid: string }) => useReservations(rid, RANGE), {
+      initialProps: { rid: 'rest-1' },
+    })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r1']))
+    const handlerX = h.state.rtHandler
+    expect(handlerX).not.toBeNull()
+    const reread = gated()
+    h.state.singleGate = reread.gate
+    h.state.singleRow = { ...row('r2') } // al lui X (`rest-1`)
+    act(() => {
+      handlerX?.({ eventType: 'INSERT', new: { id: 'r2' }, old: null })
+    })
+
+    h.state.listRows = [{ ...row('y1'), restaurant_id: 'rest-2' }]
+    view.rerender({ rid: 'rest-2' })
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['y1']))
+
+    await act(async () => {
+      reread.release()
+      await reread.gate
+      await Promise.resolve()
+    })
+    expect(view.result.current.reservations.map((r) => r.id)).toEqual(['y1'])
   })
 
   it('UW8: valoare autoritară egală cu cea optimistă sosită pe realtime → fără rollback', async () => {

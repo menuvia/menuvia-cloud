@@ -168,16 +168,36 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     fetchRef.current = fetchReservations
   }, [range.from, range.to, fetchReservations])
 
+  // Restaurantul CURENT și o generație bumpată la fiecare schimbare de
+  // restaurant. O re-citire de rând (`rereadRow`) poate porni din afara canalului
+  // realtime filtrat pe restaurant — la finalul ultimei scrieri în zbor sau la
+  // re-rularea unei re-citiri amânate — iar fetch-ul ei e doar pe `id`. Fără
+  // garda asta, o scriere pe rezervarea restaurantului X încheiată după comutarea
+  // pe Y insera rândul lui X în lista lui Y, cu butoane funcționale (UW12).
+  const restaurantRef = useRef<string | null>(restaurantId)
+  const restaurantGenRef = useRef(0)
+  useEffect(() => {
+    restaurantRef.current = restaurantId
+    restaurantGenRef.current += 1
+    // Scrierile în zbor ale restaurantului vechi nu mai au ce restaura sau
+    // re-citi în lista noului restaurant.
+    optimisticRef.current.clear()
+    flightsRef.current.clear()
+  }, [restaurantId])
+
   // Re-citirea AUTORITARĂ a unui singur rând (cu join pe masă) și upsert
   // sortat. Folosită de handler-ul realtime (INSERT / UPDATE ne-mergeabil) și
   // după un rollback făcut peste alte scrieri în zbor (`endOptimisticFlight`).
   const rereadRow = useCallback((id: string) => {
+    const gen = restaurantGenRef.current
     void supabase
       .from('reservations')
       .select('*, table:tables(id,name,seats,zone)')
       .eq('id', id)
       .maybeSingle()
       .then(({ data: fresh, error: fe }) => {
+        // Între timp s-a comutat restaurantul: rezultatul aparține listei vechi.
+        if (gen !== restaurantGenRef.current) return
         if (fe) {
           void fetchRef.current()
           return
@@ -192,8 +212,14 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
         setReservations((prev) => {
           const without = prev.filter((r) => r.id !== id)
           const f = fresh as Reservation | null
-          // Rând dispărut sau ieșit din fereastra curentă → doar scoatere.
-          if (!f || f.starts_at < from || f.starts_at > to) {
+          // Rând dispărut, al altui restaurant sau ieșit din fereastra curentă
+          // → doar scoatere.
+          if (
+            !f ||
+            f.restaurant_id !== restaurantRef.current ||
+            f.starts_at < from ||
+            f.starts_at > to
+          ) {
             return without
           }
           const next = [...without, f]
