@@ -15,6 +15,7 @@ import { DEFAULT_CALLING_CODE } from '../lib/phone'
 import { safeTimeZone, toZonedYMD, wallTimeInZone } from '../lib/dates'
 import {
   buildStaffReservationArgs,
+  type StaffReservationArgs,
   createStaffReservation,
   settleStaffAttempt,
   takeStaffAttempt,
@@ -47,6 +48,33 @@ interface Props {
   tables?: StaffTableOption[]
   onClose: () => void
   onCreated: (r: CreatedStaffReservation) => void
+}
+
+type StatusKey =
+  | 'status_pending'
+  | 'status_confirmed'
+  | 'status_seated'
+  | 'status_completed'
+  | 'status_cancelled'
+  | 'status_no_show'
+  | 'status_expired'
+const STATUS_KEY: Record<string, StatusKey> = {
+  pending: 'status_pending',
+  confirmed: 'status_confirmed',
+  seated: 'status_seated',
+  completed: 'status_completed',
+  cancelled: 'status_cancelled',
+  no_show: 'status_no_show',
+  expired: 'status_expired',
+}
+
+/** Rândul întors de server cu `already` pe o trimitere VĂZUTĂ: încă nu e
+ *  confirmat personalului — poate fi același grup sau unul NOU cu aceleași
+ *  date (walk-in implicit). Cheia rămâne în așteptare până la decizie. */
+interface PendingDuplicate {
+  created: CreatedStaffReservation
+  args: StaffReservationArgs
+  key: string
 }
 
 const FORM_ERROR_KEY: Record<StaffFormError, 'form_err_name' | 'form_err_phone' | 'form_err_party' | 'form_err_when'> = {
@@ -91,6 +119,7 @@ export default function StaffReservationSheet({
   const [notes, setNotes] = useState<string>('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [dup, setDup] = useState<PendingDuplicate | null>(null)
   // Cheia încercării stă la nivel de MODUL (`takeStaffAttempt`): dublu-tap,
   // răspuns pierdut sau foaie închisă și redeschisă cu ACELEAȘI date → același
   // rând; datele modificate după un eșec → cheie NOUĂ.
@@ -144,6 +173,7 @@ export default function StaffReservationSheet({
     }
     setBusy(true)
     setErr(null)
+    setDup(null)
     try {
       const attempt = takeStaffAttempt(built.args)
       const created = await createStaffReservation(built.args, attempt.key)
@@ -153,6 +183,15 @@ export default function StaffReservationSheet({
       // Ștearsă aici, retrimiterea ar primi cheie nouă → a doua rezervare
       // (recenzie #434). Lista se actualizează oricum prin realtime.
       if (!mountedRef.current) return
+      // `already` pe o trimitere VĂZUTĂ NU e un succes obișnuit: după un succes
+      // nevăzut cheia rămâne 10 min, iar un walk-in implicit (fără nume / masă /
+      // oră) are ACEEAȘI amprentă ca grupul următor — serverul ar întoarce
+      // rândul primului grup și al doilea n-ar avea niciun rând, tăcut
+      // (recenzie #434). Personalul decide: același grup sau alt grup.
+      if (created.already) {
+        setDup({ created, args: built.args, key: attempt.key })
+        return
+      }
       settleStaffAttempt(built.args, attempt.key)
       toast.success(walkIn ? rv.t('form_createdWalkIn') : rv.t('form_created'))
       onCreated(created)
@@ -178,6 +217,23 @@ export default function StaffReservationSheet({
     }
   }
 
+  /** Același grup: rândul existent E rezervarea lor — încercarea se încheie. */
+  function confirmSameParty() {
+    if (!dup) return
+    settleStaffAttempt(dup.args, dup.key)
+    setDup(null)
+    toast.success(walkIn ? rv.t('form_createdWalkIn') : rv.t('form_created'))
+    onCreated(dup.created)
+  }
+
+  /** Alt grup: cheia veche se eliberează, retrimiterea pleacă cu cheie NOUĂ. */
+  function submitAsOtherParty() {
+    if (!dup) return
+    settleStaffAttempt(dup.args, dup.key)
+    setDup(null)
+    void submit()
+  }
+
   // Foaia se închide ORICÂND, și cu o cerere în zbor: supabase-js n-are timeout,
   // deci o cerere agățată pe Wi-Fi slab ar ține ospătarul blocat în spatele unui
   // overlay pe tot ecranul (recenzie #434). Închiderea e sigură: cheia stă la
@@ -186,6 +242,11 @@ export default function StaffReservationSheet({
   // un `onCreated` întârziat al foii demontate.
   function requestClose() {
     onClose()
+  }
+
+  function statusLabel(status: string): string {
+    const k = STATUS_KEY[status]
+    return k ? rv.t(k) : status
   }
 
   const title = walkIn ? rv.t('form_titleWalkIn') : rv.t('form_titlePhone')
@@ -352,6 +413,38 @@ export default function StaffReservationSheet({
           </div>
         )}
 
+        {dup && (
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              fontSize: 13,
+              color: D.t1,
+              padding: '10px 12px',
+              background: 'rgba(212,168,67,0.10)',
+              border: `1px solid ${D.gold}`,
+              borderRadius: 8,
+            }}
+          >
+            <div>{rv.t('form_dupExists', { status: statusLabel(dup.created.status) })}</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button onClick={confirmSameParty} disabled={busy} className="pressable" style={dupBtnStyle}>
+                {rv.t('form_dupSame')}
+              </button>
+              <button
+                onClick={submitAsOtherParty}
+                disabled={busy}
+                className="pressable"
+                style={{ ...dupBtnStyle, background: D.gold, color: '#000', border: 'none' }}
+              >
+                {rv.t('form_dupOther')}
+              </button>
+            </div>
+          </div>
+        )}
+
         <button
           onClick={() => void submit()}
           disabled={busy}
@@ -373,6 +466,19 @@ export default function StaffReservationSheet({
       </div>
     </div>
   )
+}
+
+const dupBtnStyle: CSSProperties = {
+  flex: '1 1 140px',
+  minHeight: 44,
+  padding: '8px 10px',
+  background: 'transparent',
+  color: D.t1,
+  border: `1px solid ${D.border}`,
+  borderRadius: 8,
+  fontSize: 13,
+  fontWeight: 600,
+  cursor: 'pointer',
 }
 
 const inputStyle: CSSProperties = {

@@ -34,6 +34,16 @@
 //         walk-in-ul următor are cheie nouă).
 //         [PICĂ: `settleStaffAttempt` chemat înaintea gărzii `mountedRef`
 //         (comportamentul de pe 35f277b8)]
+//         Rândul `already` cere acum „Același grup — gata” (vezi SRS10).
+//   SRS10 succes nevăzut → ALT grup de 2 intră cu valorile implicite (amprenta
+//         walk-in n-are oră) → aceeași cheie → serverul dă rândul primului grup
+//         cu `already`: foaia NU anunță „Walk-in adăugat” și NU cheamă
+//         `onCreated`, ci întreabă; „Alt grup — adaugă” eliberează cheia și
+//         retrimite cu cheie NOUĂ (al doilea rând). CONTROL POZITIV: SRS1 —
+//         `already:false` e succes direct, fără întrebare.
+//         [PICĂ: `already` tratat ca succes obișnuit (ramura `created.already`
+//         scoasă din `submit`, comportamentul de pe 5a88cc2) — rândul primului
+//         grup confirmat tăcut, al doilea grup fără rând]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -275,7 +285,12 @@ describe('StaffReservationSheet', () => {
     // B retrimite aceleași date → aceeași cheie → serverul dă rândul existent.
     h.results = [{ data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null }]
     await user.click(screen.getByRole('button', { name: 'Așază clienții' }))
+    // `already` pe o trimitere văzută cere decizia personalului (SRS10).
+    expect(await screen.findByRole('status')).toHaveTextContent('La masă')
+    expect(second.onCreated).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Același grup — gata' }))
     await waitFor(() => expect(second.onCreated).toHaveBeenCalledTimes(1))
+    expect(second.onCreated).toHaveBeenCalledWith({ id: 'w1', status: 'seated', already: true })
     expect(h.calls).toHaveLength(2)
     expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
     cleanup()
@@ -285,5 +300,41 @@ describe('StaffReservationSheet', () => {
     await waitFor(() => expect(third.onCreated).toHaveBeenCalledTimes(1))
     expect(h.calls).toHaveLength(3)
     expect(h.calls[2]!.p_idempotency_key).not.toBe(h.calls[1]!.p_idempotency_key)
+  })
+
+  it('SRS10 succes nevăzut → grupul URMĂTOR cu aceleași date nu e contopit tăcut', async () => {
+    const user = userEvent.setup()
+    let resolve: (v: unknown) => void = () => {}
+    h.pending = new Promise((r) => {
+      resolve = r
+    })
+    sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(h.calls).toHaveLength(1))
+    // Primul grup: foaia închisă în zbor, cererea reușește nevăzută.
+    cleanup()
+    h.pending = null
+    resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    // Alt grup de 2, valori implicite → aceeași amprentă → aceeași cheie →
+    // serverul întoarce rândul PRIMULUI grup.
+    const next = sheet('walk_in')
+    h.results = [
+      { data: { ok: true, already: true, id: 'w1', status: 'seated' }, error: null },
+      { data: { ok: true, already: false, id: 'w2', status: 'seated' }, error: null },
+    ]
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('există')
+    expect(h.calls[1]!.p_idempotency_key).toBe(h.calls[0]!.p_idempotency_key)
+    // Fără decizie: niciun „adăugat”, foaia nu se închide.
+    expect(next.onCreated).not.toHaveBeenCalled()
+    expect(h.toast).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Alt grup — adaugă' }))
+    await waitFor(() => expect(next.onCreated).toHaveBeenCalledTimes(1))
+    expect(next.onCreated).toHaveBeenCalledWith({ id: 'w2', status: 'seated', already: false })
+    expect(h.calls).toHaveLength(3)
+    expect(h.calls[2]!.p_idempotency_key).not.toBe(h.calls[1]!.p_idempotency_key)
+    expect(h.toast).toEqual(['Walk-in adăugat'])
   })
 })

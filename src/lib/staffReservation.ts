@@ -211,7 +211,9 @@ export function attemptFor(
  * serverul inserează a doua rezervare `seated` (recenzia CodeRabbit pe #434).
  * Scope = restaurant + sursă. Se ȘTERGE pe succesul VĂZUT de o foaie montată
  * (următoarea rezervare legitimă primește cheie nouă; un succes sosit după
- * închiderea foii o lasă pe loc, ca retrimiterea să dea `already`) și expiră după `STAFF_ATTEMPT_TTL_MS`: o
+ * închiderea foii o lasă pe loc, ca retrimiterea să dea `already`; foaia NU
+ * tratează `already` ca succes, ci întreabă „același grup / alt grup” — un
+ * walk-in implicit al grupului URMĂTOR are aceeași amprentă) și expiră după `STAFF_ATTEMPT_TTL_MS`: o
  * încercare eșuată de acum o oră nu are voie să deduplice un walk-in nou cu
  * date identice (alt grup, aceeași formă a formularului).
  */
