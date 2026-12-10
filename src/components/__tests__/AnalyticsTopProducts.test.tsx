@@ -22,6 +22,10 @@
 //          metricile se afișează, NU „Nicio comandă”. Mutația care pică:
 //          predicatul vechi `daily.length === 0`.
 //   C6CA6  controlul: TOATE sursele goale → ecranul gol rămâne.
+//   C6CA7  bază fără mig 338 (RPC-uri lipsă, PGRST202): topul cade pe
+//          v_product_performance, care e ISTORIC TOTAL — nu contează ca „are
+//          date în perioadă”; perioada goală arată tot ecranul gol. Pică pe
+//          predicatul care numără produsele fallback-ului (recenzie).
 import { Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
@@ -183,5 +187,18 @@ describe('Statistici — top produse și bon mediu din sursa unică', () => {
     render(tab())
     expect(await screen.findByText('Nicio comandă în perioada selectată')).toBeInTheDocument()
     expect(screen.queryByText('Pizza')).toBeNull()
+  })
+
+  it('C6CA7: fără mig 338, topul istoric nu ascunde ecranul gol', async () => {
+    const missing = { data: null, error: { message: 'Could not find the function', code: 'PGRST202' } }
+    h.reply.v_daily_orders = { data: [], error: null }
+    h.reply.get_top_products = missing
+    h.reply.get_average_ticket = missing
+    // Fallback-ul bonului mediu citește comenzile plătite din perioadă: niciuna.
+    h.reply.orders = { data: [], error: null }
+    render(tab())
+    expect(await screen.findByText('Nicio comandă în perioada selectată')).toBeInTheDocument()
+    expect(h.calls.some((c) => c.name === 'v_product_performance')).toBe(true)
+    expect(screen.queryByText('Ciorbă istorică')).toBeNull()
   })
 })

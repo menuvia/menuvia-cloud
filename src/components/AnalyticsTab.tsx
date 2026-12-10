@@ -617,7 +617,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
           onRetry={loadData}
           retryLabel={tc.t('retry')}
         />
-      ) : daily.length === 0 && products.length === 0 && avgTicket == null ? (
+      ) : daily.length === 0 && (!productsInPeriod || products.length === 0) && avgTicket == null ? (
         // Gol DOAR când toate sursele sunt goale: zilele (v_daily_orders) se
         // grupează pe created_at, iar topul și bonul mediu pe paid_at — o
         // comandă creată ieri și plătită azi lasă „azi” fără zile, dar cu vânzări.
