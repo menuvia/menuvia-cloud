@@ -86,7 +86,11 @@ export function mergeInvoiceChunks(
       break
     }
   }
-  return { shown: rows.slice(0, cap), hasMore: full && rows.length > cap }
+  // „Mai sunt” vine DOAR din `full`: fiecare bucată a întors exact cât a cerut,
+  // inclusiv rândul în plus al ultimeia, deci serverul a dovedit că există mai
+  // mult. NU din `rows.length` după dedup — o factură nouă între cereri dublează
+  // un rând la granița bucăților, iar numărătoarea scade sub `cap` (recenzie).
+  return { shown: rows.slice(0, cap), hasMore: full }
 }
 
 
