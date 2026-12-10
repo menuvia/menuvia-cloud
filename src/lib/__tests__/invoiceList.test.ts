@@ -4,6 +4,16 @@
 //          2 pagini = 101; rândul în plus NU se afișează și spune „mai sunt”.
 //          Control: exact 50 de rânduri → fără „mai sunt”. Mutația care pică:
 //          limita fără +1 (hasMore mereu false) sau rândul în plus afișat.
+//   C6BR7  recenzie CodeRabbit pe #430: prefixul se cere în bucăți sub plafonul
+//          `max_rows` al PostgREST, citit din supabase/config.toml (20 de
+//          pagini = 1001 rânduri, o singură cerere era tăiată la 1000 și „mai
+//          sunt” ieșea fals). Mutația care pică: o singură cerere pe tot
+//          prefixul (o bucată ≥ plafon). Control: bucățile acoperă exact
+//          prefixul, consecutiv, fără găuri.
+//   C6BR8  lipirea bucăților: o bucată scurtă = sfârșitul listei (ce vine după
+//          ea se ignoră, „mai sunt” = false); toate pline = „mai sunt”; un id
+//          dublat între bucăți apare o dată. Mutațiile care pică: „mai sunt” pe
+//          ultima bucată singură; fără dedup.
 //   C6BI2  căutarea după client: fără diacritice și fără majuscule
 //          („stefan” găsește „Ștefan”). Mutația care pică: `norm` fără NFD.
 //   C6BI3  căutarea după număr, în orice formă: „MENU-0012”, „menu 12”…
@@ -23,11 +33,15 @@ import type { Invoice } from '../invoices'
 import {
   INVOICE_LIST_COPY,
   INVOICE_PAGE_SIZE,
+  INVOICE_FETCH_CHUNK,
   filterInvoices,
   invoiceFetchLimit,
+  invoiceFetchPlan,
   invoiceMatches,
-  splitInvoicePage,
+  mergeInvoiceChunks,
 } from '../invoiceList'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 function inv(over: Partial<Invoice> = {}): Invoice {
   return {
@@ -56,15 +70,62 @@ describe('pagini', () => {
     expect(INVOICE_PAGE_SIZE).toBe(50)
     expect(invoiceFetchLimit(1)).toBe(51)
     expect(invoiceFetchLimit(2)).toBe(101)
-    const full = splitInvoicePage(many(51), 1)
+    const one = invoiceFetchPlan(1)
+    expect(one).toEqual([{ limit: 51, offset: 0 }])
+    const full = mergeInvoiceChunks([many(51)], one, 1)
     expect(full.shown).toHaveLength(50)
     expect(full.hasMore).toBe(true)
-    const exact = splitInvoicePage(many(50), 1)
+    const exact = mergeInvoiceChunks([many(50)], one, 1)
     expect(exact.shown).toHaveLength(50)
     expect(exact.hasMore).toBe(false)
-    const two = splitInvoicePage(many(80), 2)
+    const two = mergeInvoiceChunks([many(80)], invoiceFetchPlan(2), 2)
     expect(two.shown).toHaveLength(80)
     expect(two.hasMore).toBe(false)
+  })
+
+  it('C6BR7: bucăți sub plafonul max_rows din supabase/config.toml', () => {
+    const toml = readFileSync(resolve(process.cwd(), 'supabase/config.toml'), 'utf8')
+    const m = toml.match(/^\s*max_rows\s*=\s*(\d+)/m)
+    expect(m, 'max_rows lipsește din supabase/config.toml').not.toBeNull()
+    const maxRows = Number(m?.[1])
+    expect(maxRows).toBeGreaterThan(0)
+    for (const pages of [1, 2, 5, 19, 20, 21, 40, 100]) {
+      const plan = invoiceFetchPlan(pages)
+      // Nicio cerere nu atinge plafonul: un răspuns scurt e chiar sfârșitul.
+      for (const c of plan) expect(c.limit, `pagini=${pages}`).toBeLessThan(maxRows)
+      for (const c of plan) expect(c.limit).toBeLessThanOrEqual(INVOICE_FETCH_CHUNK + 1)
+      // Control: bucățile acoperă exact prefixul, consecutiv.
+      let next = 0
+      for (const c of plan) {
+        expect(c.offset).toBe(next)
+        next += c.limit
+      }
+      expect(next).toBe(invoiceFetchLimit(pages))
+    }
+    // 20 de pagini = 1001 rânduri — exact cazul tăiat la 1000.
+    expect(invoiceFetchLimit(20)).toBeGreaterThan(maxRows)
+    expect(invoiceFetchPlan(20).length).toBeGreaterThan(1)
+  })
+
+  it('C6BR8: lipirea bucăților', () => {
+    const ids = (from: number, n: number): Invoice[] =>
+      Array.from({ length: n }, (_, i) => inv({ id: `i${from + i}` }))
+    const plan = invoiceFetchPlan(20)
+    const total = invoiceFetchLimit(20)
+    // Toate pline (1001 rânduri): 1000 afișate + „mai sunt”.
+    const fullChunks = plan.map((c) => ids(c.offset, c.limit))
+    const full = mergeInvoiceChunks(fullChunks, plan, 20)
+    expect(full.shown).toHaveLength(total - 1)
+    expect(full.hasMore).toBe(true)
+    // O bucată din mijloc scurtă = sfârșitul listei, chiar dacă ultima e plină.
+    const short = plan.map((c, i) => (i === 1 ? ids(c.offset, 10) : ids(c.offset, c.limit)))
+    const cut = mergeInvoiceChunks(short, plan, 20)
+    expect(cut.hasMore).toBe(false)
+    expect(cut.shown).toHaveLength(plan[0].limit + 10)
+    // O factură nouă între cereri împinge lista: rândul dublat apare o dată.
+    const shifted = plan.map((c, i) => (i === 1 ? ids(c.offset - 1, c.limit) : ids(c.offset, c.limit)))
+    const dedup = mergeInvoiceChunks(shifted, plan, 20)
+    expect(new Set(dedup.shown.map((r) => r.id)).size).toBe(dedup.shown.length)
   })
 })
 
@@ -84,8 +145,14 @@ describe('căutare', () => {
     expect(invoiceMatches(inv(), 'other 12')).toBe(false)
     // Numărul întreg, CU zerouri, e potrivire EXACTĂ: nu găsește 0120 sau 1250
     // (pică pe mutația care compară parțial și textul cu zerouri).
-    for (const n of ['0120', '0125', '1250'])
-      expect(invoiceMatches(inv({ oblio_number: n }), 'MENU-0012'), n).toBe(false)
+    // Recenzie CodeRabbit pe #430: și forma cu MAI PUȚINE zerouri („MENU-012”,
+    // „012”) e număr întreg → exactă; regula se aplică ÎNAINTEA subșirului
+    // („menu012” e subșir al lui „menu0120”). Pică pe codul vechi.
+    for (const q of ['MENU-0012', 'MENU-012', 'menu 012', '012'])
+      for (const n of ['0120', '0125', '1250'])
+        expect(invoiceMatches(inv({ oblio_number: n }), q), `${q} vs ${n}`).toBe(false)
+    // Control pozitiv: MENU-012 ↔ 0012 rămâne potrivire.
+    for (const q of ['MENU-012', '012', 'menu012']) expect(invoiceMatches(inv(), q), q).toBe(true)
     // Fără număr (factură încă în coadă): nu se potrivește pe număr.
     expect(invoiceMatches(inv({ oblio_series: null, oblio_number: null }), '0012')).toBe(false)
   })

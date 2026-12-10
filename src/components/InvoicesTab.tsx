@@ -30,8 +30,8 @@ import { toUserMessage } from '../lib/userMessages'
 import {
   INVOICE_LIST_COPY,
   filterInvoices,
-  invoiceFetchLimit,
-  splitInvoicePage,
+  invoiceFetchPlan,
+  mergeInvoiceChunks,
 } from '../lib/invoiceList'
 
 const PALETTE = { green: D.green, gold: D.gold, red: D.red, t3: D.t3 }
@@ -91,12 +91,16 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
     // reîmprospătări eșuate rămâne pe ecran cât timp următoarea e în zbor (nu
     // mai clipește la fiecare 10 s).
     try {
-      const [cfg, inv] = await Promise.all([
+      // Prefixul vine în bucăți sub plafonul `max_rows` al PostgREST (vezi
+      // lib/invoiceList.ts): o singură cerere de 1001 rânduri era tăiată tăcut
+      // la 1000 și „mai sunt” ieșea fals.
+      const plan = invoiceFetchPlan(pages)
+      const [cfg, chunks] = await Promise.all([
         fetchOblioConfig(restaurantId),
-        listInvoices(restaurantId, invoiceFetchLimit(pages), 0),
+        Promise.all(plan.map((c) => listInvoices(restaurantId, c.limit, c.offset))),
       ])
       if (seq !== loadSeqRef.current) return
-      const page = splitInvoicePage(inv, pages)
+      const page = mergeInvoiceChunks(chunks, plan, pages)
       setConfig(cfg)
       setInvoices(page.shown)
       setHasMore(page.hasMore)
@@ -121,6 +125,17 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Acțiunile pe rând (anulare, reîncercare) se termină ASINCRON: dacă între
+  // timp omul a apăsat „Încarcă mai multe”, `load` prins la randarea rândului
+  // ar fi cel al paginii vechi și ar micșora lista cu `pages` deja mărit
+  // (recenzie CodeRabbit pe #430). Rândul cheamă deci `load`-ul CURENT, din
+  // ref — același restaurant, paginile de acum; guard-ul de secvență rămâne.
+  const loadRef = useRef(load)
+  useEffect(() => {
+    loadRef.current = load
+  }, [load])
+  const reloadCurrent = useCallback(() => void loadRef.current(), [])
 
   // Auto-refresh la 10s cât există facturi în lucru (queued/generating) și
   // DOAR cu fila vizibilă; la revenire se citește imediat (perf-staff-6).
@@ -396,7 +411,7 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {visibleInvoices.map((inv) => (
-              <InvoiceRow key={inv.id} invoice={inv} onAfterAction={load} />
+              <InvoiceRow key={inv.id} invoice={inv} onAfterAction={reloadCurrent} />
             ))}
           </div>
           {hasMore && (
