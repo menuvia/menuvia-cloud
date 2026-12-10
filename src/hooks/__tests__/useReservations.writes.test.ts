@@ -79,6 +79,29 @@
 //       [PICĂ pe `rereadRow` fără generația de restaurant ȘI fără verificarea
 //       `restaurant_id` — oricare dintre ele singură o ține verde] Control
 //       pozitiv în același test: fără comutare, același INSERT ajunge în listă.
+//
+// A patra recenzie CodeRabbit pe #429:
+//   UW14 re-citirea compară fereastra pe INSTANTE: un rând cu `starts_at` =
+//       `2026-10-01T00:00:00+00:00` (forma PostgREST) fix la începutul
+//       intervalului `….000Z` rămâne în listă; pur: `…T21:00:00+00:00` vs
+//       `…T21:00:00.000Z`. [PICĂ pe comparația de ȘIRURI `f.starts_at < from`:
+//       `+` < `.`] Control pozitiv: un rând cu o secundă ÎNAINTE de interval
+//       iese, iar `startsWithinRange` respinge un șir neparsabil.
+//   UW15 Așezat (masa t2) în zbor; un UPDATE realtime ne-mergeabil (alt
+//       `table_id`) programează o re-citire, amânată fiindcă scrierea e în zbor;
+//       Așezat REFUZAT → rândul revine IMEDIAT la baza din registru (nu rămâne
+//       `seated`), iar re-citirea de după aduce valoarea serverului. [PICĂ pe
+//       handler-ul care ștergea intrarea din registru la simpla PROGRAMARE a
+//       re-citirii: refuzul n-avea bază și cardul rămânea `seated`] Control
+//       pozitiv: UW8 (valoare APLICATĂ prin merge → fără rollback).
+//   UW16 Confirmă → Așezat → Finalizează în zbor; Așezat reușește, apoi
+//       Confirmă (răspuns sosit ULTIMUL, deși comis primul), apoi Finalizează
+//       REFUZAT → rândul se RE-CITEȘTE și poartă valoarea serverului (`seated`),
+//       nu `confirmed` din ordinea răspunsurilor. [PICĂ fără
+//       `noteOptimisticSuccess` / fără `uncertain` în `endOptimisticFlight`:
+//       nicio scriere în zbor la refuz → fără re-citire, rândul rămânea
+//       `confirmed`] Control pozitiv: UW7 (refuzuri suprapuse fără niciun succes
+//       → rollback fără re-citire) și UW11 (numărătoarea pură, neschimbată).
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -191,9 +214,11 @@ import {
   beginOptimisticWrite,
   deferRereadIfInFlight,
   endOptimisticFlight,
+  noteOptimisticSuccess,
   revertOptimisticRow,
   settleOptimisticWrite,
   startOptimisticFlight,
+  startsWithinRange,
   type OptimisticFlights,
   type OptimisticLedger,
 } from '../../lib/reservations'
@@ -739,5 +764,158 @@ describe('numărătoarea scrierilor în zbor (pur)', () => {
     startOptimisticFlight(f3, 'r1')
     expect(deferRereadIfInFlight(f3, 'r1')).toBe(true)
     expect(endOptimisticFlight(f3, 'r1', false)).toBe(true)
+  })
+})
+
+describe('re-citirea rândului compară fereastra pe instante', () => {
+  it('UW14: `+00:00` fix la începutul intervalului `.000Z` rămâne; o secundă înainte iese', async () => {
+    // Pur: aceeași clipă în cele două forme.
+    expect(
+      startsWithinRange(
+        '2026-10-01T21:00:00+00:00',
+        '2026-10-01T21:00:00.000Z',
+        '2026-10-01T23:59:59.999Z',
+      ),
+    ).toBe(true)
+    // Control pozitiv: o secundă înainte → în afara intervalului; șir stricat → fals.
+    expect(
+      startsWithinRange(
+        '2026-10-01T20:59:59+00:00',
+        '2026-10-01T21:00:00.000Z',
+        '2026-10-01T23:59:59.999Z',
+      ),
+    ).toBe(false)
+    expect(startsWithinRange('nu-e-data', RANGE.from, RANGE.to)).toBe(false)
+
+    const view = await mounted()
+    h.state.singleRow = { ...row('r2'), starts_at: '2026-10-01T00:00:00+00:00' }
+    act(() => {
+      h.state.rtHandler?.({ eventType: 'INSERT', new: { id: 'r2' }, old: null })
+    })
+    await waitFor(() =>
+      expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r2', 'r1']),
+    )
+
+    // Control pozitiv: o secundă înainte de interval → rândul nu intră.
+    h.state.singleRow = { ...row('r3'), starts_at: '2026-09-30T23:59:59+00:00' }
+    act(() => {
+      h.state.rtHandler?.({ eventType: 'INSERT', new: { id: 'r3' }, old: null })
+    })
+    await waitFor(() => expect(h.state.singleReads).toBe(2))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(view.result.current.reservations.map((r) => r.id)).toEqual(['r2', 'r1'])
+  })
+})
+
+describe('refuzul pe un rând cu bază nesigură se reconciliază cu serverul', () => {
+  it('UW15: re-citire realtime amânată, apoi Așezat refuzat → rollback imediat, apoi valoarea serverului', async () => {
+    const view = await mounted()
+    const g = gated()
+    h.state.writeGates = [g.gate]
+    const w: { a: Promise<void> | null } = { a: null }
+    act(() => {
+      w.a = view.result.current.seat('r1', 't2')
+    })
+    expect(statusOf(view)).toBe('seated')
+
+    // Un reminder actualizează rândul pe server; evenimentul poartă masa t1,
+    // deci nu se poate face merge peste rândul optimist (t2) → re-citire, care
+    // sosește cât Așezat e în zbor și e AMÂNATĂ.
+    const server = {
+      ...row('r1'),
+      table_id: 't1',
+      reminder_sent_at: '2026-10-01T15:00:00.000Z',
+    }
+    h.state.singleRow = server
+    act(() => {
+      h.state.rtHandler?.({ eventType: 'UPDATE', new: server, old: { id: 'r1' } })
+    })
+    await waitFor(() => expect(h.state.singleReads).toBe(1))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(statusOf(view)).toBe('seated')
+
+    // A doua re-citire (după refuz) rămâne în zbor: doar rollback-ul din
+    // registru poate scoate rândul de pe patch-ul optimist.
+    const reread = gated()
+    h.state.singleGate = reread.gate
+    const e = await settle(w.a, g.release)
+    expect((e as { code?: string } | null)?.code).toBe('42501')
+    expect(statusOf(view)).toBe('pending')
+    await waitFor(() => expect(h.state.singleReads).toBe(2))
+
+    // Re-citirea sosește: rândul poartă valoarea serverului.
+    await act(async () => {
+      reread.release()
+      await reread.gate
+      await Promise.resolve()
+    })
+    await waitFor(() =>
+      expect(view.result.current.reservations.find((r) => r.id === 'r1')?.table_id).toBe('t1'),
+    )
+    expect(statusOf(view)).toBe('pending')
+  })
+
+  it('UW16: răspunsuri în ordine inversă commit-urilor + refuz → re-citire, valoarea serverului', async () => {
+    const view = await mounted()
+    const gc = gated()
+    const gs = gated()
+    const gf = gated()
+    h.state.writeGates = [gc.gate, gs.gate, gf.gate]
+    h.state.writeResults = [
+      { data: [{ id: 'r1' }], error: null },
+      { data: [{ id: 'r1' }], error: null },
+      { data: [], error: null },
+    ]
+    // Ce are serverul: Confirmă și Așezat comise, Finalizează refuzat.
+    h.state.singleRow = { ...row('r1'), status: 'seated', table_id: 't1' }
+    const w: { c: Promise<void> | null; s: Promise<void> | null; f: Promise<void> | null } = {
+      c: null,
+      s: null,
+      f: null,
+    }
+    act(() => {
+      w.c = view.result.current.updateStatus('r1', 'confirmed')
+    })
+    act(() => {
+      w.s = view.result.current.seat('r1', 't1')
+    })
+    act(() => {
+      w.f = view.result.current.updateStatus('r1', 'completed')
+    })
+    expect(statusOf(view)).toBe('completed')
+
+    // Așezat răspunde primul, Confirmă ultimul (deși comis înaintea lui Așezat).
+    expect(await settle(w.s, gs.release)).toBeNull()
+    expect(await settle(w.c, gc.release)).toBeNull()
+    expect(h.state.singleReads).toBe(0)
+
+    // Finalizează e refuzat fără alte scrieri în zbor: baza din registru
+    // (`confirmed`, din ordinea răspunsurilor) e nesigură → re-citire.
+    const ef = await settle(w.f, gf.release)
+    expect((ef as { code?: string } | null)?.code).toBe('42501')
+    await waitFor(() => expect(statusOf(view)).toBe('seated'))
+    expect(h.state.singleReads).toBe(1)
+  })
+
+  it('UW16 (pur): succes peste alte scrieri în zbor + refuz final → re-citire', () => {
+    const f: OptimisticFlights = new Map()
+    startOptimisticFlight(f, 'r1')
+    startOptimisticFlight(f, 'r1')
+    noteOptimisticSuccess(f, 'r1')
+    expect(endOptimisticFlight(f, 'r1', false)).toBe(false)
+    expect(endOptimisticFlight(f, 'r1', true)).toBe(true)
+    expect(f.size).toBe(0)
+
+    // Control pozitiv: un succes singur nu marchează nimic; refuzul de după
+    // (rând nou) nu cere re-citire.
+    startOptimisticFlight(f, 'r1')
+    noteOptimisticSuccess(f, 'r1')
+    expect(endOptimisticFlight(f, 'r1', false)).toBe(false)
+    startOptimisticFlight(f, 'r1')
+    expect(endOptimisticFlight(f, 'r1', true)).toBe(false)
   })
 })

@@ -7,9 +7,11 @@ import {
   buildStaleReservationsFilter,
   deferRereadIfInFlight,
   endOptimisticFlight,
+  noteOptimisticSuccess,
   revertOptimisticRow,
   settleOptimisticWrite,
   startOptimisticFlight,
+  startsWithinRange,
   type OptimisticFlights,
   type OptimisticLedger,
 } from '../lib/reservations'
@@ -111,7 +113,8 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   const fetchSeqRef = useRef(0)
   // Scrierile optimiste în zbor, pe rând (vezi `beginOptimisticWrite`): cine
   // are voie să facă rollback și la ce valoare AUTORITARĂ. Orice valoare de la
-  // server care atinge rândul (realtime, re-citire, fetch) invalidează intrarea.
+  // server APLICATĂ pe rând (merge realtime, re-citire, fetch) invalidează
+  // intrarea — în momentul aplicării, nu când e doar programată.
   const optimisticRef = useRef<OptimisticLedger<Reservation>>(new Map())
   // Câte scrieri sunt încă în zbor pe rând (NU se golește la valori
   // autoritare): un rollback peste alte scrieri în zbor cere re-citirea rândului
@@ -214,16 +217,18 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
           const f = fresh as Reservation | null
           // Rând dispărut, al altui restaurant sau ieșit din fereastra curentă
           // → doar scoatere.
+          // Fereastra se compară pe INSTANTE (`startsWithinRange`): PostgREST
+          // dă `+00:00`, intervalul `.000Z` — ca șiruri, o rezervare fix la
+          // începutul intervalului ieșea din listă (UW14).
           if (
             !f ||
             f.restaurant_id !== restaurantRef.current ||
-            f.starts_at < from ||
-            f.starts_at > to
+            !startsWithinRange(f.starts_at, from, to)
           ) {
             return without
           }
           const next = [...without, f]
-          next.sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+          next.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
           return next
         })
       })
@@ -242,12 +247,12 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
           filter: `restaurant_id=eq.${restaurantId}`,
         },
         (payload) => {
-          // Valoare autoritară pe rând → scrierile optimiste în zbor pe el își
-          // pierd dreptul la rollback (fără id, refetch-ul integral golește tot).
-          const touchedId =
-            (payload.new as { id?: string } | null)?.id ??
-            (payload.old as { id?: string } | null)?.id
-          if (touchedId) optimisticRef.current.delete(touchedId)
+          // Dreptul la rollback al scrierilor în zbor se pierde abia când o
+          // valoare autoritară e APLICATĂ pe rând (merge-ul de mai jos, re-citirea
+          // aplicată în `rereadRow`, ștergerea rândului, refetch-ul integral) —
+          // NU când evenimentul doar programează o re-citire: aceea poate fi
+          // amânată de o scriere în zbor, iar un refuz sosit între timp n-ar mai
+          // avea bază și cardul rămânea pe patch-ul optimist (UW15).
           // Sunet DOAR pentru rezervare cu adevărat nouă: INSERT și ID
           // necunoscut. Evită beep retroactiv pe replay/catch-up și pe
           // INSERT-uri care ne-au ajuns deja prin fetch.
@@ -269,6 +274,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
           if (payload.eventType === 'DELETE') {
             const id = (payload.old as { id?: string } | null)?.id
             if (id) {
+              optimisticRef.current.delete(id)
               setReservations((prev) => prev.filter((r) => r.id !== id))
               return
             }
@@ -287,6 +293,10 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
               const existing = prev.find((r) => r.id === id)
               if (existing && existing.table_id === (row.table_id ?? null)) {
                 merged = true
+                // Valoarea autoritară se aplică ACUM: invalidează proprietatea
+                // chiar dacă e egală cu patch-ul optimist (UW8). Idempotent la
+                // dubla invocare a actualizatorului (StrictMode).
+                optimisticRef.current.delete(id)
                 return prev.map((r) => (r.id === id ? { ...r, ...row } : r))
               }
               return prev
@@ -309,7 +319,9 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   // nu valoarea văzută la pornire, care putea fi patch-ul altei scrieri în zbor.
   // Eroarea ajunge mereu la apelant. Un rollback făcut cât alte scrieri pe rând
   // sunt încă în zbor lasă rezultatul lor fără loc de reconciliere: după ultima,
-  // rândul se RE-CITEȘTE de la server (UW10), nu se ghicește.
+  // rândul se RE-CITEȘTE de la server (UW10), nu se ghicește. La fel orice
+  // refuz pe un rând cu bază NESIGURĂ — re-citire realtime amânată (UW15) sau
+  // succese suprapuse sosite în altă ordine decât commit-urile (UW16).
   const writeOptimistic = useCallback(
     async (id: string, patch: Partial<Reservation>) => {
       const token = ++writeTokenRef.current
@@ -337,6 +349,9 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       }
       if (gen !== restaurantGenRef.current) return
       settleOptimisticWrite(optimisticRef.current, id, token, patch, true)
+      // Un succes peste alte scrieri în zbor a mutat baza în ordinea
+      // RĂSPUNSURILOR: un refuz ulterior re-citește rândul (UW16).
+      noteOptimisticSuccess(flightsRef.current, id)
       if (endOptimisticFlight(flightsRef.current, id, false)) rereadRow(id)
     },
     [reservations, rereadRow],

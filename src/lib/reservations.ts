@@ -316,13 +316,37 @@ export function settleOptimisticWrite<T>(
 export interface RowFlights {
   count: number
   dirty: boolean
+  /**
+   * Linia de bază din registru NU mai e sigură (a patra recenzie pe #429): o
+   * scriere a REUȘIT cât alte scrieri pe rând erau încă în zbor, deci a mutat
+   * baza în ORDINEA RĂSPUNSURILOR, care nu e ordinea commit-urilor (Confirmă →
+   * Așezat → Finalizează: Confirmă comis înaintea lui Așezat, dar cu răspunsul
+   * ultimul → baza devenea `confirmed`). Un refuz ulterior face tot rollback-ul
+   * imediat (UX), dar rândul se RE-CITEȘTE după ultima scriere — serverul e
+   * arbitrul, nu ordinea răspunsurilor.
+   */
+  uncertain?: boolean
 }
 export type OptimisticFlights = Map<string, RowFlights>
 
 /** O scriere pornește pe rând. */
 export function startOptimisticFlight(flights: OptimisticFlights, id: string): void {
   const cur = flights.get(id)
-  flights.set(id, { count: (cur?.count ?? 0) + 1, dirty: cur?.dirty ?? false })
+  flights.set(id, {
+    count: (cur?.count ?? 0) + 1,
+    dirty: cur?.dirty ?? false,
+    uncertain: cur?.uncertain ?? false,
+  })
+}
+
+/**
+ * O scriere a reușit; se cheamă ÎNAINTE de `endOptimisticFlight`. Dacă alte
+ * scrieri pe rând sunt încă în zbor, succesul a mutat linia de bază în ordinea
+ * răspunsurilor → rândul devine „nesigur” (vezi `RowFlights.uncertain`).
+ */
+export function noteOptimisticSuccess(flights: OptimisticFlights, id: string): void {
+  const cur = flights.get(id)
+  if (cur && cur.count > 1) cur.uncertain = true
 }
 
 /**
@@ -339,13 +363,29 @@ export function endOptimisticFlight(
   const cur = flights.get(id)
   if (!cur) return false
   const count = cur.count - 1
-  const dirty = cur.dirty || (rolledBack && count > 0)
+  const dirty = cur.dirty || (rolledBack && (count > 0 || cur.uncertain === true))
   if (count > 0) {
-    flights.set(id, { count, dirty })
+    flights.set(id, { count, dirty, uncertain: cur.uncertain })
     return false
   }
   flights.delete(id)
   return dirty
+}
+
+/**
+ * `startsAt` cade în intervalul închis [from, to], comparat pe INSTANTE, nu pe
+ * șiruri (a patra recenzie pe #429). PostgREST întoarce `timestamptz` ca
+ * `…+00:00`, iar intervalul e construit cu `toISOString()` (`….000Z`): ca
+ * șiruri, `2026-10-01T00:00:00+00:00` < `2026-10-01T00:00:00.000Z` (`+` < `.`),
+ * deci o rezervare fix la începutul intervalului, păstrată de lista filtrată pe
+ * server cu `gte`, dispărea la re-citirea rândului. Un șir neparsabil → `false`.
+ */
+export function startsWithinRange(startsAt: string, from: string, to: string): boolean {
+  const t = Date.parse(startsAt)
+  const lo = Date.parse(from)
+  const hi = Date.parse(to)
+  if (Number.isNaN(t) || Number.isNaN(lo) || Number.isNaN(hi)) return false
+  return t >= lo && t <= hi
 }
 
 /**
