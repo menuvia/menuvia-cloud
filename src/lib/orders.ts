@@ -799,6 +799,43 @@ function errorParts(err: unknown): { message: string; hint: string; code: string
 }
 
 /**
+ * Plafonul de cantitate al unei linii pe o comandă SERVITĂ (mig 341): cel mult
+ * cantitatea de la deschidere (`srcQty`, linia păstrată) — serverul respinge
+ * orice parte nouă cu `served_order_new_round`. O linie fără sursă nu crește.
+ */
+export function servedLineCap(item: { quantity: number; _srcQty?: number }, cap: number): number {
+  return Math.min(cap, item._srcQty ?? item.quantity)
+}
+
+/**
+ * Comanda e sub garda de rundă nouă (mig 341): `served` și FĂRĂ sesiune de
+ * masă. O comandă din sesiunea QR e scutită — runda de ospătar (`create_order`
+ * scrie `session_id` doar pe `qr`) ar ieși din nota mesei, plata online și
+ * „Închide masa”. Oglinda exactă a condiției din server.
+ */
+export function isServedRoundRestricted(order: { status: string; session_id?: string | null }): boolean {
+  return order.status === 'served' && order.session_id == null
+}
+
+/**
+ * Refuzul lui `update_order_items` pe o comandă SERVITĂ (mig 341, hint
+ * `served_order_new_round`): produsele noi nu se mai adaugă peste ea, ci
+ * pleacă într-o rundă nouă la masă. Hint-ul e contractul: un ALT hint (ex.
+ * `product_sold_out` pe un produs numit „Rundă nouă”) NU e refuzul ăsta.
+ * Plasa pe text e doar pentru un răspuns FĂRĂ hint și cere fraza EXACTĂ a
+ * refuzului din 341, nu un subșir pe care îl poate purta numele unui produs
+ * (recenzia CodeRabbit pe #435).
+ */
+const SERVED_NEW_ROUND_MESSAGE =
+  /^(update_order_items:\s*)?comanda e servită — produsele noi se trimit ca rundă nouă la masă$/i
+
+export function isServedNewRoundError(err: unknown): boolean {
+  const { message, hint } = errorParts(err)
+  if (hint) return hint === 'served_order_new_round'
+  return SERVED_NEW_ROUND_MESSAGE.test(message.trim())
+}
+
+/**
  * Textul refuzului lui `update_order_items` (EditOrderSheet), în limba
  * personalului (lotul L4a: `edit_err*` din namespace-ul `orders`). Mesajele
  * serverului sunt prefixate `update_order_items:` și jumătate în engleză — nu
@@ -848,6 +885,8 @@ export function describeEditOrderError(err: unknown, tr: OrdersTranslator): stri
     const keep = kept != null ? t('edit_errKeepUpTo', { n: kept }) : t('edit_errKeepOnly')
     return t(soldOut ? 'edit_errSoldOutSome' : 'edit_errOffMenuSome', { who, keep })
   }
+  // mig 341: comanda e servită — produsele noi pleacă într-o rundă nouă.
+  if (isServedNewRoundError(err)) return t('edit_errServedNewRound')
   if (/partial payments/i.test(plain)) {
     return t('edit_errPartialPayments')
   }

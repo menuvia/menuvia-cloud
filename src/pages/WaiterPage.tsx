@@ -1662,9 +1662,17 @@ export default function WaiterPage() {
       <Suspense fallback={null}>
       {editOrder != null && (
         <EditOrderSheet
-          order={editOrder}
+          // Comanda VIE: dacă a devenit `served` cât foaia e deschisă, foaia
+          // trece pe „doar scădere” + rundă nouă (mig 341).
+          order={orders.find((o) => o.id === editOrder.id) ?? editOrder}
           onClose={() => setEditOrder(null)}
           onSaved={() => setEditOrder(null)}
+          // mig 341: produsele noi pe o comandă servită = rundă nouă pe aceeași
+          // masă, prin fluxul existent „+ Adaugă la masă” (WaiterEntry).
+          onNewRound={(o) => {
+            setEditOrder(null)
+            handleAddToTable(o.table_id ?? null)
+          }}
         />
       )}
 
