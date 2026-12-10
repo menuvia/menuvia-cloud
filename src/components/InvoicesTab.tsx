@@ -29,9 +29,8 @@ import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { toUserMessage } from '../lib/userMessages'
 import {
   INVOICE_LIST_COPY,
+  fetchInvoicePrefix,
   filterInvoices,
-  invoiceFetchPlan,
-  mergeInvoiceChunks,
 } from '../lib/invoiceList'
 
 const PALETTE = { green: D.green, gold: D.gold, red: D.red, t3: D.t3 }
@@ -91,16 +90,14 @@ export default function InvoicesTab({ restaurantId, restaurantName }: Props) {
     // reîmprospătări eșuate rămâne pe ecran cât timp următoarea e în zbor (nu
     // mai clipește la fiecare 10 s).
     try {
-      // Prefixul vine în bucăți sub plafonul `max_rows` al PostgREST (vezi
-      // lib/invoiceList.ts): o singură cerere de 1001 rânduri era tăiată tăcut
-      // la 1000 și „mai sunt” ieșea fals.
-      const plan = invoiceFetchPlan(pages)
-      const [cfg, chunks] = await Promise.all([
+      // Prefixul vine în bucăți sub plafonul `max_rows` al PostgREST, citite
+      // pe rând cu ancoră, ca toate să fie același instantaneu (vezi
+      // lib/invoiceList.ts): bucățile în paralel puteau sări o factură.
+      const [cfg, page] = await Promise.all([
         fetchOblioConfig(restaurantId),
-        Promise.all(plan.map((c) => listInvoices(restaurantId, c.limit, c.offset))),
+        fetchInvoicePrefix((limit, offset) => listInvoices(restaurantId, limit, offset), pages),
       ])
       if (seq !== loadSeqRef.current) return
-      const page = mergeInvoiceChunks(chunks, plan, pages)
       setConfig(cfg)
       setInvoices(page.shown)
       setHasMore(page.hasMore)

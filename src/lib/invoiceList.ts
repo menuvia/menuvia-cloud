@@ -12,13 +12,30 @@
 // rând, iar o pagină cerută singură pe offset ar DUBLA un rând și ar sări altul.
 // Rândul în plus (+1) spune dacă mai există facturi, fără o cerere de numărare.
 //
-// Prefixul se cere însă în BUCĂȚI de cel mult `INVOICE_FETCH_CHUNK` (+1)
-// rânduri, toate în paralel (recenzie CodeRabbit pe #430): PostgREST taie
-// TĂCUT orice răspuns la `max_rows` (1000 în supabase/config.toml), deci o
-// singură cerere de 20 × 50 + 1 = 1001 primea 1000 de rânduri, „mai sunt” ieșea
-// fals, iar facturile mai vechi deveneau de neatins — cu avertismentul de căutare
-// parțială dispărut. O bucată e mereu mult sub plafon, deci un răspuns scurt
-// înseamnă chiar sfârșitul listei (testul C6BR7 citește plafonul din config).
+// Prefixul se cere în BUCĂȚI de cel mult `INVOICE_FETCH_CHUNK` (+1) rânduri
+// (recenzie CodeRabbit pe #430): PostgREST taie TĂCUT orice răspuns la
+// `max_rows` (1000 în supabase/config.toml), deci o singură cerere de
+// 20 × 50 + 1 = 1001 primea 1000 de rânduri, „mai sunt” ieșea fals, iar
+// facturile mai vechi deveneau de neatins. O bucată e mereu mult sub plafon,
+// deci un răspuns scurt înseamnă chiar sfârșitul listei (testul C6BR7).
+//
+// Bucățile se citesc PE RÂND, cu o SUPRAPUNERE de un rând (recenzie CodeRabbit
+// pe #420): RPC-ul `list_invoices_for_restaurant` (mig 269) are doar
+// limit/offset, fără cursor, iar lotul nu are migrații. Citite în paralel,
+// bucățile erau instantanee DIFERITE: coada (offset 250) citită înaintea unei
+// facturi noi și capul (offset 0) după ea lăsau pe dinafară exact rândul de la
+// graniță, iar coada scurtă stingea „mai sunt” și nota de căutare parțială.
+// Acum fiecare bucată începe cu ULTIMUL rând al celei dinainte (ancora), care
+// trebuie să fie EXACT primul rând întors: orice factură apărută sau dispărută
+// deasupra ancorei o mută din poziția 0, iar atunci citirea se reia de la 0
+// (de cel mult `INVOICE_PREFIX_ATTEMPTS` ori, apoi eroare — niciodată o listă
+// cu o gaură prezentată drept completă). Cât timp ancora stă pe loc, nimic nu
+// s-a schimbat deasupra ei între citiri, deci bucățile alcătuiesc UN singur
+// prefix. Rezidual consemnat: ordinea e doar `created_at desc` (fără id ca
+// departajare, în RPC); dacă ancora face parte dintr-un grup de facturi cu
+// ACELAȘI moment, două dintre ele, de o parte și de alta a ancorei, pot schimba
+// locul între cereri fără s-o mute. Facturile se creează una câte una, deci
+// practic nu apare.
 //
 // Căutarea e pe facturile ÎNCĂRCATE (RPC-ul `list_invoices_for_restaurant`,
 // mig 269, nu are filtru, iar lotul nu are migrații) — ecranul o spune explicit
@@ -41,58 +58,66 @@ export function invoiceFetchLimit(pages: number): number {
   return Math.max(1, Math.floor(pages)) * INVOICE_PAGE_SIZE + 1
 }
 
-export interface InvoiceFetchChunk {
-  limit: number
-  offset: number
-}
+/** Câte citiri complete se încearcă dacă lista se schimbă în timpul citirii. */
+export const INVOICE_PREFIX_ATTEMPTS = 3
 
-/** Cererile pentru prefixul de `pages` pagini: bucăți consecutive de
- *  `INVOICE_FETCH_CHUNK`, ultima cu rândul în plus. */
-export function invoiceFetchPlan(pages: number): InvoiceFetchChunk[] {
-  const total = invoiceFetchLimit(pages)
-  const plan: InvoiceFetchChunk[] = []
-  let offset = 0
-  while (total - offset > INVOICE_FETCH_CHUNK + 1) {
-    plan.push({ limit: INVOICE_FETCH_CHUNK, offset })
-    offset += INVOICE_FETCH_CHUNK
-  }
-  plan.push({ limit: total - offset, offset })
-  return plan
-}
+/** O cerere de facturi: `limit` rânduri de la `offset`, ordinea serverului. */
+export type InvoicePageFetcher = (limit: number, offset: number) => Promise<Invoice[]>
 
-/** Lipește răspunsurile bucăților (în ordinea planului) și împarte în rândurile
- *  afișate și „mai sunt”. O bucată mai scurtă decât a cerut = sfârșitul listei:
- *  ce vine după ea nu se mai ia în seamă. „Mai sunt” doar când TOATE bucățile
- *  au venit pline (inclusiv rândul în plus). Rândurile cu același id (o
- *  factură nouă emisă între cereri împinge lista) apar o singură dată. */
-export function mergeInvoiceChunks(
-  chunks: Invoice[][],
-  plan: InvoiceFetchChunk[],
-  pages: number,
-): { shown: Invoice[]; hasMore: boolean } {
-  const cap = invoiceFetchLimit(pages) - 1
-  const seen = new Set<string>()
+export const INVOICE_PREFIX_UNSTABLE =
+  'Lista de facturi s-a schimbat în timpul încărcării. Reîncearcă.'
+
+// O citire a prefixului, pe bucăți consecutive cu un rând de suprapunere.
+// `null` = lista s-a schimbat deasupra ancorei între două cereri.
+async function readInvoicePrefixOnce(
+  fetchPage: InvoicePageFetcher,
+  total: number,
+): Promise<{ rows: Invoice[]; more: boolean } | null> {
   const rows: Invoice[] = []
-  let full = true
-  for (let i = 0; i < plan.length; i++) {
-    const got = (chunks[i] ?? []).slice(0, plan[i].limit)
-    for (const r of got) {
+  const seen = new Set<string>()
+  let offset = 0
+  let anchor: string | null = null
+  // Plasă contra unei bucle fără sfârșit (fiecare pas avansează oricum).
+  const maxRequests = 2 * Math.ceil(total / INVOICE_FETCH_CHUNK) + 4
+  for (let i = 0; i < maxRequests; i++) {
+    const need = total - rows.length
+    const limit = Math.min(INVOICE_FETCH_CHUNK + 1, need + (anchor === null ? 0 : 1))
+    const got = (await fetchPage(limit, offset)).slice(0, limit)
+    let start = 0
+    if (anchor !== null) {
+      // Ancora trebuie să fie EXACT primul rând: altfel ceva a apărut sau a
+      // dispărut deasupra ei și bucățile nu mai sunt același prefix.
+      if (got[0]?.id !== anchor) return null
+      start = 1
+    }
+    for (const r of got.slice(start)) {
       if (seen.has(r.id)) continue
       seen.add(r.id)
       rows.push(r)
     }
-    if (got.length < plan[i].limit) {
-      full = false
-      break
-    }
+    // Răspuns scurt = sfârșitul listei; „mai sunt” doar dacă a venit și
+    // rândul în plus.
+    if (got.length < limit) return { rows, more: rows.length >= total }
+    if (rows.length >= total) return { rows, more: true }
+    anchor = got[got.length - 1].id
+    offset += got.length - 1
   }
-  // „Mai sunt” vine DOAR din `full`: fiecare bucată a întors exact cât a cerut,
-  // inclusiv rândul în plus al ultimeia, deci serverul a dovedit că există mai
-  // mult. NU din `rows.length` după dedup — o factură nouă între cereri dublează
-  // un rând la granița bucăților, iar numărătoarea scade sub `cap` (recenzie).
-  return { shown: rows.slice(0, cap), hasMore: full }
+  return null
 }
 
+/** Prefixul de `pages` pagini, citit consistent (vezi antetul): rândurile
+ *  afișate și „mai sunt”. Aruncă dacă lista se schimbă la fiecare încercare. */
+export async function fetchInvoicePrefix(
+  fetchPage: InvoicePageFetcher,
+  pages: number,
+): Promise<{ shown: Invoice[]; hasMore: boolean }> {
+  const total = invoiceFetchLimit(pages)
+  for (let attempt = 0; attempt < INVOICE_PREFIX_ATTEMPTS; attempt++) {
+    const r = await readInvoicePrefixOnce(fetchPage, total)
+    if (r) return { shown: r.rows.slice(0, total - 1), hasMore: r.more }
+  }
+  throw new Error(INVOICE_PREFIX_UNSTABLE)
+}
 
 // Minuscule, fără diacritice (ș/ş, ț/ţ inclusiv), spații comasate.
 function norm(v: string): string {
@@ -142,9 +167,23 @@ export function invoiceMatches(inv: Invoice, query: string): boolean {
     // 0120. Fără zerouri („menu 12”, „menu 1”, „993”): potrivire parțială.
     const uq = unpadQuery(qa)
     const padded = uq !== qa
-    if (inv.oblio_number) {
+    const series = alnum(inv.oblio_series ?? '')
+    // Textul începe cu seria facturii, urmată doar de cifre (recenzie
+    // CodeRabbit pe #420): seria se potrivește ÎNTÂI, exact, iar zerourile de
+    // umplutură se scot DOAR din restul, adică din număr. Curățarea pe tot
+    // textul mânca cifrele seriei: „MV01-0012” devenea `mv10012`, iar factura
+    // MV01 / 0012 (`mv0112`) nu mai era găsită. Pentru aceste texte decizia pe
+    // număr e aici: cu zerouri = număr întreg, potrivire EXACTĂ; fără = început
+    // de număr („menu 1” găsește 0012, ca înainte).
+    const rest = series && qa.startsWith(series) ? qa.slice(series.length) : null
+    if (inv.oblio_number && rest !== null && /^\d*$/.test(rest)) {
       const bare = unpadNumber(alnum(inv.oblio_number))
-      const canon = `${alnum(inv.oblio_series ?? '')}${bare}`
+      const restBare = unpadNumber(rest)
+      const restPadded = restBare !== rest
+      if (restPadded ? restBare === bare : bare.startsWith(rest)) return true
+    } else if (inv.oblio_number) {
+      const bare = unpadNumber(alnum(inv.oblio_number))
+      const canon = `${series}${bare}`
       if (padded) {
         if (canon === uq || bare === uq) return true
       } else {
