@@ -820,12 +820,19 @@ export function isServedRoundRestricted(order: { status: string; session_id?: st
 /**
  * Refuzul lui `update_order_items` pe o comandă SERVITĂ (mig 341, hint
  * `served_order_new_round`): produsele noi nu se mai adaugă peste ea, ci
- * pleacă într-o rundă nouă la masă. Hint-ul e contractul; textul e plasa
- * pentru un răspuns fără hint.
+ * pleacă într-o rundă nouă la masă. Hint-ul e contractul: un ALT hint (ex.
+ * `product_sold_out` pe un produs numit „Rundă nouă”) NU e refuzul ăsta.
+ * Plasa pe text e doar pentru un răspuns FĂRĂ hint și cere fraza EXACTĂ a
+ * refuzului din 341, nu un subșir pe care îl poate purta numele unui produs
+ * (recenzia CodeRabbit pe #435).
  */
+const SERVED_NEW_ROUND_MESSAGE =
+  /^(update_order_items:\s*)?comanda e servită — produsele noi se trimit ca rundă nouă la masă$/i
+
 export function isServedNewRoundError(err: unknown): boolean {
   const { message, hint } = errorParts(err)
-  return hint === 'served_order_new_round' || /rundă nouă/i.test(message)
+  if (hint) return hint === 'served_order_new_round'
+  return SERVED_NEW_ROUND_MESSAGE.test(message.trim())
 }
 
 /**

@@ -143,6 +143,16 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
   const [servedSeen, setServedSeen] = useState(false)
   const isServed = isServedRoundRestricted(order) || servedSeen
 
+  // Comanda devenită servită CÂT selectorul sau foaia de opțiuni sunt deschise
+  // (refetch-ul de mai jos sau prop-ul viu din WaiterPage) le închide: altfel
+  // ospătarul confirma un produs nou, iar 341 respingea apoi toată salvarea
+  // (recenzia CodeRabbit pe #435). Sesiunea QR e scutită prin `isServed`.
+  useEffect(() => {
+    if (!isServed) return
+    setShowPicker(false)
+    setActiveProduct(null)
+  }, [isServed])
+
   // Doar cel mai nou fetch al meniului scrie starea (încărcarea inițială și
   // reîmprospătarea de la deschiderea selectorului pot fi suprapuse).
   const menuGateRef = useRef(createLatestGate())
@@ -241,6 +251,8 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
   }
 
   function addItem(item: CartItem): void {
+    // mig 341: pe o comandă servită produsele noi pleacă într-o rundă nouă.
+    if (isServed) return
     dirtyRef.current = true
     setCart((prev) => [...prev, item])
   }

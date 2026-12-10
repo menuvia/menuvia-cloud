@@ -12,6 +12,9 @@
 //     cantitatea veche, scăderea se salvează, refuzul serverului e tradus
 //   - CS6: comanda servită din SESIUNEA de masă (QR) e scutită, ca pe server —
 //     runda de ospătar n-ar purta session_id și ar ieși din nota mesei
+//   - CSO1/CSO2 (recenzia CodeRabbit pe #435): overlay-urile deschise se închid
+//     când comanda devine servită; un refuz `product_sold_out` pe un produs
+//     numit „Rundă nouă” NU trece foaia în modul servit
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -456,5 +459,64 @@ describe('EditOrderSheet — comanda servită primește doar rundă nouă (mig 3
     expect(items).toEqual([expect.objectContaining({ source_item_id: 'it1', quantity: 1 })])
     // Fără `onNewRound`, foaia nu inventează un buton fără destinație.
     expect(screen.queryByRole('button', { name: /rundă nouă la masă/i })).toBeNull()
+  })
+  // Recenzia CodeRabbit pe #435: selectorul + foaia de opțiuni deschise ÎNAINTE
+  // ca prop-ul viu (WaiterPage) să devină `served` rămâneau active, iar
+  // ospătarul putea confirma o linie nouă pe care 341 o respinge la salvare.
+  // Mutația care pică: efectul pe `isServed` scos (overlay-urile rămân).
+  // Control pozitiv: înainte de tranziție foaia de opțiuni E deschisă.
+  it('CSO1 comanda devenită servită închide selectorul și foaia de opțiuni', async () => {
+    const user = userEvent.setup()
+    fetchOrderByIdMock.mockResolvedValue(baseOrder())
+    const onSaved = vi.fn()
+    const view = render(
+      <EditOrderSheet order={baseOrder()} onClose={vi.fn()} onSaved={onSaved} onNewRound={vi.fn()} />,
+    )
+    await waitFor(() => expect(fetchOrderByIdMock).toHaveBeenCalled())
+    const addBtn = await screen.findByRole('button', { name: /adaugă produs/i })
+    await waitFor(() => expect(addBtn).toBeEnabled())
+    await user.click(addBtn)
+    const ciorba = await screen.findByRole('button', { name: /ciorbă/i })
+    await waitFor(() => expect(ciorba).toBeEnabled())
+    await user.click(ciorba)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    view.rerender(
+      <EditOrderSheet order={servedOrder()} onClose={vi.fn()} onSaved={onSaved} onNewRound={vi.fn()} />,
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByRole('button', { name: /ciorbă/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /rundă nouă la masă/i })).toBeInTheDocument()
+
+    // Salvarea pleacă doar cu linia veche — nicio linie fără sursă.
+    await user.click(screen.getByRole('button', { name: /salvează/i }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    const [, items] = updateOrderItemsMock.mock.calls[0]
+    expect(items).toEqual([expect.objectContaining({ source_item_id: 'it1', quantity: 2 })])
+  })
+
+  // Mutația care pică: detecția pe subșirul „rundă nouă” din mesaj
+  // (`/rundă nouă/i.test(message)`) — refuzul de produs epuizat ar seta
+  // `servedSeen` și ar ascunde „Adaugă produs” pe o comandă ne-servită.
+  // Control pozitiv: CS4 (hint-ul `served_order_new_round` chiar comută).
+  it('CSO2 refuzul `product_sold_out` pe un produs numit „Rundă nouă” nu trece în modul servit', async () => {
+    const user = userEvent.setup()
+    fetchOrderByIdMock.mockResolvedValue(baseOrder())
+    updateOrderItemsMock.mockRejectedValueOnce({
+      message:
+        'update_order_items: produsul "Rundă nouă" este epuizat — poți păstra cel mult cantitatea deja comandată (2)',
+      hint: 'product_sold_out',
+      code: 'P0001',
+    })
+    render(<EditOrderSheet order={baseOrder()} onClose={vi.fn()} onSaved={vi.fn()} onNewRound={vi.fn()} />)
+    await waitFor(() => expect(fetchOrderByIdMock).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: '+' }))
+    await user.click(screen.getByRole('button', { name: /salvează/i }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/epuizat/i)
+    expect(screen.getByRole('button', { name: /adaugă produs/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /rundă nouă la masă/i })).toBeNull()
+    // Plafonul de comandă servită nu se aplică: „+” rămâne activ.
+    expect(screen.getByRole('button', { name: '+' })).toBeEnabled()
   })
 })
