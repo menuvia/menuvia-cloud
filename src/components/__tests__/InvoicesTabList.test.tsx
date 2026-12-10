@@ -214,7 +214,7 @@ describe('InvoicesTab — pagini și căutare', () => {
     }
     // A 20-a pagină: 1000 afișate și mai sunt — butonul rămâne.
     expect(screen.getByRole('button', { name: LOAD_MORE })).toBeInTheDocument()
-    for (const [limit] of listMock.mock.calls) expect(limit).toBeLessThan(MAX_ROWS)
+    for (const [, limit] of listMock.mock.calls) expect(limit).toBeLessThan(MAX_ROWS)
     fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
     expect(await screen.findByText('Client 1049')).toBeInTheDocument()
   }, 30_000)
