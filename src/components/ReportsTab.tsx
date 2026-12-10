@@ -695,6 +695,11 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
     waiterOrders,
     avgTicket,
   } = metrics
+  // Aceeași condiție pentru ecranul gol ȘI pentru export: o perioadă cu doar
+  // comenzi PLĂTITE (create în altă zi) are încasări de exportat, chiar dacă
+  // `totalOrders` (comenzi create) e 0 — altfel raportul se vedea, dar CSV/PDF
+  // rămâneau blocate (C6CR7).
+  const noReportData = totalOrders === 0 && paidCount === 0 && topProducts.length === 0
   const qrPct = totalOrders > 0 ? Math.round((qrOrders / totalOrders) * 100) : 0
   const waiterPct = 100 - qrPct
 
@@ -732,7 +737,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
         <div style={{ display: fiscalReports ? 'flex' : 'none', gap: 8 }}>
           <button
             onClick={() => exportCsv()}
-            disabled={loading || totalOrders === 0}
+            disabled={loading || noReportData}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -747,7 +752,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
               fontFamily: 'DM Sans,sans-serif',
               background: D.s2,
               color: D.t1,
-              opacity: totalOrders === 0 ? 0.5 : 1,
+              opacity: noReportData ? 0.5 : 1,
               whiteSpace: 'nowrap',
             }}
           >
@@ -756,7 +761,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           </button>
           <button
             onClick={() => void exportPdf()}
-            disabled={exporting || loading || totalOrders === 0}
+            disabled={exporting || loading || noReportData}
             title={tr.t('export_pdfTitle')}
             style={{
               display: 'inline-flex',
@@ -772,7 +777,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
               fontFamily: 'DM Sans,sans-serif',
               background: D.gold,
               color: '#000',
-              opacity: exporting || totalOrders === 0 ? 0.5 : 1,
+              opacity: exporting || noReportData ? 0.5 : 1,
               whiteSpace: 'nowrap',
             }}
           >
@@ -875,7 +880,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           </div>
           <Skeleton variant="card" />
         </div>
-      ) : totalOrders === 0 && paidCount === 0 && topProducts.length === 0 ? (
+      ) : noReportData ? (
         // Gol DOAR fără comenzi create, fără comenzi plătite ȘI fără vânzări în
         // top: numărătoarea e pe created_at, încasările și topul pe paid_at — o
         // comandă creată ieri și plătită azi lasă „azi” cu 0 comenzi create,

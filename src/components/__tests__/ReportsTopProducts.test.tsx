@@ -26,6 +26,7 @@
 //          comenzi create, dar o comandă PLĂTITĂ azi → raportul (bonul mediu
 //          30.00), NU „Nicio comandă” — topul vechi vine din comenzile create,
 //          deci e gol. Mutația care pică: predicatul fără `paidCount === 0`.
+//          Exportul CSV e activ în același scenariu (pica pe `totalOrders === 0`).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
@@ -216,5 +217,8 @@ describe('ReportsTab — top produse și bon mediu din sursa unică', () => {
     expect(screen.queryByText('Nicio comandă în această perioadă.')).toBeNull()
     // Topul vechi (din comenzile create) e gol: nicio citire de order_items.
     expect(calls.some((c) => c.kind === 'from' && c.name === 'order_items')).toBe(false)
+    // Exportul urmează aceeași condiție ca ecranul gol: cu încasări în perioadă
+    // CSV-ul nu e blocat (pica pe `totalOrders === 0`).
+    expect(screen.getByRole('button', { name: /Export CSV/ })).not.toBeDisabled()
   })
 })
