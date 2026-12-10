@@ -65,6 +65,12 @@ import { suggestHappyHourForOrder, type HappyHourSuggestion } from '../lib/happy
 import { Icon } from '../components/ui/Icon'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
+import {
+  STAFF_HEADER_ACTIONS,
+  STAFF_HEADER_BAR,
+  STAFF_HEADER_LEAD,
+  STAFF_HEADER_SELECT_MAX_WIDTH,
+} from '../lib/staffHeaderLayout'
 import { EmptyState } from '../components/ui/EmptyState'
 import { sortByDue } from '../lib/pickupOrders'
 import { offlineDropReasonKey } from '../lib/offlineDrop'
@@ -771,36 +777,13 @@ export default function WaiterPage() {
 
   return (
     <div style={{ background: D.bg, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
+      {/* Header — așezarea vine din lib/staffHeaderLayout (lotul C7): pe telefon
+          acțiunile trec sub titlu și pe rânduri noi, fără să iasă din ecran. */}
       <div
-        style={{
-          background: D.s1,
-          borderBottom: `1px solid ${D.s3}`,
-          padding: '8px 16px',
-          minHeight: 56,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          // La lățimi mici (ex. 375px) grupul de acțiuni trece pe rândul lui,
-          // în loc să se suprapună peste titlu.
-          flexWrap: 'wrap',
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}
+        data-staff-header="waiter"
+        style={{ ...STAFF_HEADER_BAR, background: D.s1, borderBottom: `1px solid ${D.s3}` }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            // `flex: 1 1 220px` → titlul ocupă rândul întâi și forțează wrap-ul
-            // grupului de butoane sub el când nu mai încape.
-            flex: '1 1 220px',
-            minWidth: 0,
-          }}
-        >
+        <div style={STAFF_HEADER_LEAD}>
           {isAdminRole && (
             <Button
               variant="secondary"
@@ -881,18 +864,7 @@ export default function WaiterPage() {
             )}
           </div>
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            flexShrink: 0,
-            // Când grupul ajunge pe rândul lui (wrap la 375px), butoanele înseși
-            // pot da wrap și se aliniază la dreapta, fără să se calce între ele.
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-          }}
-        >
+        <div style={STAFF_HEADER_ACTIONS}>
           {/* Restaurant selector — only visible for multi-restaurant users */}
           {memberships.length > 1 && (
             <select
@@ -912,6 +884,9 @@ export default function WaiterPage() {
                 // Aliniat cu ținta de atingere de 44px a butoanelor din grup.
                 flexShrink: 0,
                 minHeight: 44,
+                // Un nume lung de restaurant nu are voie să lărgească rândul (C7).
+                maxWidth: STAFF_HEADER_SELECT_MAX_WIDTH,
+                textOverflow: 'ellipsis',
               }}
             >
               {memberships.map((m) => (
