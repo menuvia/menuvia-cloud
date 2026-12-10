@@ -64,6 +64,7 @@ const ro = {
   recentCancel_by: 'Anulată de {name}',
   recentCancel_byAuto: 'Anulată automat',
   recentCancel_byUnnamed: 'Anulată de un coleg',
+  recentCancel_byUnknown: 'Anulată (autor necunoscut)',
   recentCancel_byReason: '{by} · {reason}',
 
   // ── Refuzul anulării (describeCancelRejection, lib/orders.ts — lotul L4b) ──

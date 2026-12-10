@@ -40,6 +40,7 @@ const fr: Translation<typeof ro> = {
   recentCancel_by: 'Annulée par {name}',
   recentCancel_byAuto: 'Annulée automatiquement',
   recentCancel_byUnnamed: 'Annulée par un collègue',
+  recentCancel_byUnknown: 'Annulée (auteur inconnu)',
   recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments:

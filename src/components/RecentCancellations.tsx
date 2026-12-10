@@ -112,7 +112,9 @@ export default function RecentCancellations({ restaurantId, refreshKey = '', tim
                 ? t('recentCancel_by', { name: who.name })
                 : who.kind === 'auto'
                   ? t('recentCancel_byAuto')
-                  : t('recentCancel_byUnnamed')
+                  : who.kind === 'unknown'
+                    ? t('recentCancel_byUnknown')
+                    : t('recentCancel_byUnnamed')
             const reason = (r.cancel_reason ?? '').trim()
             return (
               <li key={r.order_id} style={{ fontSize: 12, color: D.t2, lineHeight: 1.45 }}>

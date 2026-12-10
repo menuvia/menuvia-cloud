@@ -41,6 +41,7 @@ const en: Translation<typeof ro> = {
   recentCancel_by: 'Cancelled by {name}',
   recentCancel_byAuto: 'Cancelled automatically',
   recentCancel_byUnnamed: 'Cancelled by a teammate',
+  recentCancel_byUnknown: 'Cancelled (author unknown)',
   recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments: 'The order has payments collected and can’t be cancelled. Complete it with a payment.',

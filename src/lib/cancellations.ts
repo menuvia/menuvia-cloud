@@ -17,21 +17,42 @@ export interface RecentCancellation {
   total: number
   cancelled_at: string
   cancel_reason: string | null
-  /** NULL = anulare AUTOMATĂ (janitorul 288) sau cont șters. */
+  /**
+   * NULL = fără autor cunoscut: janitorul 288, cont șters (SET NULL), anulare
+   * de DINAINTEA mig 342 (fără backfill) sau `sub` fără cont. NULL singur NU
+   * înseamnă „automat” — vezi `describeCanceller`.
+   */
   cancelled_by: string | null
   /** NULL când profilul n-are nume (sau contul a fost șters). */
   cancelled_by_name: string | null
 }
 
-/** Cine a anulat: automat (fără autor), un coleg fără nume, sau numele lui. */
+/**
+ * Motivul scris de janitorul `expire_stale_orders` (mig 288) — SINGURUL
+ * anulator fără autor. Contract cu SQL-ul: CN1 (cancellations.test.ts) cere
+ * ca ultima definiție a funcției să conțină exact acest literal.
+ */
+export const AUTO_EXPIRE_CANCEL_REASON = 'Expirată automat (neprocesată)'
+
+/**
+ * Cine a anulat: automat (janitorul), un coleg fără nume, numele lui, sau
+ * necunoscut (fără autor, dar nu janitorul — anulare de dinaintea mig 342,
+ * cont șters). „Automat” NU se deduce din NULL singur: ar atribui mașinii o
+ * anulare făcută de un om.
+ */
 export type CancellerKind =
   | { kind: 'auto' }
+  | { kind: 'unknown' }
   | { kind: 'unnamed' }
   | { kind: 'named'; name: string }
 
 /** Pur: din rândul serverului, ce afișăm la „Anulată de …". */
-export function describeCanceller(c: Pick<RecentCancellation, 'cancelled_by' | 'cancelled_by_name'>): CancellerKind {
-  if (c.cancelled_by == null) return { kind: 'auto' }
+export function describeCanceller(
+  c: Pick<RecentCancellation, 'cancelled_by' | 'cancelled_by_name' | 'cancel_reason'>,
+): CancellerKind {
+  if (c.cancelled_by == null) {
+    return (c.cancel_reason ?? '').trim() === AUTO_EXPIRE_CANCEL_REASON ? { kind: 'auto' } : { kind: 'unknown' }
+  }
   const name = (c.cancelled_by_name ?? '').trim()
   return name ? { kind: 'named', name } : { kind: 'unnamed' }
 }

@@ -40,6 +40,7 @@ const de: Translation<typeof ro> = {
   recentCancel_by: 'Storniert von {name}',
   recentCancel_byAuto: 'Automatisch storniert',
   recentCancel_byUnnamed: 'Von einem Kollegen storniert',
+  recentCancel_byUnknown: 'Storniert (Urheber unbekannt)',
   recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments:

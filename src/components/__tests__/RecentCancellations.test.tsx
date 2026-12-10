@@ -9,7 +9,10 @@
 //        direct, fără describeCanceller.
 //   RC3  `refreshKey` schimbat (o comandă a ieșit din listă) → reîncărcare.
 //        Mutația care pică: `refreshKey` scos din dependențele efectului.
-//   RC4  describeCanceller e pur și tratează numele gol ca „fără nume”.
+//   RC4  describeCanceller e pur și tratează numele gol ca „fără nume”;
+//        „automat” DOAR pe motivul janitorului 288 — un NULL fără el (anulare
+//        de dinaintea mig 342, cont șters) e „autor necunoscut”, nu „automat”.
+//        Mutația care pică: `if (c.cancelled_by == null) return { kind: 'auto' }`.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
@@ -53,6 +56,18 @@ const ROWS: RecentCancellation[] = [
     cancelled_by: 'u-ghost',
     cancelled_by_name: null,
   },
+  {
+    // Anulată de un om ÎNAINTE de mig 342 (fără backfill): autor NULL, dar
+    // motivul nu e al janitorului → „autor necunoscut”, nu „automat”.
+    order_id: '00000000-0000-4000-8000-00000000abc4',
+    table_name: '2',
+    source: 'waiter',
+    total: 30,
+    cancelled_at: '2026-12-09T08:00:00Z',
+    cancel_reason: 'greșeală de introducere',
+    cancelled_by: null,
+    cancelled_by_name: null,
+  },
 ]
 
 beforeEach(() => {
@@ -82,7 +97,7 @@ describe('RecentCancellations', () => {
   it('RC2 cine a anulat și de ce; automat și coleg fără nume au textul lor', async () => {
     h.fetch.mockResolvedValue(ROWS)
     render(<RecentCancellations restaurantId="r1" timeZone="Europe/Bucharest" />)
-    const toggle = await screen.findByRole('button', { name: /anulate recent · 3/i })
+    const toggle = await screen.findByRole('button', { name: /anulate recent · 4/i })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(toggle)
     const lines = screen.getAllByTestId('recent-cancel-by').map((n) => n.textContent)
@@ -90,6 +105,7 @@ describe('RecentCancellations', () => {
       'Anulată de Ion Ospătar · clientul a plecat',
       'Anulată automat · Expirată automat (neprocesată)',
       'Anulată de un coleg',
+      'Anulată (autor necunoscut) · greșeală de introducere',
     ])
     // Antetul: id scurt, masa, suma și ora în fusul localului (10:30Z = 12:30).
     expect(screen.getByText('#00ABC1 · Masa 4 · 45.00 lei · 12:30')).toBeInTheDocument()
@@ -108,8 +124,14 @@ describe('RecentCancellations', () => {
   })
 
   it('RC4 describeCanceller', () => {
-    expect(describeCanceller({ cancelled_by: null, cancelled_by_name: 'X' })).toEqual({ kind: 'auto' })
-    expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: '   ' })).toEqual({ kind: 'unnamed' })
-    expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: ' Ana ' })).toEqual({ kind: 'named', name: 'Ana' })
+    const auto = 'Expirată automat (neprocesată)'
+    expect(describeCanceller({ cancelled_by: null, cancelled_by_name: 'X', cancel_reason: auto })).toEqual({ kind: 'auto' })
+    // NULL fără motivul janitorului: om de dinaintea 342 / cont șters.
+    expect(describeCanceller({ cancelled_by: null, cancelled_by_name: null, cancel_reason: 'clientul a plecat' })).toEqual({ kind: 'unknown' })
+    expect(describeCanceller({ cancelled_by: null, cancelled_by_name: null, cancel_reason: null })).toEqual({ kind: 'unknown' })
+    // „Masă închisă” vine de la close_session_orders (un om), nu de la janitor.
+    expect(describeCanceller({ cancelled_by: null, cancelled_by_name: null, cancel_reason: 'Masă închisă — comandă neservită' })).toEqual({ kind: 'unknown' })
+    expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: '   ', cancel_reason: null })).toEqual({ kind: 'unnamed' })
+    expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: ' Ana ', cancel_reason: auto })).toEqual({ kind: 'named', name: 'Ana' })
   })
 })
