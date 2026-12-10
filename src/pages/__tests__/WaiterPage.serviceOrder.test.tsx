@@ -9,9 +9,12 @@
 //        zilei și pe cea așezată, cu „Finalizează” → completed. [PICĂ: toată
 //        ziua afișată implicit, sau `seated` fără nicio acțiune]
 //   WRV7 dublu-tap: în „Toate”, „Finalizează” apare FIX în locul lui „Așezat”;
-//        al doilea tap al unui dublu-tap NU încheie rezervarea abia așezată.
+//        al doilea tap al unui dublu-tap NU încheie rezervarea abia așezată —
+//        tap-ul vine cu ceasul încă la NOW, DUPĂ ce așezarea s-a confirmat și
+//        butonul e activ, deci doar fereastra de dublu-tap îl poate refuza.
 //        Control: un tap deliberat, după fereastră, o încheie.
-//        [PICĂ: `tapGuard` scos din handleFinishReservation]
+//        [PICĂ: `!tapGuard(r.id, 'list')` scos din handleFinishReservation —
+//        înainte tap-ul era blocat de garda de AȘEZARE, deci mutația trecea]
 //   WRV8 „Așezat” în aer → „Finalizează” blocat pe aceeași rezervare (și după
 //        fereastra de dublu-tap); cea deja așezată rămâne încheiabilă; la
 //        succes se deblochează. [PICĂ: garda de așezare scoasă]
@@ -286,12 +289,17 @@ describe('WaiterPage — rezervările zilei pliate pe următoarele 2 ore (lotul 
     })
     rerender(<WaiterPage />)
     const finish = within(card(container, 'data-reservation-id', 'LATE')).getByRole('button', { name: 'Finalizează' })
+    // Așezarea (mock rezolvat) se confirmă cu ceasul ÎNCĂ la NOW: garda de
+    // așezare (WRV8) s-a eliberat, deci singurul lucru care mai poate refuza
+    // tap-ul de mai jos e fereastra de dublu-tap. Fără această așteptare,
+    // butonul era încă dezactivat de garda de așezare și testul rămânea verde
+    // cu `tapGuard` scos (recenzia CodeRabbit pe #404).
+    await vi.waitFor(() => expect(finish).not.toBeDisabled())
+    expect(Date.now()).toBe(NOW)
     fireEvent.click(finish)
     expect(updateStatus).not.toHaveBeenCalled()
-    // control: un tap deliberat, după fereastra de dublu-tap și după ce
-    // așezarea s-a confirmat (WRV8), o încheie
+    // control pozitiv: un tap deliberat, după fereastra de dublu-tap, o încheie
     vi.setSystemTime(new Date(NOW + STAFF_TAP_GUARD_MS + 100))
-    await vi.waitFor(() => expect(finish).not.toBeDisabled())
     fireEvent.click(finish)
     expect(updateStatus).toHaveBeenCalledWith('LATE', 'completed')
   })

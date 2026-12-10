@@ -71,6 +71,31 @@ const RESERVATION_SETTINGS_UPDATE_FIELDS = [
   'reminder_hours_before',
 ] as const satisfies readonly (keyof ReservationSettings)[]
 
+/**
+ * Momentul de START al rezervării cade în intervalul `[from, to]` — comparat pe
+ * INSTANTE, nu pe șiruri. Intervalul vine din `toISOString()`
+ * (`2026-07-19T21:00:00.000Z`), iar PostgREST întoarce `timestamptz` ca
+ * `2026-07-19T21:00:00+00:00`: la secunde egale `+` (0x2B) < `.` (0x2E), deci
+ * o rezervare care începe EXACT la miezul nopții locale (slotul 00:00 al unui
+ * local cu program peste noapte, mig 201/241) ieșea lexicografic ÎNAINTEA lui
+ * `from` și dispărea din listă. Un șir neparsabil păstrează comparația veche.
+ */
+export function startsWithinRange(startsAt: string, range: DateRange): boolean {
+  const t = Date.parse(startsAt)
+  const from = Date.parse(range.from)
+  const to = Date.parse(range.to)
+  if (Number.isNaN(t) || Number.isNaN(from) || Number.isNaN(to)) {
+    return !(startsAt < range.from || startsAt > range.to)
+  }
+  return t >= from && t <= to
+}
+
+/** Ordinea listei după momentul de start, pe instante (aceeași capcană de format). */
+function byStartsAt(a: Reservation, b: Reservation): number {
+  const d = Date.parse(a.starts_at) - Date.parse(b.starts_at)
+  return Number.isNaN(d) || d === 0 ? a.starts_at.localeCompare(b.starts_at) : d
+}
+
 export function useReservations(restaurantId: string | null, range: DateRange) {
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [loading, setLoading] = useState(false)
@@ -205,11 +230,11 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
                 const without = prev.filter((r) => r.id !== id)
                 const f = fresh as Reservation | null
                 // Rând dispărut sau ieșit din fereastra curentă → doar scoatere.
-                if (!f || f.starts_at < from || f.starts_at > to) {
+                if (!f || !startsWithinRange(f.starts_at, { from, to })) {
                   return without
                 }
                 const next = [...without, f]
-                next.sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+                next.sort(byStartsAt)
                 return next
               })
             })
@@ -248,7 +273,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     const { from, to } = rangeRef.current
     setReservations((prev) => {
       const f = fresh as Reservation | null
-      if (!f || f.starts_at < from || f.starts_at > to) return prev.filter((r) => r.id !== id)
+      if (!f || !startsWithinRange(f.starts_at, { from, to })) return prev.filter((r) => r.id !== id)
       return prev.map((r) => (r.id === id ? f : r))
     })
   }, [])

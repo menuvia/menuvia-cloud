@@ -17,6 +17,16 @@
 //        eliberează masa) — deci și pe cea începută ieri. Control pozitiv:
 //        fereastră null → nicio interogare. [PICĂ: filtru pe `starts_at >=
 //        from` (exact lista zilei, ieri 23:30 lipsește)]
+//   USR5 o rezervare care începe EXACT la miezul nopții locale (00:00 București
+//        = `…T21:00:00+00:00`, forma în care PostgREST întoarce timestamptz)
+//        RĂMÂNE în lista zilei după o așezare reușită, deși `from` e
+//        `…T21:00:00.000Z` (forma `toISOString()`): `+` < `.` lexicografic.
+//        Control pozitiv: rândul re-citit cu start ÎNAINTEA intervalului iese.
+//        [PICĂ: comparația pe șiruri `f.starts_at < from` în reloadRow]
+//   USR6 aceeași graniță pe calea realtime (INSERT → re-citire un rând):
+//        rezervarea de la 00:00 intră în listă și e sortată pe instante; cea
+//        de la 23:30 ieri nu intră. [PICĂ: comparația pe șiruri în upsert-ul
+//        realtime]
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -272,5 +282,61 @@ describe('useSeatConflictRows', () => {
     const none = renderHook(() => useSeatConflictRows('rest-1', null, 1))
     await waitFor(() => expect(none.result.current).toEqual([]))
     expect(h.state.queries).toHaveLength(0)
+  })
+})
+
+// Ziua de 20 iulie 2026 la București (EEST, UTC+3), ca din `zonedDayRange`.
+const NIGHT_DAY: DateRange = { from: '2026-07-19T21:00:00.000Z', to: '2026-07-20T20:59:59.999Z' }
+const MIDNIGHT = '2026-07-19T21:00:00+00:00'
+
+function nightRow(id: string, startsAt: string, tableId: string | null, tableName: string | null) {
+  return { ...row(id, 'confirmed', tableId, tableName), starts_at: startsAt, ends_at: '2026-07-19T23:00:00+00:00' }
+}
+
+describe('useReservations — granița de zi pe instante, nu pe șiruri', () => {
+  it('USR5 rezervarea de la 00:00 rămâne în listă după așezare; cea de dinaintea zilei iese', async () => {
+    h.state.listRows = [nightRow('M', MIDNIGHT, 't1', 'Masa 1'), nightRow('P', '2026-07-19T22:00:00+00:00', 't3', 'Masa 3')]
+    const view = renderHook(() => useReservations('rest-1', NIGHT_DAY))
+    await waitFor(() => expect(byId(view, 'M')).toBeDefined())
+    // Premisa defectului: lexicografic, startul e ÎNAINTEA lui `from`.
+    expect(MIDNIGHT < NIGHT_DAY.from).toBe(true)
+
+    h.seatRpc.mockResolvedValue(undefined)
+    h.state.singleRow = { ...nightRow('M', MIDNIGHT, 't2', 'Masa 2'), status: 'seated' }
+    await act(async () => {
+      await view.result.current.seat('M', 't2')
+    })
+    expect(byId(view, 'M')?.status).toBe('seated')
+    expect(byId(view, 'M')?.table?.name).toBe('Masa 2')
+
+    // Control pozitiv: re-citirea întoarce un start mutat în ziua de ieri → iese.
+    h.state.singleRow = { ...nightRow('P', '2026-07-19T20:30:00+00:00', 't4', 'Masa 4'), status: 'seated' }
+    await act(async () => {
+      await view.result.current.seat('P', 't4')
+    })
+    expect(byId(view, 'P')).toBeUndefined()
+    expect(byId(view, 'M')).toBeDefined()
+  })
+
+  it('USR6 calea realtime: INSERT la 00:00 intră și e sortat; 23:30 ieri nu intră', async () => {
+    h.state.listRows = [nightRow('L', '2026-07-20T08:00:00+00:00', null, null)]
+    const view = renderHook(() => useReservations('rest-1', NIGHT_DAY))
+    await waitFor(() => expect(byId(view, 'L')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+
+    h.state.singleRow = nightRow('M', MIDNIGHT, null, null)
+    act(() => handler({ eventType: 'INSERT', new: { id: 'M' }, old: {} }))
+    await waitFor(() => expect(view.result.current.reservations.map((r) => r.id)).toEqual(['M', 'L']))
+
+    // Control pozitiv: în afara zilei → nu intră.
+    h.state.singleRow = nightRow('Y', '2026-07-19T20:30:00+00:00', null, null)
+    act(() => handler({ eventType: 'INSERT', new: { id: 'Y' }, old: {} }))
+    await waitFor(() => expect(h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'maybeSingle'))).toHaveLength(2))
+    // lasă re-citirea să se așeze (timerele sunt reale în acest fișier)
+    await act(async () => {
+      await new Promise((ok) => setTimeout(ok, 0))
+    })
+    expect(view.result.current.reservations.map((r) => r.id)).toEqual(['M', 'L'])
   })
 })
