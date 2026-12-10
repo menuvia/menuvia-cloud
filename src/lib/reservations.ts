@@ -205,3 +205,197 @@ function toReservationError(e: { message?: string; hint?: string; code?: string 
   if (e.code) err.code = e.code
   return err
 }
+
+/**
+ * Rollback-ul unei scrieri optimiste refuzate, PE UN SINGUR RÂND (recenzie
+ * CodeRabbit pe #429). Înainte se restaura lista capturată la începutul
+ * scrierii (`setReservations(prev)`): dacă între timp omul trecuse pe „Mâine”
+ * sau pe alt restaurant, refuzul care sosea după fetch suprascria lista NOUĂ cu
+ * rândurile de ieri. Câmpurile atinse revin la valorile de dinainte DOAR dacă
+ * rândul e încă în lista curentă ȘI poartă încă exact valorile optimiste.
+ *
+ * ATENȚIE: egalitatea valorilor NU dovedește că rândul e încă al scrierii — un
+ * eveniment realtime cu o valoare AUTORITARĂ egală cu cea optimistă trece și el
+ * de verificare. Proprietatea o decide registrul de mai jos
+ * (`beginOptimisticWrite`/`settleOptimisticWrite`); funcția asta e doar a doua
+ * plasă, la aplicarea rollback-ului deja autorizat.
+ */
+export function revertOptimisticRow<T extends { id: string }>(
+  list: T[],
+  id: string,
+  before: Partial<T>,
+  optimistic: Partial<T>,
+): T[] {
+  const keys = Object.keys(optimistic) as (keyof T)[]
+  let changed = false
+  const next = list.map((r) => {
+    if (r.id !== id) return r
+    if (!keys.every((k) => r[k] === optimistic[k])) return r
+    changed = true
+    return { ...r, ...before }
+  })
+  return changed ? next : list
+}
+
+/**
+ * Registrul scrierilor optimiste în zbor, PE RÂND (a doua recenzie CodeRabbit
+ * pe #429). Fiecare rând cu scrieri în zbor are:
+ *  - `token` = jetonul scrierii CURENTE (ultima pornită) — doar ea are voie să
+ *    facă rollback; o scriere mai veche refuzată nu atinge rândul;
+ *  - `since` = jetonul primei scrieri a intrării (o scriere pornită înaintea ei
+ *    aparține unei linii de bază deja invalidate);
+ *  - `base` = ultima valoare AUTORITARĂ (de la server) a câmpurilor atinse,
+ *    ținută SEPARAT de patch-urile optimiste. A doua scriere suprapusă își ia
+ *    linia de bază de aici, nu din patch-ul primei (Confirmă → Așezat, ambele
+ *    refuzate: înainte rândul rămânea `confirmed` deși baza avea `pending`).
+ * Orice valoare autoritară care atinge rândul (eveniment realtime, re-citire,
+ * fetch integral) ȘTERGE intrarea (`ledger.delete(id)` / `ledger.clear()`):
+ * după ea nu mai există ce restaura, deci un refuz sosit apoi nu readuce starea
+ * veche peste cea autoritară, chiar dacă valorile coincid cu cele optimiste.
+ */
+export interface OptimisticWrite<T> {
+  token: number
+  since: number
+  base: Partial<T>
+}
+export type OptimisticLedger<T> = Map<string, OptimisticWrite<T>>
+
+/** Înregistrează o scriere optimistă pe `row` ÎNAINTE de aplicarea patch-ului. */
+export function beginOptimisticWrite<T extends { id: string }>(
+  ledger: OptimisticLedger<T>,
+  row: T | undefined,
+  patch: Partial<T>,
+  token: number,
+): void {
+  if (!row) return
+  const prev = ledger.get(row.id)
+  const base: Partial<T> = prev ? { ...prev.base } : {}
+  for (const k of Object.keys(patch) as (keyof T)[]) {
+    // Un câmp atins deja de o scriere în zbor are linia de bază în registru;
+    // altfel valoarea din rând e încă autoritară.
+    if (!(prev && k in prev.base)) base[k] = row[k]
+  }
+  ledger.set(row.id, { token, since: prev?.since ?? token, base })
+}
+
+/**
+ * Încheie scrierea `token`. Întoarce valorile de restaurat DOAR când scrierea
+ * a fost refuzată ȘI e încă proprietara rândului; altfel `null`.
+ */
+export function settleOptimisticWrite<T>(
+  ledger: OptimisticLedger<T>,
+  id: string,
+  token: number,
+  patch: Partial<T>,
+  ok: boolean,
+): Partial<T> | null {
+  const cur = ledger.get(id)
+  if (!cur || token < cur.since) return null
+  if (ok) {
+    if (cur.token === token) ledger.delete(id)
+    // O scriere mai veche a reușit cât una mai nouă e în zbor: baza are acum
+    // valorile ei — un refuz ulterior al celei noi revine la ele, nu mai jos.
+    else cur.base = { ...cur.base, ...patch }
+    return null
+  }
+  if (cur.token !== token) return null
+  ledger.delete(id)
+  return cur.base
+}
+
+/**
+ * Scrierile ÎN ZBOR pe rând, numărate SEPARAT de registrul de mai sus (a treia
+ * recenzie pe #429). Registrul e golit de orice valoare autoritară și de
+ * rollback-ul proprietarului; numărătoarea NU, fiindcă cererile încă pleacă.
+ * Golul închis: A (Confirmă) în zbor, B (Așezat) REFUZAT primul → rollback la
+ * `pending` + intrarea ștearsă; A reușește apoi, nu mai găsește intrarea și UI-ul
+ * rămânea `pending` deși serverul are `confirmed`. Nu ghicim starea: un rollback
+ * făcut cât alte scrieri sunt încă în zbor marchează rândul „murdar”, iar când
+ * ULTIMA scriere se încheie rândul se RE-CITEȘTE de la server (autoritar).
+ */
+export interface RowFlights {
+  count: number
+  dirty: boolean
+  /**
+   * Linia de bază din registru NU mai e sigură (a patra recenzie pe #429): o
+   * scriere a REUȘIT cât alte scrieri pe rând erau încă în zbor, deci a mutat
+   * baza în ORDINEA RĂSPUNSURILOR, care nu e ordinea commit-urilor (Confirmă →
+   * Așezat → Finalizează: Confirmă comis înaintea lui Așezat, dar cu răspunsul
+   * ultimul → baza devenea `confirmed`). Un refuz ulterior face tot rollback-ul
+   * imediat (UX), dar rândul se RE-CITEȘTE după ultima scriere — serverul e
+   * arbitrul, nu ordinea răspunsurilor.
+   */
+  uncertain?: boolean
+}
+export type OptimisticFlights = Map<string, RowFlights>
+
+/** O scriere pornește pe rând. */
+export function startOptimisticFlight(flights: OptimisticFlights, id: string): void {
+  const cur = flights.get(id)
+  flights.set(id, {
+    count: (cur?.count ?? 0) + 1,
+    dirty: cur?.dirty ?? false,
+    uncertain: cur?.uncertain ?? false,
+  })
+}
+
+/**
+ * O scriere a reușit; se cheamă ÎNAINTE de `endOptimisticFlight`. Dacă alte
+ * scrieri pe rând sunt încă în zbor, succesul a mutat linia de bază în ordinea
+ * răspunsurilor → rândul devine „nesigur” (vezi `RowFlights.uncertain`).
+ */
+export function noteOptimisticSuccess(flights: OptimisticFlights, id: string): void {
+  const cur = flights.get(id)
+  if (cur && cur.count > 1) cur.uncertain = true
+}
+
+/**
+ * O scriere se încheie. `rolledBack` = scrierea tocmai a făcut rollback (era
+ * proprietara rândului). Întoarce `true` când rândul trebuie re-citit ACUM:
+ * ultima scriere s-a încheiat, iar între timp un rollback s-a făcut peste alte
+ * scrieri în zbor (al căror rezultat nu mai are unde fi reconciliat).
+ */
+export function endOptimisticFlight(
+  flights: OptimisticFlights,
+  id: string,
+  rolledBack: boolean,
+): boolean {
+  const cur = flights.get(id)
+  if (!cur) return false
+  const count = cur.count - 1
+  const dirty = cur.dirty || (rolledBack && (count > 0 || cur.uncertain === true))
+  if (count > 0) {
+    flights.set(id, { count, dirty, uncertain: cur.uncertain })
+    return false
+  }
+  flights.delete(id)
+  return dirty
+}
+
+/**
+ * `startsAt` cade în intervalul închis [from, to], comparat pe INSTANTE, nu pe
+ * șiruri (a patra recenzie pe #429). PostgREST întoarce `timestamptz` ca
+ * `…+00:00`, iar intervalul e construit cu `toISOString()` (`….000Z`): ca
+ * șiruri, `2026-10-01T00:00:00+00:00` < `2026-10-01T00:00:00.000Z` (`+` < `.`),
+ * deci o rezervare fix la începutul intervalului, păstrată de lista filtrată pe
+ * server cu `gte`, dispărea la re-citirea rândului. Un șir neparsabil → `false`.
+ */
+export function startsWithinRange(startsAt: string, from: string, to: string): boolean {
+  const t = Date.parse(startsAt)
+  const lo = Date.parse(from)
+  const hi = Date.parse(to)
+  if (Number.isNaN(t) || Number.isNaN(lo) || Number.isNaN(hi)) return false
+  return t >= lo && t <= hi
+}
+
+/**
+ * O re-citire a sosit. Dacă între timp a pornit o scriere nouă pe rând,
+ * rezultatul poate fi dinaintea ei: NU se aplică, rândul rămâne „murdar” și se
+ * re-citește când se încheie și acea scriere. Întoarce `true` = amânată.
+ */
+export function deferRereadIfInFlight(flights: OptimisticFlights, id: string): boolean {
+  const cur = flights.get(id)
+  if (!cur || cur.count === 0) return false
+  cur.dirty = true
+  return true
+}

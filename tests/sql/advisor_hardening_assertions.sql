@@ -287,14 +287,18 @@ begin
   if v_bad is not null then
     raise exception 'AH4 FAIL: politici cu auth.*()/current_setting() ne-înfășurat (re-evaluat per rând; scrie (select auth.uid())): %', v_bad;
   end if;
-  -- anti-vacuitate: cele 21 rescrise de 297 poartă forma înfășurată
+  -- anti-vacuitate: cele 21 rescrise de 297 poartă forma înfășurată, minus
+  -- „table_sessions: staff select", trecută de mig 339 pe funel
+  -- (`is_member(restaurant_id)`, fără niciun auth.uid() în politică) — deci 20.
+  -- Pragul scade cu politica MUTATĂ pe funel, nu pentru că s-a pierdut o
+  -- înfășurare: clichetul de clasă de mai sus rămâne neatins (zero ne-înfășurate).
   select count(*) into v_wrapped
     from pg_policy pol join pg_class c on c.oid = pol.polrelid join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public'
      and (coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''))
          like '%( SELECT auth.uid() AS uid)%';
-  if v_wrapped < 21 then
-    raise exception 'AH4 FAIL: doar % politici cu ( SELECT auth.uid() ), se așteptau ≥21', v_wrapped;
+  if v_wrapped < 20 then
+    raise exception 'AH4 FAIL: doar % politici cu ( SELECT auth.uid() ), se așteptau ≥20', v_wrapped;
   end if;
 
   -- comportament sub rolul REAL authenticated: doar rândul propriu
