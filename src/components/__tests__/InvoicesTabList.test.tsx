@@ -19,8 +19,16 @@
 //   C6BR6  control pozitiv al lui C6BR5: o re-randare pe ACELAȘI restaurant
 //          păstrează paginile și termenul căutat. Mutația care pică: reset
 //          necondiționat la fiecare randare.
+//   C6BR9  recenzie CodeRabbit pe #430: cu un server care taie la `max_rows`
+//          (1000), a 20-a pagină (1001 rânduri) tot arată „Încarcă mai multe”
+//          și a 21-a aduce facturile de după 1000. Mutația care pică: o singură
+//          cerere pe tot prefixul (butonul dispare la 1000, restul de neatins).
+//   C6BR10 recenzie CodeRabbit pe #430: o anulare terminată DUPĂ „Încarcă mai
+//          multe” reîncarcă paginile de ACUM (2), nu pagina prinsă la randarea
+//          rândului — lista nu se micșorează. Mutația care pică:
+//          `onAfterAction={load}` (cererea 51, „Client 69” dispare).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Invoice, OblioConfig } from '../../lib/invoices'
 
 vi.mock('../../lib/supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }))
@@ -32,13 +40,15 @@ vi.mock('../../lib/invoices', async (importOriginal) => ({
   deleteOblioConfig: vi.fn(),
   cancelInvoice: vi.fn(),
 }))
+vi.mock('../ui/confirm', () => ({ confirm: vi.fn(async () => true) }))
 
 import InvoicesTab from '../InvoicesTab'
 import { ToastProvider } from '../ui/Toast'
-import { fetchOblioConfig, listInvoices } from '../../lib/invoices'
+import { cancelInvoice, fetchOblioConfig, listInvoices } from '../../lib/invoices'
 
 const fetchConfigMock = vi.mocked(fetchOblioConfig)
 const listMock = vi.mocked(listInvoices)
+const cancelMock = vi.mocked(cancelInvoice)
 
 const CONFIG: OblioConfig = {
   restaurant_id: 'r1',
@@ -90,6 +100,7 @@ function tab(restaurantId: string) {
 beforeEach(() => {
   fetchConfigMock.mockReset().mockResolvedValue(CONFIG)
   listMock.mockReset()
+  cancelMock.mockReset()
 })
 
 describe('InvoicesTab — pagini și căutare', () => {
@@ -188,4 +199,53 @@ describe('InvoicesTab — pagini și căutare', () => {
     expect(screen.getByText('Client 69')).toBeInTheDocument()
     expect(listMock).toHaveBeenLastCalledWith('r1', 101, 0)
   })
+
+  it('C6BR9: un server tăiat la max_rows nu ascunde facturile de după 1000', async () => {
+    const MAX_ROWS = 1000
+    const all = invoices(1200)
+    listMock.mockImplementation(async (_r, limit = 50, offset = 0) =>
+      all.slice(offset, offset + Math.min(limit, MAX_ROWS)),
+    )
+    render(tab('r1'))
+    await screen.findByText('Client 0')
+    for (let page = 2; page <= 20; page++) {
+      fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+      await screen.findByText(`Client ${page * 50 - 1}`)
+    }
+    // A 20-a pagină: 1000 afișate și mai sunt — butonul rămâne.
+    expect(screen.getByRole('button', { name: LOAD_MORE })).toBeInTheDocument()
+    for (const [limit] of listMock.mock.calls) expect(limit).toBeLessThan(MAX_ROWS)
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    expect(await screen.findByText('Client 1049')).toBeInTheDocument()
+  }, 30_000)
+
+  it('C6BR10: acțiunea pe rând reîncarcă paginile de acum', async () => {
+    const all = invoices(70)
+    listMock.mockImplementation(async (_r, limit = 50, offset = 0) => all.slice(offset, offset + limit))
+    let finishCancel: () => void = () => undefined
+    cancelMock.mockImplementation(
+      () =>
+        new Promise<void>((res) => {
+          finishCancel = res
+        }),
+    )
+    render(tab('r1'))
+    await screen.findByText('Client 0')
+    // Anularea pornește pe pagina 1…
+    fireEvent.click(screen.getAllByRole('button', { name: 'Anulează' })[0])
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledTimes(1))
+    // …omul încarcă a doua pagină cât anularea e în zbor…
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }))
+    await screen.findByText('Client 69')
+    const before = listMock.mock.calls.length
+    // …iar anularea se termină: reîncărcarea cere tot cele două pagini.
+    await act(async () => {
+      finishCancel()
+    })
+    await waitFor(() => expect(listMock.mock.calls.length).toBeGreaterThan(before))
+    expect(listMock).toHaveBeenLastCalledWith('r1', 101, 0)
+    await act(async () => {})
+    expect(screen.getByText('Client 69')).toBeInTheDocument()
+  })
 })
+
