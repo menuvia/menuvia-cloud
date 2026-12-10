@@ -156,12 +156,22 @@ async function sendViaFile(cfg, receiptId, lines) {
   const respPath = path.join(raspunsDir, fileName);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    let raw = null;
     try {
-      const raw = await fs.readFile(respPath, 'utf8');
-      await fs.rm(respPath, { force: true });
-      return parseFiscalNetResponse(raw);
+      raw = await fs.readFile(respPath, 'utf8');
     } catch {
       // Răspunsul încă nu există — mai așteptăm.
+    }
+    // Un fișier GOL nu e un răspuns: driver-ul (sau orice scriitor ne-atomic)
+    // creează fișierul și abia apoi îi scrie conținutul. Citit în fereastra
+    // dintre cele două, îl consumam (ștergeam) și raportam EMPTY_RESPONSE —
+    // eșec CLAR, fără marker de ambiguitate, deși casa tipărise bonul: un retry
+    // ar fi scos un bon DUBLU, iar rezultatul real se pierdea odată cu fișierul.
+    // Îl lăsăm pe loc și mai așteptăm; dacă rămâne gol până la termen, cădem pe
+    // RESPONSE_TIMEOUT, care e AMBIGUU (corect: nu știm ce a făcut casa).
+    if (raw !== null && raw.trim() !== '') {
+      await fs.rm(respPath, { force: true });
+      return parseFiscalNetResponse(raw);
     }
     await sleep(pollResponseMs);
   }
