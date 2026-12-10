@@ -22,6 +22,10 @@
 //        capturată a vechiului restaurant NU-i instalează categoriile sub cel
 //        nou. [PICĂ: load() fără verificarea restaurantului activ]. Control
 //        pozitiv: lista noului restaurant e încărcată înainte de eșec.
+//   CRB7  poziții EGALE în date (import CSV / onboarding) → rollback-ul revine
+//        la ordinea de dinainte de apăsare, departajată după indexul vechi.
+//        [PICĂ: sortarea doar pe `display_order` lăsa ordinea încercată pe
+//        ecran lângă eroare]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import type { Category } from '../useData'
@@ -185,6 +189,26 @@ describe('useCategories.reorder', () => {
     expect(res.error?.message).toBe('net')
     expect(ids(h.result.current.categories)).toEqual(['a:0', 'b:1', 'c:2', 'd:3'])
     expect(h.result.current.categories.find((c) => c.id === 'c')?.name).toBe('Ciorbe')
+  })
+
+  it('CRB7 poziții EGALE → rollback-ul revine la ordinea de dinainte de apăsare', async () => {
+    // Date reale: importul CSV / onboarding-ul pot lăsa două categorii pe
+    // aceeași poziție. „z” (2) urcă peste „y” (2): doar „z” se scrie (2 → 1),
+    // scrierea pică. Sortarea stabilă doar pe `display_order` păstra ordinea
+    // ÎNCERCATĂ (x, z, y) lângă mesajul de eroare.
+    m.list = [cat('x', 0), cat('y', 2), cat('z', 2)]
+    const h = renderHook(() => useCategories('r1'))
+    await waitFor(() => expect(h.result.current.categories).toHaveLength(3))
+    m.updates = []
+    m.respond = (id) => (id === 'z' ? { data: null, error: { message: 'net' } } : ok(id))
+    const [X, Y, Z] = h.result.current.categories
+    let res: { error: { message: string } | null } = { error: null }
+    await act(async () => {
+      res = await h.result.current.reorder([X, Z, Y])
+    })
+    expect(res.error?.message).toBe('net')
+    expect(m.updates).toEqual([{ id: 'z', display_order: 1 }])
+    expect(h.result.current.categories.map((c) => c.id)).toEqual(['x', 'y', 'z'])
   })
 
   it('CRB6 readucerea eșuată după comutare nu instalează categoriile vechi', async () => {

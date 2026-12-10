@@ -433,6 +433,11 @@ export function useCategories(restaurantId: string | null) {
   // timp de alt dispozitiv (INSERT-ul din ON CONFLICT) și ar rescrie numele.
   const reorder = async (ordered: Category[]): Promise<{ error: WriteDenied }> => {
     const owner = restaurantId
+    // Ordinea de DINAINTE de apăsare, ca departajare la rollback: pozițiile
+    // pot fi egale în date reale (importul CSV / onboarding-ul nu garantează
+    // unicitatea), iar o sortare stabilă pe `display_order` singur ar păstra
+    // ordinea încercată lângă mesajul de eroare.
+    const prevIdx = new Map(categories.map((c, i) => [c.id, i] as const))
     setCategories(ordered.map((c, i) => ({ ...c, display_order: i })))
     const changed = ordered
       .map((c, i) => ({ id: c.id, from: c.display_order, to: i }))
@@ -464,7 +469,12 @@ export function useCategories(restaurantId: string | null) {
               const pos = from.get(c.id)
               return pos === undefined ? c : { ...c, display_order: pos }
             })
-            .sort((a, b) => a.display_order - b.display_order),
+            .sort(
+              (a, b) =>
+                a.display_order - b.display_order ||
+                (prevIdx.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+                  (prevIdx.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+            ),
         )
       }
     } else await load()
