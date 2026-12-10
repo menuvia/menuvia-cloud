@@ -454,7 +454,13 @@ export default function QrMenuPage({ token }: Props) {
     setCart((p) => replaceCartLine(p, key, item))
   }
 
+  // Cât `createOrder` e în zbor coșul e deja capturat de cerere: o editare
+  // s-ar pierde la `setCart([])`, iar o sesiune de editare rămasă deschisă
+  // după confirmare ar re-adăuga, la reset, linia DEJA trimisă (fallback-ul
+  // „cheie lipsă” din `replaceCartLine`). De aceea „Modifică” nu se oferă cât
+  // timp `submitting`, iar sesiunea de editare se închide la succes/reset.
   function editCartLine(item: CartItem): void {
+    if (submitting) return
     const product = editableLineProduct(item, localizedProductIndex, menuLoaded)
     if (!product) return
     setEditingLine(item)
@@ -510,6 +516,8 @@ export default function QrMenuPage({ token }: Props) {
         // fi o comandă NOUĂ, adică dublă.
         clearSavedCart(cartScope)
         setCart([])
+        setEditingLine(null)
+        setActiveProduct(null)
         setConfirmation(result)
         // Loyalty (mig 226): legăm comanda de cardul de puncte — best-effort,
         // eșecul nu are voie să atingă confirmarea. Punctele se acordă
@@ -634,6 +642,8 @@ export default function QrMenuPage({ token }: Props) {
     setShowPaySheet(false)
     clearSavedCart(cartScope)
     setCart([])
+    setEditingLine(null)
+    setActiveProduct(null)
     setNotes('')
     setConfirmation(null)
     setShowCart(false)
@@ -662,6 +672,9 @@ export default function QrMenuPage({ token }: Props) {
       text3: theme.colors.text3,
       border: theme.colors.border,
       borderStrong: theme.colors.borderStrong,
+      // Tokenul de eroare al temei (hex) — avertismentul de alergeni îl
+      // trece prin `legibleOn`; fără culori locale în componente.
+      error: theme.colors.error,
     }),
     [theme],
   )
@@ -2064,7 +2077,7 @@ export default function QrMenuPage({ token }: Props) {
               setCart((prev) => addOrMergeCartItem(prev, item))
               announceAdded(item.product_name_snapshot)
             }}
-            onEditLine={orderingAllowed ? editCartLine : undefined}
+            onEditLine={orderingAllowed && !submitting ? editCartLine : undefined}
             allergenFilter={allergenFilter.filter}
             sentOrders={previousOrders}
             // „Plătește masa": cu modulul de plăți online activ + sesiune → plata

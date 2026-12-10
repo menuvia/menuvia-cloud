@@ -13,8 +13,26 @@
 //        „Modifică”; control pozitiv în același test.
 //   AF1  bara de filtru, în germană: panoul are cei 14 alergeni traduși,
 //        comutarea emite id-ul; „ascunde” e dezactivat fără niciun alergen.
-//   AF2  marcajul pe card: conflict → „Enthält: Gluten, Milch” + card estompat;
-//        fără conflict → cardul neatins (fără înveliș).
+//   AF2  marcajul pe card: conflict → „Enthält: Gluten, Milch” + înveliș
+//        marcat; fără conflict → cardul neatins (fără înveliș).
+//   AMK1 pe „doar marchează” se estompează DOAR imaginea (regula
+//        `[data-allergen-conflict='true'] img` din global.css); textul cardului
+//        nu primește nicio opacitate — o opacitate pe tot cardul cobora
+//        descrierea sub AA (~1,96:1 pe tema cafe). Control: avertismentul și
+//        marcajul rămân.
+//        [PICĂ: `opacity: 0.45` readus pe învelișul copiilor; regula CSS ștearsă]
+//   AMK2 culoarea avertismentului vine din tokenul `error` al TEMEI (PUB.error),
+//        prin `legibleOn` pe PUB.bg — nu dintr-un hex local. Control: același
+//        calcul pe un `error` diferit dă altă culoare.
+//        [PICĂ: `legibleOn('#C0392B', PUB.bg)` readus]
+//   EDG1 /q: „Modifică” NU se oferă cât `createOrder` e în zbor (`!submitting`
+//        în prop ȘI gardă în `editCartLine`), iar sesiunea de editare
+//        (editingLine + activeProduct) se închide la trimiterea reușită și la
+//        reset — altfel editorul reapărea după confirmare și salvarea re-adăuga
+//        linia deja trimisă; /m: paritate la `onSuccess` al ridicării.
+//        Control: editarea în sine rămâne cablată (`setEditingLine(item)`).
+//        [PICĂ: `onEditLine={orderingAllowed ? editCartLine : undefined}` readus;
+//        garda `if (submitting) return` scoasă; curățarea scoasă din succes]
 //   AU1  sugestiile din coș urmează filtrul: pe „ascunde” produsul cu conflict
 //        NU e oferit (următorul candidat îi ia locul), altfel apare marcat
 //        „Conține: …”; control: fără filtru, oferit nemarcat.
@@ -48,6 +66,7 @@ const PUB = {
   text3: '#777',
   border: '#ddd',
   borderStrong: '#bbb',
+  error: '#C0392B',
 }
 
 function pizza(pufAvailable = true) {
@@ -266,7 +285,6 @@ describe('Filtrul de alergeni — bara și marcajul', () => {
     )
     expect(screen.getByText('Enthält: Gluten, Milch')).toBeInTheDocument()
     expect(container.querySelector('[data-allergen-conflict="true"]')).not.toBeNull()
-    expect(screen.getByText('Brot').parentElement).toHaveStyle({ opacity: '0.45' })
 
     rerender(
       <AllergenMark conflicts={[]} lang="de" PUB={PUB}>
@@ -275,6 +293,47 @@ describe('Filtrul de alergeni — bara și marcajul', () => {
     )
     expect(container.querySelector('[data-allergen-conflict]')).toBeNull()
     expect(screen.queryByText(/Enthält/)).toBeNull()
+  })
+
+  it('AMK1 se estompează doar imaginea; textul cardului rămâne opac', () => {
+    const { container } = render(
+      <AllergenMark conflicts={['gluten']} lang="ro" PUB={PUB}>
+        <article>
+          <img src="x.webp" alt="" />
+          <p>Pâine cu maia</p>
+          <strong>12 lei</strong>
+        </article>
+      </AllergenMark>,
+    )
+    // Control: marcajul și avertismentul rămân.
+    expect(container.querySelector('[data-allergen-conflict="true"]')).not.toBeNull()
+    expect(screen.getByText('Conține: Gluten')).toBeInTheDocument()
+    // Niciun strămoș al textului din înveliș nu are opacitate.
+    let el: HTMLElement | null = screen.getByText('Pâine cu maia')
+    while (el && el !== container) {
+      expect(el.style.opacity).toBe('')
+      el = el.parentElement
+    }
+    // Estomparea e pe IMAGINE, prin regula globală (jsdom nu încarcă CSS-ul).
+    const css = read('src/styles/global.css')
+    expect(css).toMatch(/\[data-allergen-conflict='true'\] img \{[^}]*opacity: 0\.45/)
+  })
+
+  it('AMK2 avertismentul folosește tokenul `error` al temei', () => {
+    const ink = (error: string): string => {
+      render(
+        <AllergenMark conflicts={['lapte']} lang="ro" PUB={{ bg: '#FFFFFF', error }}>
+          <span>Tort</span>
+        </AllergenMark>,
+      )
+      const color = screen.getByText('Conține: Lapte').style.color
+      cleanup()
+      return color
+    }
+    // #1A7F37 are deja ≥4,5:1 pe alb → `legibleOn` îl lasă neschimbat.
+    expect(ink('#1A7F37')).toBe('rgb(26, 127, 55)')
+    // Control: alt token → altă culoare (nu un hex fix în componentă).
+    expect(ink('#0B5CAD')).toBe('rgb(11, 92, 173)')
   })
 })
 
@@ -338,12 +397,29 @@ describe('cablajul pe /q și /m', () => {
     expect(qr).not.toMatch(/activeProducts\.map\(/)
     expect((qr.match(/visibleProducts\.map\(\(product\) => \(\s*<AllergenMark/g) ?? []).length).toBe(4)
     expect(qr).toMatch(/replaceCartLine\(p, key, item\)/)
-    expect(qr).toMatch(/onEditLine=\{orderingAllowed \? editCartLine : undefined\}/)
+    expect(qr).toMatch(/onEditLine=\{orderingAllowed && !submitting \? editCartLine : undefined\}/)
 
     const pub = read('src/pages/PublicMenuPage.tsx')
     expect(pub).toMatch(/applyAllergenFilter\(matched, allergenFilter\.filter\)/)
     expect((pub.match(/products\.map\(\(product\) => \(\s*<AllergenMark/g) ?? []).length).toBe(4)
     expect(pub).toMatch(/replaceCartLine\(prev, editingLine\._key, item\)/)
     expect(pub).toMatch(/changeCartLineQty\(prev, key, delta\)/)
+  })
+
+  it('EDG1 editarea liniei e blocată cât comanda e în zbor; sesiunea se închide la succes', () => {
+    const qr = read('src/pages/QrMenuPage.tsx')
+    // Control: editarea rămâne cablată.
+    expect(qr).toMatch(/setEditingLine\(item\)/)
+    expect(qr).toMatch(/onEditLine=\{orderingAllowed && !submitting \? editCartLine : undefined\}/)
+    const edit = qr.slice(qr.indexOf('function editCartLine('), qr.indexOf('function removeFromCart('))
+    expect(edit).toMatch(/if \(submitting\) return/)
+    // Succesul trimiterii ȘI reset-ul închid sesiunea de editare, lângă golirea coșului.
+    const closes = qr.match(/setCart\(\[\]\)\s*setEditingLine\(null\)\s*setActiveProduct\(null\)/g) ?? []
+    expect(closes.length).toBe(2)
+    const submit = qr.slice(qr.indexOf('async function handleSubmit('), qr.indexOf('async function handleCallWaiter('))
+    expect(submit).toMatch(/setCart\(\[\]\)\s*setEditingLine\(null\)\s*setActiveProduct\(null\)\s*setConfirmation\(result\)/)
+
+    const pub = read('src/pages/PublicMenuPage.tsx')
+    expect(pub).toMatch(/setCart\(\[\]\)\s*\/\/[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*setEditingLine\(null\)\s*setActiveProduct\(null\)\s*setConfirmation\(\{/)
   })
 })

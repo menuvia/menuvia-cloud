@@ -13,7 +13,10 @@
 //   * filtrul trăiește în `sessionStorage` (moare cu tab-ul), sub o cheie
 //     GLOBALĂ, nu per restaurant: alergia e a oaspetelui, nu a localului;
 //   * TOATE accesele la storage sunt în try/catch, fail-open (RESID-15): un
-//     storage care aruncă lasă filtrul doar în memorie, nu omoară meniul;
+//     storage care aruncă lasă filtrul doar în memorie, nu omoară meniul —
+//     memoria e un instantaneu la nivel de MODUL (nu starea hook-ului), ca
+//     filtrul să supraviețuiască remontării paginii (alt token QR în același
+//     tab remontează QrMenuPage, App.tsx);
 //   * comparația pe id-ul produsului e după `trim()`, ca `allergenEntries`;
 //   * absența alergenilor pe un produs NU e o garanție — UI-ul spune asta
 //     (`allergen_filter_disclaimer`): datele le declară localul.
@@ -94,8 +97,15 @@ export function toggleAvoid(state: AllergenFilterState, id: string): AllergenFil
   return { ...state, avoid: normalizeAvoid(on ? state.avoid.filter((x) => x !== id) : [...state.avoid, id]) }
 }
 
+// Instantaneul din memorie: setat când ultima scriere în storage a EȘUAT,
+// golit când a reușit (atunci storage-ul e din nou sursa de adevăr). Fără el,
+// pe un storage care aruncă filtrul trăia doar în starea hook-ului și se
+// pierdea la remontarea paginii, cu tab-ul încă deschis.
+let memorySnapshot: AllergenFilterState | null = null
+
 /** Filtrul salvat în sesiune; orice formă stricată sau storage indisponibil → gol. */
 export function loadAllergenFilter(): AllergenFilterState {
+  if (memorySnapshot) return memorySnapshot
   try {
     const raw = sessionStorage.getItem(ALLERGEN_FILTER_KEY)
     if (!raw) return EMPTY_ALLERGEN_FILTER
@@ -114,13 +124,16 @@ export function saveAllergenFilter(state: AllergenFilterState): void {
   try {
     if (state.avoid.length === 0 && !state.hide) {
       sessionStorage.removeItem(ALLERGEN_FILTER_KEY)
+      memorySnapshot = null
       return
     }
     sessionStorage.setItem(
       ALLERGEN_FILTER_KEY,
       JSON.stringify({ avoid: normalizeAvoid(state.avoid), hide: state.hide }),
     )
+    memorySnapshot = null
   } catch {
-    /* storage indisponibil: filtrul rămâne doar în memorie */
+    /* storage indisponibil: filtrul rămâne în instantaneul din memorie */
+    memorySnapshot = { avoid: normalizeAvoid(state.avoid), hide: state.hide }
   }
 }

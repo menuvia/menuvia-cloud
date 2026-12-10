@@ -35,6 +35,8 @@ interface PUBColors {
   text3: string
   border: string
   borderStrong: string
+  /** `theme.colors.error` (hex) — eroarea trimiterii + avertismentul de alergeni. */
+  error: string
 }
 
 export interface QrCartSheetProps {
@@ -283,7 +285,7 @@ export default function QrCartSheet({
   const accentInk = legibleOn(accent, PUB.bg)
   const accentInkOnSurface = legibleOn(accent, PUB.surface)
   // Roșul erorii, lizibil și pe tema dark (#c0392b pe fundal închis = 3,5:1).
-  const errorInk = legibleOn('#C0392B', PUB.surface)
+  const errorInk = legibleOn(PUB.error, PUB.surface)
 
   return (
     <div

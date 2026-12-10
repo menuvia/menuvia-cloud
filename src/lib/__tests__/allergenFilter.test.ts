@@ -16,6 +16,12 @@
 //   AVD7  storage care ARUNCĂ (Safari „Block All Cookies”, RESID-15) → citirea
 //        dă filtrul gol, scrierea nu aruncă; meniul nu moare.
 //        [PICĂ: try/catch scos — SecurityError la prima randare a meniului]
+//   AVD9  storage care ARUNCĂ: filtrul scris trăiește într-un instantaneu la
+//        nivel de MODUL, deci o citire ULTERIOARĂ (inițializatorul unei pagini
+//        remontate — alt token QR în același tab) îl regăsește; control: pe
+//        storage sănătos, o scriere reușită golește instantaneul și storage-ul
+//        redevine sursa de adevăr.
+//        [PICĂ: fără instantaneu — citirea după remontare dădea filtrul GOL]
 //   AVD8  allergenOffers / allergenBlocksOffer (suprafețele de upsell):
 //        pe „ascunde” conflictele NU se oferă, altfel rămân cu alergenii în
 //        conflict alături; ordinea se păstrează; control: fără filtru, tot.
@@ -37,6 +43,8 @@ import { ALLERGENS } from '../constants'
 
 afterEach(() => {
   vi.restoreAllMocks()
+  // Golește instantaneul de modul lăsat de un test cu storage care aruncă.
+  saveAllergenFilter(EMPTY_ALLERGEN_FILTER)
   sessionStorage.clear()
   localStorage.clear()
 })
@@ -126,6 +134,26 @@ describe('persistența pe sesiune', () => {
     expect(loadAllergenFilter()).toEqual(EMPTY_ALLERGEN_FILTER)
     expect(() => saveAllergenFilter({ avoid: ['gluten'], hide: false })).not.toThrow()
     expect(() => saveAllergenFilter(EMPTY_ALLERGEN_FILTER)).not.toThrow()
+  })
+
+  it('AVD9 storage care aruncă → filtrul supraviețuiește remontării (memorie de modul)', () => {
+    const boom = (): never => {
+      throw new DOMException('blocked', 'SecurityError')
+    }
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom)
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom)
+    const rm = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(boom)
+    saveAllergenFilter({ avoid: ['lapte', 'gluten'], hide: true })
+    // „Remontarea”: un inițializator nou citește din nou.
+    expect(loadAllergenFilter()).toEqual({ avoid: ['gluten', 'lapte'], hide: true })
+
+    // Control: storage-ul revine; o scriere reușită îl face din nou sursa.
+    get.mockRestore()
+    set.mockRestore()
+    rm.mockRestore()
+    saveAllergenFilter({ avoid: ['oua'], hide: false })
+    sessionStorage.setItem(ALLERGEN_FILTER_KEY, JSON.stringify({ avoid: ['peste'], hide: false }))
+    expect(loadAllergenFilter()).toEqual({ avoid: ['peste'], hide: false })
   })
 })
 

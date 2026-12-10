@@ -142,3 +142,12 @@ body[data-modal-open] {
 .ui-icon polyline {
   vector-effect: non-scaling-stroke;
 }
+
+/* ── Filtrul de alergeni al oaspetelui (AllergenMark, lotul C8d) ──
+   Pe „doar marchează”, cardul cu conflict își estompează DOAR imaginea:
+   textul (nume, descriere, preț, butoane) rămâne opac, la contrastul AA al
+   temei. Selectorul pe descendenți nu se poate exprima în style inline. */
+[data-allergen-conflict='true'] img {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}

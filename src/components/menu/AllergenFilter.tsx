@@ -15,8 +15,12 @@ import { legibleOn, readableTextOn } from '../../lib/themes'
 //     comutatorul „Ascunde produsele care îi conțin”, golirea filtrului și
 //     avertismentul că datele le declară localul;
 //   * `AllergenMark`: învelișul cardului. Fără conflict → cardul neatins; cu
-//     conflict → cardul ESTOMPAT, iar sub el „Conține: Gluten, Lapte” la
-//     opacitate DEPLINĂ (marcajul e informația, nu trebuie estompat și el).
+//     conflict → DOAR imaginea produsului se estompează (regula
+//     `[data-allergen-conflict] img` din styles/global.css), iar sub card apare
+//     „Conține: Gluten, Lapte”. Textul cardului (nume, descriere, preț,
+//     butoane) rămâne OPAC: o opacitate pe tot cardul cobora descrierea sub AA
+//     (~1,96:1 pe tema cafe). Culoarea avertismentului e `error` din TEMĂ
+//     (PUB.error), trecută prin `legibleOn` pe PUB.bg — un hex, nu un var().
 // Toate textele trec prin T()/Tf() și `allergenLabel` (GI2, cele 7 limbi).
 // ─────────────────────────────────────────────────────────────
 
@@ -220,7 +224,8 @@ export function AllergenMark({
   /** Alergenii evitați pe care îi conține produsul (`allergenConflicts`). */
   conflicts: readonly string[]
   lang?: string
-  PUB: Pick<FilterPUB, 'bg'>
+  /** `error` = `theme.colors.error` (hex): tokenul de eroare al temei. */
+  PUB: { bg: string; error: string }
   /** Stil pe învelișul cu conflict (ex. lățimea fixă a unui tile din carusel). */
   style?: CSSProperties
   children: ReactNode
@@ -229,13 +234,13 @@ export function AllergenMark({
   const list = allergenEntries(conflicts, lang)
     .map((e) => e.label)
     .join(', ')
-  const ink = legibleOn('#C0392B', PUB.bg)
+  const ink = legibleOn(PUB.error, PUB.bg)
   return (
     <div
       data-allergen-conflict="true"
       style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, ...style }}
     >
-      <div style={{ opacity: 0.45 }}>{children}</div>
+      <div>{children}</div>
       <div style={{ fontSize: 12, fontWeight: 700, color: ink, lineHeight: 1.4, padding: '0 4px' }}>
         <span aria-hidden>⚠️ </span>
         {Tf(lang, 'allergen_contains', { list })}

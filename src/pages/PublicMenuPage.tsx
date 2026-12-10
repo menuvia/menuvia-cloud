@@ -199,6 +199,9 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
       text3: theme.colors.text3,
       border: theme.colors.border,
       borderStrong: theme.colors.borderStrong,
+      // Tokenul de eroare al temei (hex) — avertismentul de alergeni îl
+      // trece prin `legibleOn`; fără culori locale în componente.
+      error: theme.colors.error,
     }),
     [theme],
   )
@@ -1649,6 +1652,10 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
               // reîncărcare (cheia de idempotență tocmai s-a rotit — lotul C8a).
               if (pickupCartScope) clearSavedCart(pickupCartScope)
               setCart([])
+              // Paritate cu /q: nicio sesiune de editare nu supraviețuiește
+              // trimiterii (ar re-adăuga linia deja trimisă la salvare).
+              setEditingLine(null)
+              setActiveProduct(null)
               setConfirmation({ short_id, pickup_time, total })
             }}
           />
