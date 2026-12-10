@@ -197,21 +197,6 @@ export interface CreatedStaffReservation {
   already: boolean
 }
 
-/** Hint-urile de business ale RPC-ului (mig 340) — ecranul le traduce. */
-export const STAFF_RESERVATION_HINTS = [
-  'role_insufficient',
-  'module_disabled',
-  'invalid_source',
-  'name_required',
-  'invalid_phone',
-  'invalid_party_size',
-  'starts_out_of_range',
-  'table_invalid',
-  'table_unavailable',
-] as const
-
-export type StaffReservationHint = (typeof STAFF_RESERVATION_HINTS)[number]
-
 /**
  * Apelul RPC. Aruncă un `Error` REAL cu `hint`/`code` păstrate (ca
  * `createOrder` / `createReservationPublic`), ca `describeStaffError` să
