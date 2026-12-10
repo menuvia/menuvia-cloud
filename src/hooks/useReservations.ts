@@ -104,7 +104,8 @@ function byStartsAt(a: Reservation, b: Reservation): number {
  * conflicte ar fi blocat din nou masa eliberată. Rândurile atinse de realtime
  * după pornirea fetch-ului păstrează starea CURENTĂ (sau lipsa ei — un DELETE
  * nu se învie; un INSERT/UPDATE cu re-citire în zbor se așază când sosește
- * re-citirea); restul vin din răspuns.
+ * re-citirea); restul vin din răspuns. „Atins” include și scrierile LOCALE
+ * optimiste (patch, rollback, re-citire după așezare — `markTouched`, USR9).
  */
 export function reconcileFetchedReservations(
   fetched: Reservation[],
@@ -142,6 +143,17 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   // DUPĂ ea nu se rescriu din răspunsul (posibil) mai vechi decât evenimentul.
   const rtEpochRef = useRef(0)
   const rtTouchedRef = useRef<Map<string, number>>(new Map())
+  // Orice scriere LOCALĂ pe un rând (patch optimist, rollback, re-citire după
+  // așezare) e tratată exact ca un eveniment realtime: un fetch integral pornit
+  // ÎNAINTEA ei și livrat DUPĂ ea nu are voie s-o rescrie cu starea veche
+  // (ospătarul marca A `completed`, răspunsul vechi îl readucea la `confirmed`).
+  // Un fetch pornit DUPĂ scriere are epoca ≥ notația, deci aplică serverul.
+  const markTouched = useCallback((id: string) => {
+    rtEpochRef.current += 1
+    rtTouchedRef.current.set(id, rtEpochRef.current)
+  }, [])
+  // INVARIANT (clichet USR10): TOATE scrierile listei trec prin
+  // `commitReservations` — `setReservations` se cheamă DOAR în corpul lui.
   // Lista CEA MAI RECENTĂ cerută, sincronizată ODATĂ cu fiecare scriere (nu
   // printr-un efect după commit): handler-ul realtime decide „merge in-place
   // sau re-citire” pe ea. Un ref sincronizat din efect putea fi în urmă cu o
@@ -232,8 +244,8 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
           const touchedId =
             (payload.new as { id?: string } | null)?.id ??
             (payload.old as { id?: string } | null)?.id
-          rtEpochRef.current += 1
-          if (touchedId) rtTouchedRef.current.set(touchedId, rtEpochRef.current)
+          if (touchedId) markTouched(touchedId)
+          else rtEpochRef.current += 1
           // Sunet DOAR pentru rezervare cu adevărat nouă: INSERT și ID
           // necunoscut. Evită beep retroactiv pe replay/catch-up și pe
           // INSERT-uri care ne-au ajuns deja prin fetch.
@@ -311,7 +323,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     return () => {
       void supabase.removeChannel(ch)
     }
-  }, [restaurantId, commitReservations])
+  }, [restaurantId, commitReservations, markTouched])
 
   // Rollback-ul unei acțiuni optimiste readuce DOAR rândul atins, pe lista
   // CURENTĂ — nu un instantaneu al întregii liste. Altfel, un eșec ar șterge
@@ -320,8 +332,9 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   // așezare până la reload).
   const restoreRow = useCallback((before: Reservation | undefined) => {
     if (!before) return
+    markTouched(before.id)
     commitReservations((p) => p.map((r) => (r.id === before.id ? before : r)))
-  }, [commitReservations])
+  }, [commitReservations, markTouched])
 
   // Re-citește UN rând cu join-ul de masă și îl pune în listă (sau îl scoate,
   // dacă a ieșit din interval). Folosit după o așezare reușită: patch-ul
@@ -338,16 +351,18 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       return
     }
     const { from, to } = rangeRef.current
+    markTouched(id)
     commitReservations((prev) => {
       const f = fresh as Reservation | null
       if (!f || !startsWithinRange(f.starts_at, { from, to })) return prev.filter((r) => r.id !== id)
       return prev.map((r) => (r.id === id ? f : r))
     })
-  }, [commitReservations])
+  }, [commitReservations, markTouched])
 
   const updateStatus = useCallback(
     async (id: string, status: ReservationStatus) => {
       const before = reservations.find((r) => r.id === id)
+      markTouched(id)
       commitReservations((p) => p.map((r) => (r.id === id ? { ...r, status } : r)))
       const { error: e } = await supabase.from('reservations').update({ status }).eq('id', id)
       if (e) {
@@ -355,7 +370,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
         throw new Error(e.message)
       }
     },
-    [reservations, restoreRow, commitReservations],
+    [reservations, restoreRow, commitReservations, markTouched],
   )
 
   const assignTable = useCallback(
@@ -380,6 +395,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       const before = reservations.find((r) => r.id === id)
       // Masă schimbată → numele joinat al mesei vechi nu mai e valabil; până la
       // re-citire rândul arată „fără masă”, nu numele mesei greșite.
+      markTouched(id)
       commitReservations((p) =>
         p.map((r) =>
           r.id === id
@@ -411,7 +427,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
         void fetchRef.current()
       }
     },
-    [reservations, restoreRow, reloadRow, commitReservations],
+    [reservations, restoreRow, reloadRow, commitReservations, markTouched],
   )
 
   return {

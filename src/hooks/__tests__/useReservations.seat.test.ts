@@ -47,6 +47,19 @@
 //        același lot, se aplică in-place fără re-citire.
 //        [PICĂ: ref sincronizat din efect + re-verificare în updater (codul
 //        de dinainte → A rămâne `seated` pe t2, evenimentul aruncat)]
+//   USR9 o scriere LOCALĂ optimistă e tratată ca un eveniment realtime: un
+//        refetch integral pornit ÎNAINTEA ei (citește A `confirmed`) și livrat
+//        DUPĂ `updateStatus('A','completed')` reușit NU readuce A la
+//        `confirmed`. Control pozitiv: B (neatins) ia valoarea din răspuns; un
+//        refetch pornit DUPĂ scriere aplică serverul (rândul nu e înghețat).
+//        [PICĂ: fără `markTouched` în `updateStatus` (codul de dinainte → A
+//        `confirmed`); notația fără epocă, „pe veci” (al doilea refetch pică)]
+//   USR10 clichet pe sursă: `setReservations(` apare O SINGURĂ dată în
+//        useReservations.ts (în `commitReservations`) — o scriere directă ar
+//        ocoli ref-ul listei (USR8). Control pozitiv: apelul din
+//        `commitReservations` e găsit. [PICĂ: orice `setReservations(...)` nou]
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 
@@ -343,6 +356,58 @@ describe('useReservations — reconcilierea față de realtime', () => {
     expect(singleReads()).toBe(readsBefore + 1)
     expect(byId(view, 'B')?.status).toBe('no_show')
     expect(byId(view, 'B')?.table?.name).toBe('Masa 3')
+  })
+})
+
+describe('useReservations — scrierile locale față de refetch', () => {
+  it('USR9 refetch-ul vechi livrat DUPĂ updateStatus reușit nu readuce A la confirmed', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+
+    // Serverul citește A încă `confirmed` (și B deja `seated`); răspunsul întârzie.
+    let open: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    h.state.listRows = [row('A', 'confirmed', 't1', 'Masa 1'), row('B', 'seated', 't3', 'Masa 3')]
+    let refetching: Promise<void> = Promise.resolve()
+    act(() => {
+      refetching = view.result.current.refetch()
+    })
+
+    await act(async () => {
+      await view.result.current.updateStatus('A', 'completed')
+    })
+    expect(byId(view, 'A')?.status).toBe('completed')
+
+    await act(async () => {
+      open()
+      await refetching
+    })
+    expect(byId(view, 'A')?.status).toBe('completed')
+    // Control pozitiv: rândul neatins vine din răspuns.
+    expect(byId(view, 'B')?.status).toBe('seated')
+
+    // Control pozitiv: un refetch pornit DUPĂ scriere aplică serverul.
+    h.state.listGate = null
+    h.state.listRows = [row('A', 'no_show', 't1', 'Masa 1'), row('B', 'seated', 't3', 'Masa 3')]
+    await act(async () => {
+      await view.result.current.refetch()
+    })
+    expect(byId(view, 'A')?.status).toBe('no_show')
+  })
+
+  it('USR10 toate scrierile listei trec prin commitReservations', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/hooks/useReservations.ts'), 'utf8')
+    const code = src
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*'))
+      .join('\n')
+    const calls = code.match(/\bsetReservations\(/g) ?? []
+    expect(calls).toHaveLength(1)
+    // Control pozitiv: singurul apel e în corpul lui `commitReservations`.
+    const body = code.slice(code.indexOf('const commitReservations'), code.indexOf('const fetchReservations'))
+    expect(body).toMatch(/\bsetReservations\(value\)/)
   })
 })
 
