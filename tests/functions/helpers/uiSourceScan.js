@@ -117,16 +117,30 @@ function alphaSuffixes(src) {
 // Întoarce textul potrivit (`${color}1F`, `D.red + '22'`).
 const ALPHA_ANY_RE = /\$\{((?:[^{}`]|`[^`]*`)*)\}([0-9a-fA-F]{2})(?![\w])|([A-Za-z_][\w.]*)\s*\+\s*['"]([0-9a-fA-F]{2})['"]/g
 
-function alphaAny(src) {
+// Potrivirea se face pe TOATĂ sursa fără comentarii, NU rând cu rând (recenzia
+// CodeRabbit pe #436): o interpolare scrisă pe mai multe rânduri
+// (`${\n  ok ? color : D.red\n}1F`) e TypeScript valid, iar o scanare pe rânduri
+// o tăia înainte ca regex-ul s-o vadă. `stripComments` păstrează numărul de
+// rânduri, deci rândul se calculează din offset.
+// Întoarce `{ line, text }` (line = rândul pe care ÎNCEPE potrivirea).
+function alphaAnyAt(src) {
+  const s = stripComments(src)
   const out = []
-  for (const line of stripComments(src).split('\n')) {
-    for (const m of line.matchAll(ALPHA_ANY_RE)) {
-      out.push(m[0])
-      // potrivirea exterioară poate ascunde una imbricată (`${c ? `${x}55` : y}`)
-      if (m[1] && /`/.test(m[1])) out.push(...alphaAny(m[1].replace(/^[^`]*`|`[^`]*$/g, '')))
+  const lineAt = (offset) => s.slice(0, offset).split('\n').length
+  for (const m of s.matchAll(ALPHA_ANY_RE)) {
+    const line = lineAt(m.index)
+    out.push({ line, text: m[0] })
+    // potrivirea exterioară poate ascunde una imbricată (`${c ? `${x}55` : y}`)
+    if (m[1] && /`/.test(m[1])) {
+      const inner = m[1].replace(/^[^`]*`|`[^`]*$/g, '')
+      for (const n of alphaAnyAt(inner)) out.push({ line, text: n.text })
     }
   }
   return out
+}
+
+function alphaAny(src) {
+  return alphaAnyAt(src).map((m) => m.text)
 }
 
 // `color-mix(` scris de mână: mecanismul are o singură sursă, `alpha()` din
@@ -312,6 +326,7 @@ module.exports = {
   fnColors,
   alphaSuffixes,
   alphaAny,
+  alphaAnyAt,
   colorMixLiterals,
   styledButtons,
   coloredButtons,

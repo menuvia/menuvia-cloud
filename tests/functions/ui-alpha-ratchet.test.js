@@ -8,15 +8,21 @@
 // tiparul (HX4, 81), dar regex-ul lui vedea doar `D.x` scris DIRECT: un alias
 // (`const color = urgencyLevelColor(level)` → `${color}1F` în KitchenPage,
 // fișier „migrat") sau o condiție (`${ok ? D.green : D.red}44`) îi scăpau.
-// Lotul V2 a mutat TOATE cele 87 de locuri pe `alpha(culoare, procent)` din
+// Lotul V2 a mutat cele 85 de locuri cu culori care pot fi `var(...)` pe `alpha(culoare, procent)` din
 // src/lib/color.ts (`color-mix(in srgb, …, transparent)`), iar acest clichet
 // scanează TOT `src/` după forma GENERALĂ.
 //
 //   AX0  CONTROL POZITIV pe surse SINTETICE: scannerul prinde `${D.gold}44`,
 //        aliasul `${color}1F`, condiția `${a ? D.x : D.y}44`, imbricarea
-//        `${c ? `${x}55` : y}` și concatenarea `meta.color + '55'`; NU prinde
-//        `${n}px`, `${D.gold}` simplu, `alpha(D.gold, 27)` sau un comentariu.
-//        Fără el, un regex stricat ar face AX1 verde pe orice cod.
+//        `${c ? `${x}55` : y}`, concatenarea `meta.color + '55'` și
+//        interpolarea scrisă pe MAI MULTE RÂNDURI (`${\n ok ? color : D.red\n}1F`,
+//        recenzia CodeRabbit pe #436 — scannerul vechi tăia sursa pe rânduri
+//        înaintea regex-ului, deci forma asta scăpa și de AX1, și de HX4;
+//        mutația „înapoi la split('\n')" pică AX0), cu rândul corect raportat de
+//        `alphaAnyAt`; NU prinde `${n}px`, `${D.gold}` simplu,
+//        `alpha(D.gold, 27)` sau un comentariu. Controlul pozitiv pe forma
+//        single-line rămâne în aceeași listă. Fără el, un regex stricat ar face
+//        AX1 verde pe orice cod.
 //   AX1  orice sufix de alfa din `src/` e în registrul EXEMPT (fișier + text
 //        EXACT + număr de apariții). Mutația care îl pică: `${D.gold}44` (sau
 //        `${color}1F` cu un alias) readus în orice fișier — verificat pe
@@ -37,7 +43,10 @@
 // browserele vechi ale oaspeților (iOS < 16.2 nu are `color-mix`), iar
 // valorile sunt hex prin construcție: `primary_color` are CHECK `^#[0-9a-fA-F]{6}$`
 // (mig 056), `accent_override` trece prin `isValidHexColor` (themes.ts),
-// paletele temelor/MKT/DIETARY_TAGS sunt literale hex.
+// paletele temelor/MKT/DIETARY_TAGS sunt literale hex. Singura excepție de
+// suprafață e DIETARY_TAGS din editorul de produs (ProductsTab, panou): culoarea
+// e tot literal hex `as const`, deci sufixul e valid, iar `color-mix` ar fi
+// stins fundalul/chenarul tag-ului selectat pe iOS < 16.2 (recenzia #436).
 //
 // Rulează în jobul „Bridge tests" (`cd tests/functions && npm test`).
 'use strict'
@@ -46,12 +55,14 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { ROOT, sourceFiles, read, alphaAny, colorMixLiterals } = require('./helpers/uiSourceScan')
+const { ROOT, sourceFiles, read, alphaAny, alphaAnyAt, colorMixLiterals } = require('./helpers/uiSourceScan')
 
 const GUEST_ACCENT =
   'accentul restaurantului: `primary_color` are CHECK #rrggbb (mig 056), `accent_override` trece prin isValidHexColor — hex garantat; meniul oaspetelui păstrează hex-alfa pentru browserele vechi'
 const GUEST_THEME = 'culoare din paleta temei (themes.ts) — literale hex #rrggbb, meniul oaspetelui'
 const DIETARY = 'DIETARY_TAGS (constants.ts) are culori literale hex #rrggbb'
+const DIETARY_STAFF =
+  'DIETARY_TAGS (constants.ts, `as const`) are culori literale hex #rrggbb — sufixul e valid, iar color-mix ar stinge tag-ul selectat pe iOS < 16.2 în editorul de produs'
 const MARKETING = 'paleta de marketing (MKT / A / ACCENT) — literale hex #rrggbb, nu tokeni D'
 
 // { file, match: textul EXACT întors de alphaAny, count, reason }
@@ -63,6 +74,8 @@ const EXEMPT = [
   { file: 'src/components/ProductSheet.tsx', match: '${accent}14', count: 2, reason: GUEST_ACCENT },
   { file: 'src/components/ProductSheet.tsx', match: '${accent}59', count: 1, reason: GUEST_ACCENT },
   { file: 'src/components/ProductSheet.tsx', match: "tag.color + '22'", count: 1, reason: DIETARY },
+  { file: 'src/components/ProductsTab.tsx', match: "tag.color + '22'", count: 1, reason: DIETARY_STAFF },
+  { file: 'src/components/ProductsTab.tsx', match: "tag.color + '55'", count: 1, reason: DIETARY_STAFF },
   { file: 'src/components/ProductSheet.tsx', match: '${tag.color}44', count: 1, reason: DIETARY },
   { file: 'src/components/ReservationSheet.tsx', match: '${accent}55', count: 1, reason: GUEST_ACCENT },
   { file: 'src/components/auth/AgentCodeSection.tsx', match: '${MKT.accent}55', count: 1, reason: MARKETING },
@@ -117,6 +130,11 @@ describe('clichet: niciun sufix de alfa lipit de o culoare var(...)', () => {
       'const d = `1px solid ${calm ? D.border : `${color}55`}`',
       "const e = meta.color + '55'",
       'const f = D.red + "22"',
+      'const g = {',
+      '  background: `${',
+      '    ok ? color : D.red',
+      '  }1F`,',
+      '}',
     ].join('\n')
     assert.deepEqual(alphaAny(caught), [
       '${D.gold}44',
@@ -125,7 +143,13 @@ describe('clichet: niciun sufix de alfa lipit de o culoare var(...)', () => {
       '${color}55',
       "meta.color + '55'",
       'D.red + "22"',
+      '${\n    ok ? color : D.red\n  }1F',
     ])
+    // rândul raportat = rândul pe care ÎNCEPE potrivirea (calculat din offset)
+    assert.deepEqual(
+      alphaAnyAt(caught).map((m) => m.line),
+      [1, 2, 3, 4, 5, 6, 8],
+    )
     const ignored = [
       'const w = `${n}px`',
       'const x = `1px solid ${D.gold}`',

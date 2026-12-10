@@ -43,7 +43,6 @@ import { productsNs } from '../i18n/ns/products'
 import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
 import type productsRo from '../i18n/ns/products/ro'
-import { alpha } from '../lib/color'
 
 const ProductsCsvImport = lazy(() => import('./ProductsCsvImport'))
 const AiMenuImport = lazy(() => import('./AiMenuImport'))
@@ -1279,9 +1278,9 @@ function ProductModal({
                     fontFamily: D.fontBody,
                     cursor: 'pointer',
                     outline: 'none',
-                    background: active ? alpha(tag.color, 13) : 'transparent',
+                    background: active ? tag.color + '22' : 'transparent',
                     color: active ? tag.color : D.t3,
-                    border: `1px solid ${active ? alpha(tag.color, 33) : D.border}`,
+                    border: `1px solid ${active ? tag.color + '55' : D.border}`,
                     fontWeight: active ? 600 : 400,
                     transition: 'all .15s',
                   }}
