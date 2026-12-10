@@ -13,6 +13,7 @@ import { EmptyState } from './ui/EmptyState'
 import { formatYmd, toRomaniaYMD } from '../lib/dates'
 import { aggregateVatReport, vatPresetRange, type VatPreset } from '../lib/vat'
 import { toUserMessage } from '../lib/userMessages'
+import { alpha } from '../lib/color'
 
 interface VatRow {
   restaurant_id: string
@@ -359,7 +360,7 @@ export default function VatReportTab({ restaurantId }: Props) {
             <div
               style={{
                 background: D.goldA,
-                border: `1px solid ${D.gold}55`,
+                border: `1px solid ${alpha(D.gold, 33)}`,
                 borderRadius: 12,
                 padding: '14px 16px',
               }}

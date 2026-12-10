@@ -22,6 +22,7 @@ import { ordersNs } from '../i18n/ns/orders'
 import { fillNodes } from '../i18n/fillNodes'
 import type { StringKey, Translator } from '../i18n/core'
 import type ordersRo from '../i18n/ns/orders/ro'
+import { alpha } from '../lib/color'
 
 export interface CancelResult {
   ok: boolean
@@ -156,8 +157,8 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.t1,
-              background: `${D.red}11`,
-              border: `1px solid ${D.red}44`,
+              background: alpha(D.red, 7),
+              border: `1px solid ${alpha(D.red, 27)}`,
               padding: '10px 12px',
               borderRadius: 8,
               lineHeight: 1.5,
@@ -227,7 +228,7 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.red,
-              background: `${D.red}11`,
+              background: alpha(D.red, 7),
               padding: '8px 10px',
               borderRadius: 6,
             }}

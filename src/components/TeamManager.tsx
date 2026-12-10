@@ -11,6 +11,7 @@ import { useIsMobile } from '../hooks/useIsMobile'
 import type { MemberRole } from '../lib/constants'
 import type { Restaurant } from '../hooks/useData'
 import { changeMemberRole, removeMember, revokeInvite } from '../lib/restaurants'
+import { alpha } from '../lib/color'
 // Limba (lotul L6b): textele vin din `team` („Anulează”/„Reîncearcă” din
 // `common`); erorile sunt ținute ca DATE și traduse la randare — încărcarea
 // prin `describeStaffError` (în română exact `toUserMessage`), refuzul
@@ -343,7 +344,7 @@ export default function TeamManager({
       <div
         style={{
           background: D.s2,
-          border: `1px solid ${D.gold}33`,
+          border: `1px solid ${alpha(D.gold, 20)}`,
           borderRadius: 14,
           padding: 20,
           marginBottom: 24,

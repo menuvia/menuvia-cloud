@@ -56,6 +56,7 @@ import { stocksNs } from '../i18n/ns/stocks'
 import { commonNs } from '../i18n/ns/common'
 import { fillNodes } from '../i18n/fillNodes'
 import { staffLocale } from '../i18n/format'
+import { alpha } from '../lib/color'
 
 interface Props {
   restaurantId: string
@@ -200,7 +201,7 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
             style={{
               background: 'transparent',
               color: D.gold,
-              border: `1px solid ${D.gold}55`,
+              border: `1px solid ${alpha(D.gold, 33)}`,
               borderRadius: 8,
               padding: '7px 12px',
               minHeight: 44,
@@ -265,7 +266,7 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
         <div
           style={{
             background: `linear-gradient(135deg, ${D.s2} 0%, ${D.goldA} 100%)`,
-            border: `1px solid ${D.gold}33`,
+            border: `1px solid ${alpha(D.gold, 20)}`,
             borderRadius: 14,
             padding: '20px 22px',
           }}

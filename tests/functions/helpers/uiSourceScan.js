@@ -108,6 +108,47 @@ function alphaSuffixes(src) {
   return stripComments(src).match(ALPHA_SUFFIX_RE) || []
 }
 
+// Forma GENERALĂ a sufixului de alfa (lotul V2, dec 2026): ORICE expresie
+// interpolată urmată de două cifre hex (`${color}1F`, `${a ? D.x : D.y}44`,
+// inclusiv imbricat `${c ? `${x}55` : y}`) și ORICE identificator concatenat cu
+// un șir de două cifre hex (`meta.color + '55'`). ALPHA_SUFFIX_RE de mai sus
+// vede doar `D.x` scris direct — un alias (`const color = D.red`) îi scăpa, așa
+// că `${color}1F` din KitchenPage trecea de clichetul unui fișier „migrat".
+// Întoarce textul potrivit (`${color}1F`, `D.red + '22'`).
+const ALPHA_ANY_RE = /\$\{((?:[^{}`]|`[^`]*`)*)\}([0-9a-fA-F]{2})(?![\w])|([A-Za-z_][\w.]*)\s*\+\s*['"]([0-9a-fA-F]{2})['"]/g
+
+// Potrivirea se face pe TOATĂ sursa fără comentarii, NU rând cu rând (recenzia
+// CodeRabbit pe #436): o interpolare scrisă pe mai multe rânduri
+// (`${\n  ok ? color : D.red\n}1F`) e TypeScript valid, iar o scanare pe rânduri
+// o tăia înainte ca regex-ul s-o vadă. `stripComments` păstrează numărul de
+// rânduri, deci rândul se calculează din offset.
+// Întoarce `{ line, text }` (line = rândul pe care ÎNCEPE potrivirea).
+function alphaAnyAt(src) {
+  const s = stripComments(src)
+  const out = []
+  const lineAt = (offset) => s.slice(0, offset).split('\n').length
+  for (const m of s.matchAll(ALPHA_ANY_RE)) {
+    const line = lineAt(m.index)
+    out.push({ line, text: m[0] })
+    // potrivirea exterioară poate ascunde una imbricată (`${c ? `${x}55` : y}`)
+    if (m[1] && /`/.test(m[1])) {
+      const inner = m[1].replace(/^[^`]*`|`[^`]*$/g, '')
+      for (const n of alphaAnyAt(inner)) out.push({ line, text: n.text })
+    }
+  }
+  return out
+}
+
+function alphaAny(src) {
+  return alphaAnyAt(src).map((m) => m.text)
+}
+
+// `color-mix(` scris de mână: mecanismul are o singură sursă, `alpha()` din
+// src/lib/color.ts.
+function colorMixLiterals(src) {
+  return stripComments(src).match(/color-mix\(/g) || []
+}
+
 // ── Butoane stilizate de mână ───────────────────────────────────────────
 /**
  * Câte taguri `<button …>` au `style=` între atributele lor (și forma pe mai
@@ -284,6 +325,9 @@ module.exports = {
   hexColors,
   fnColors,
   alphaSuffixes,
+  alphaAny,
+  alphaAnyAt,
+  colorMixLiterals,
   styledButtons,
   coloredButtons,
   visibleTexts,

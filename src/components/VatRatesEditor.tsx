@@ -10,6 +10,7 @@ import { confirm as confirmDialog } from './ui/confirm'
 import { FISCAL_CONFIRM } from '../lib/fiscalScreens'
 import { VAT_PRESETS, applyVatPreset, describeVatPresetError } from '../lib/quickSetup'
 import { toUserMessage } from '../lib/userMessages'
+import { alpha } from '../lib/color'
 
 // Presetul legal (L.141/2025) — aceeași sursă ca serverul (`vat_rate_defaults_ro`,
 // mig 285; QS3 leagă preview-ul de SQL). A stat în „asistentul detaliat" de pe
@@ -180,7 +181,7 @@ export default function VatRatesEditor({ restaurantId }: Props) {
             minHeight: 40,
             background: 'transparent',
             color: D.gold,
-            border: `1px solid ${D.gold}66`,
+            border: `1px solid ${alpha(D.gold, 40)}`,
             borderRadius: 8,
             fontSize: '0.8rem',
             fontWeight: 600,
@@ -204,7 +205,7 @@ export default function VatRatesEditor({ restaurantId }: Props) {
               key={group}
               style={{
                 background: D.s2,
-                border: `1px solid ${dirty ? D.gold + '55' : D.border}`,
+                border: `1px solid ${dirty ? alpha(D.gold, 33) : D.border}`,
                 borderRadius: 10,
                 padding: 14,
                 transition: 'border-color 0.15s',

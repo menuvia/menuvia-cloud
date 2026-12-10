@@ -14,6 +14,7 @@ import { referralUrl } from '../../lib/affiliate'
 import { FocusTrap } from '../ui/FocusTrap'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import type { ToastApi } from '../ui/useToast'
+import { alpha } from '../../lib/color'
 
 // Culorile IMAGINII QR (aceleași ca în vechiul tab „Unelte”), nu tokeni de temă:
 // codul trebuie să rămână închis-pe-deschis în orice temă ca să poată fi scanat,
@@ -171,7 +172,7 @@ export default function EnrollSection({
       aria-labelledby="enroll-title"
       style={{
         background: D.s2,
-        border: `1px solid ${D.gold}44`,
+        border: `1px solid ${alpha(D.gold, 27)}`,
         borderRadius: 14,
         padding: '18px 20px',
       }}

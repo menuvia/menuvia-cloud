@@ -22,6 +22,7 @@ import { OrderLineDetails } from './OrderLineDetails'
 import { useT } from '../i18n/useT'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
+import { alpha } from '../lib/color'
 
 interface Props {
   order: Order
@@ -346,7 +347,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
                   key={item._key}
                   style={{
                     background: D.s2,
-                    border: `1px solid ${item._orphan ? D.red + '88' : D.s3}`,
+                    border: `1px solid ${item._orphan ? alpha(D.red, 53) : D.s3}`,
                     borderRadius: 10,
                     padding: 12,
                     display: 'flex',
@@ -442,7 +443,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
                       title={tc.t('delete')}
                       style={{
                         background: 'transparent',
-                        border: `1px solid ${D.red}55`,
+                        border: `1px solid ${alpha(D.red, 33)}`,
                         borderRadius: 6,
                         color: D.red,
                         padding: '4px 10px',
@@ -473,7 +474,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
               width: '100%',
               padding: '12px 0',
               background: 'transparent',
-              border: `1px dashed ${D.gold}88`,
+              border: `1px dashed ${alpha(D.gold, 53)}`,
               borderRadius: 10,
               color: D.gold,
               fontFamily: 'DM Sans, sans-serif',
@@ -521,7 +522,7 @@ export default function EditOrderSheet({ order, onClose, onSaved }: Props) {
               style={{
                 fontSize: 12,
                 color: D.red,
-                background: `${D.red}11`,
+                background: alpha(D.red, 7),
                 padding: '8px 10px',
                 borderRadius: 6,
               }}

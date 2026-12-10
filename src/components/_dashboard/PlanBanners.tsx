@@ -11,6 +11,7 @@ import { D } from '../../lib/constants'
 import { useT } from '../../i18n/useT'
 import { homeNs } from '../../i18n/ns/home'
 import { commonNs } from '../../i18n/ns/common'
+import { alpha } from '../../lib/color'
 
 /**
  * Citirea planului a EȘUAT (useFeatures.loadError, fără un plan cunoscut din
@@ -30,7 +31,7 @@ export function PlanUnknownBanner({ onRetry }: { onRetry: () => void }) {
         gap: 12,
         flexWrap: 'wrap',
         background: D.s2,
-        border: `1px solid ${D.gold}55`,
+        border: `1px solid ${alpha(D.gold, 33)}`,
         borderRadius: 12,
         padding: '12px 16px',
         marginBottom: 18,
