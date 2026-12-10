@@ -12,6 +12,11 @@
 //        redevine `confirmed`); fără refetch după eșec]
 //   USR3 același rollback pe rând pentru `updateStatus`.
 //        [PICĂ: `setReservations(prev)` cu lista capturată la apel]
+//   USR2/USR3 depind și de calea realtime UPDATE: decizia „merge in-place”
+//        se ia pe lista comisă (ref), nu dintr-un flag setat ÎN updater — React
+//        poate amâna updater-ul, flag-ul rămânea `false`, iar re-citirea unui
+//        rând (gol în fake) scotea B din listă. [PICĂ: `merged` setat în
+//        updater-ul lui `setReservations` (codul de dinainte → B `undefined`)]
 //   USR4 `useSeatConflictRows` caută rezervările care SE SUPRAPUN cu fereastra
 //        (`starts_at < to` și `ends_at > from`, fără masă/statusurile care
 //        eliberează masa) — deci și pe cea începută ieri. Control pozitiv:

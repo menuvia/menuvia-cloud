@@ -294,7 +294,11 @@ describe('WaiterPage — rezervările zilei pliate pe următoarele 2 ore (lotul 
     // tap-ul de mai jos e fereastra de dublu-tap. Fără această așteptare,
     // butonul era încă dezactivat de garda de așezare și testul rămânea verde
     // cu `tapGuard` scos (recenzia CodeRabbit pe #404).
+    // `vi.waitFor` avansează ceasul fals la fiecare verificare (Date e falsificat
+    // în suită), deci ceasul se readuce la NOW înainte de tap: al doilea tap
+    // cade în fereastra de dublu-tap deschisă de primul (tot la NOW).
     await vi.waitFor(() => expect(finish).not.toBeDisabled())
+    vi.setSystemTime(new Date(NOW))
     expect(Date.now()).toBe(NOW)
     fireEvent.click(finish)
     expect(updateStatus).not.toHaveBeenCalled()

@@ -108,6 +108,12 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   // fetch-uri în zbor; fără token, răspunsul VECHI ar putea ateriza ultimul și
   // afișa rezervările altui restaurant/interval.
   const fetchSeqRef = useRef(0)
+  // Lista comisă, pentru handler-ul realtime (canalul nu se re-abonează la
+  // fiecare schimbare a listei).
+  const reservationsRef = useRef<Reservation[]>(reservations)
+  useEffect(() => {
+    reservationsRef.current = reservations
+  }, [reservations])
 
   const fetchReservations = useCallback(async () => {
     if (!restaurantId) {
@@ -203,16 +209,21 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
             return
           }
           if (payload.eventType === 'UPDATE') {
-            let merged = false
-            setReservations((prev) => {
-              const existing = prev.find((r) => r.id === id)
-              if (existing && existing.table_id === (row.table_id ?? null)) {
-                merged = true
-                return prev.map((r) => (r.id === id ? { ...r, ...row } : r))
-              }
-              return prev
-            })
-            if (merged) return
+            // Decizia „merge in-place sau re-citire” se ia pe lista CURENTĂ
+            // (ref), NU dintr-un efect secundar al updater-ului: React rulează
+            // updater-ul imediat doar când fibra n-are actualizări în așteptare;
+            // altfel îl amână la randare, flag-ul rămânea `false`, iar handler-ul
+            // cădea pe re-citirea unui rând — care, pe un răspuns gol, SCOTEA
+            // rezervarea din listă (USR2/USR3: B dispărea după `no_show`).
+            const existing = reservationsRef.current.find((r) => r.id === id)
+            if (existing && existing.table_id === (row.table_id ?? null)) {
+              setReservations((prev) =>
+                prev.map((r) =>
+                  r.id === id && r.table_id === (row.table_id ?? null) ? { ...r, ...row } : r,
+                ),
+              )
+              return
+            }
           }
           // INSERT sau UPDATE ne-mergeabil → un singur rând cu join.
           void supabase
