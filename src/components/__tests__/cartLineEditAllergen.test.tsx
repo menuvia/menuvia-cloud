@@ -21,6 +21,17 @@
 //        descrierea sub AA (~1,96:1 pe tema cafe). Control: avertismentul și
 //        marcajul rămân.
 //        [PICĂ: `opacity: 0.45` readus pe învelișul copiilor; regula CSS ștearsă]
+//        Regula trebuie să CÂȘTIGE peste blur-up din animations.css (importat
+//        după global.css): `!important` + selectori pe `img.blur-up` și
+//        `img.blur-up.is-loaded` — altfel `.blur-up.is-loaded { filter: blur(0) }`
+//        și reduced-motion (`opacity: 1 !important; filter: none !important`)
+//        o anulau pe cardurile cu poză. jsdom nu calculează cascada, deci e
+//        clichet pe textul CSS; control: selectorul simplu `img` rămâne.
+//        [PICĂ pe d965a2ce: regula fără `!important` / fără selectorii blur-up]
+//   AMK3 fără imagine (rândul minimal), conflictul are semnal ne-bazat pe
+//        opacitate: conturul învelișului în culoarea avertismentului; control:
+//        fără conflict nu există înveliș, deci nici contur.
+//        [PICĂ: `outline` scos din stilul lui AllergenMark]
 //   AMK2 culoarea avertismentului vine din tokenul `error` al TEMEI (PUB.error),
 //        prin `legibleOn` pe PUB.bg — nu dintr-un hex local. Control: același
 //        calcul pe un `error` diferit dă altă culoare.
@@ -316,7 +327,38 @@ describe('Filtrul de alergeni — bara și marcajul', () => {
     }
     // Estomparea e pe IMAGINE, prin regula globală (jsdom nu încarcă CSS-ul).
     const css = read('src/styles/global.css')
-    expect(css).toMatch(/\[data-allergen-conflict='true'\] img \{[^}]*opacity: 0\.45/)
+    // Blocul regulii: de la primul selector până la `}`.
+    const start = css.indexOf("[data-allergen-conflict='true'] img")
+    expect(start).toBeGreaterThan(-1)
+    const rule = css.slice(start, css.indexOf('}', start) + 1)
+    const selectors = rule.slice(0, rule.indexOf('{')).split(',').map((x) => x.trim())
+    // Control pozitiv: selectorul simplu (imaginile fără blur-up) rămâne.
+    expect(selectors).toContain("[data-allergen-conflict='true'] img")
+    expect(selectors).toContain("[data-allergen-conflict='true'] img.blur-up")
+    expect(selectors).toContain("[data-allergen-conflict='true'] img.blur-up.is-loaded")
+    expect(rule).toMatch(/opacity: 0\.45 !important/)
+    expect(rule).toMatch(/filter: grayscale\(0\.6\) !important/)
+    // Regula reduced-motion din animations.css e cea pe care o bate.
+    expect(read('src/styles/animations.css')).toMatch(/\.blur-up \{[^}]*filter: none !important/)
+  })
+
+  it('AMK3 fără imagine, conflictul are contur (semnal ne-bazat pe opacitate)', () => {
+    const { container, rerender } = render(
+      <AllergenMark conflicts={['gluten']} lang="ro" PUB={PUB}>
+        <p>Supă cremă</p>
+      </AllergenMark>,
+    )
+    const wrap = container.querySelector<HTMLElement>('[data-allergen-conflict="true"]')
+    expect(wrap).not.toBeNull()
+    expect(wrap?.getAttribute('style') ?? '').toMatch(/outline:\s*2px solid/)
+    // Textul rămâne opac (conturul nu e opacitate).
+    expect(screen.getByText('Supă cremă').style.opacity).toBe('')
+    rerender(
+      <AllergenMark conflicts={[]} lang="ro" PUB={PUB}>
+        <p>Supă cremă</p>
+      </AllergenMark>,
+    )
+    expect(container.querySelector('[style*="outline"]')).toBeNull()
   })
 
   it('AMK2 avertismentul folosește tokenul `error` al temei', () => {

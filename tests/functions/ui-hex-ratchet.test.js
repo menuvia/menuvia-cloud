@@ -56,7 +56,6 @@ const EXEMPT = [
   { file: 'src/pages/QrMenuPage.tsx', reason: GUEST },
   { file: 'src/pages/PublicMenuPage.tsx', reason: GUEST },
   { file: 'src/pages/ReservePage.tsx', reason: GUEST },
-  { file: 'src/components/QrCartSheet.tsx', reason: GUEST },
   { file: 'src/components/ProductSheet.tsx', reason: GUEST },
   { file: 'src/components/OrderTracker.tsx', reason: GUEST },
   { file: 'src/components/PayTableSheet.tsx', reason: GUEST },

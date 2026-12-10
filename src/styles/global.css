@@ -146,8 +146,19 @@ body[data-modal-open] {
 /* ── Filtrul de alergeni al oaspetelui (AllergenMark, lotul C8d) ──
    Pe „doar marchează”, cardul cu conflict își estompează DOAR imaginea:
    textul (nume, descriere, preț, butoane) rămâne opac, la contrastul AA al
-   temei. Selectorul pe descendenți nu se poate exprima în style inline. */
-[data-allergen-conflict='true'] img {
-  opacity: 0.45;
-  filter: grayscale(0.6);
+   temei. Selectorul pe descendenți nu se poate exprima în style inline.
+   Câștigă peste blur-up (animations.css, importat DUPĂ acest fișier):
+   `.blur-up.is-loaded { filter: blur(0) }` (0,2,0) anula grayscale-ul, iar sub
+   prefers-reduced-motion `.blur-up { opacity: 1 !important; filter: none
+   !important }` anula și opacitatea — pe cardurile cu poză (BlurImage) produsul
+   cu alergen arăta exact ca unul sigur. De aici `!important` + selectorii pe
+   `.blur-up`/`.is-loaded` (specificitate 0,3,1 > 0,1,0, deci câștigă și în
+   media query, fără duplicare acolo). Estomparea NU e mișcare: rămâne și pe
+   reduced-motion. Cost asumat: imaginea cu conflict nu mai face blur-ul de
+   încărcare. Fără imagine, semnalul e conturul învelișului (AllergenMark). */
+[data-allergen-conflict='true'] img,
+[data-allergen-conflict='true'] img.blur-up,
+[data-allergen-conflict='true'] img.blur-up.is-loaded {
+  opacity: 0.45 !important;
+  filter: grayscale(0.6) !important;
 }

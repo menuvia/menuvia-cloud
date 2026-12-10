@@ -21,6 +21,9 @@ import { legibleOn, readableTextOn } from '../../lib/themes'
 //     butoane) rămâne OPAC: o opacitate pe tot cardul cobora descrierea sub AA
 //     (~1,96:1 pe tema cafe). Culoarea avertismentului e `error` din TEMĂ
 //     (PUB.error), trecută prin `legibleOn` pe PUB.bg — un hex, nu un var().
+//     Învelișul are și un CONTUR în aceeași culoare: semnalul care rămâne pe
+//     layout-urile fără imagine (rândul minimal, produse fără poză), unde
+//     estomparea imaginii nu are pe ce acționa (AMK3).
 // Toate textele trec prin T()/Tf() și `allergenLabel` (GI2, cele 7 limbi).
 // ─────────────────────────────────────────────────────────────
 
@@ -238,7 +241,20 @@ export function AllergenMark({
   return (
     <div
       data-allergen-conflict="true"
-      style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, ...style }}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+        minWidth: 0,
+        // Semnal ne-bazat pe opacitate, valabil și fără imagine (rândul minimal,
+        // produse fără poză): contur în culoarea avertismentului. `outline` nu
+        // ocupă loc în layout și nu atinge contrastul textului; offset NEGATIV
+        // = desenat înăuntru, ca un carusel cu overflow să nu-l taie.
+        outline: `2px solid ${ink}`,
+        outlineOffset: -2,
+        borderRadius: 10,
+        ...style,
+      }}
     >
       <div>{children}</div>
       <div style={{ fontSize: 12, fontWeight: 700, color: ink, lineHeight: 1.4, padding: '0 4px' }}>
