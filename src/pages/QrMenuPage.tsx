@@ -1151,6 +1151,7 @@ export default function QrMenuPage({ token }: Props) {
                 conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
                 PUB={PUB}
+                radius={Math.min(theme.radius, 16)}
               >
                 <ProductGridCard
                   product={product}
@@ -1177,6 +1178,7 @@ export default function QrMenuPage({ token }: Props) {
                 conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
                 PUB={PUB}
+                radius={product.image_url ? Math.min(theme.radius, 18) : undefined}
               >
                 <ProductPhotoCard
                   product={product}
@@ -1862,6 +1864,7 @@ export default function QrMenuPage({ token }: Props) {
                   conflicts={allergenConflicts(p.allergens, allergenFilter.filter.avoid)}
                   lang={lang}
                   PUB={PUB}
+                  radius={12}
                 >
                 <div
                   data-testid="pairing-offer"

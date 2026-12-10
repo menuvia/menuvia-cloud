@@ -771,6 +771,7 @@ export default function QrCartSheet({
                   conflicts={allergenConflicts(s.allergens, allergenFilter.avoid)}
                   lang={lang}
                   PUB={PUB}
+                  radius={16}
                   style={{ width: 150, flexShrink: 0 }}
                 >
                 <div

@@ -1086,6 +1086,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                       conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                       lang={lang}
                       PUB={PUB}
+                      radius={Math.min(theme.radius, 16)}
                     >
                       <ProductGridCard
                         product={product}
@@ -1119,6 +1120,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                       conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
                       lang={lang}
                       PUB={PUB}
+                      radius={product.image_url ? Math.min(theme.radius, 18) : undefined}
                     >
                       <ProductPhotoCard
                         product={product}

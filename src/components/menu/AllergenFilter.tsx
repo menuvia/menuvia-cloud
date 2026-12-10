@@ -221,6 +221,7 @@ export function AllergenMark({
   conflicts,
   lang = 'ro',
   PUB,
+  radius = 10,
   style,
   children,
 }: {
@@ -229,6 +230,12 @@ export function AllergenMark({
   lang?: string
   /** `error` = `theme.colors.error` (hex): tokenul de eroare al temei. */
   PUB: { bg: string; error: string }
+  /**
+   * Raza conturului = raza EXACTĂ a cardului învelit (ex. `Math.min(theme.radius, 16)`),
+   * ca avertismentul să urmeze colțul cardului pe orice temă (rază mare sau 0).
+   * Implicit 10 pentru rândurile fără colțuri proprii (listă, minimal).
+   */
+  radius?: number
   /** Stil pe învelișul cu conflict (ex. lățimea fixă a unui tile din carusel). */
   style?: CSSProperties
   children: ReactNode
@@ -252,7 +259,7 @@ export function AllergenMark({
         // = desenat înăuntru, ca un carusel cu overflow să nu-l taie.
         outline: `2px solid ${ink}`,
         outlineOffset: -2,
-        borderRadius: 10,
+        borderRadius: radius,
         ...style,
       }}
     >

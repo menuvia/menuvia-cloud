@@ -361,6 +361,28 @@ describe('Filtrul de alergeni — bara și marcajul', () => {
     expect(container.querySelector('[style*="outline"]')).toBeNull()
   })
 
+  // AMK4 — raza conturului urmează cardul învelit. Mutația care pică: raza
+  // fixă `borderRadius: 10` (ignoră prop-ul `radius`) → 10px în loc de 18px,
+  // deci pe o temă cu rază mare apare o pană între contur și colțul cardului.
+  // Control pozitiv: fără prop, raza rămâne 10px (comportamentul vechi), iar
+  // raza 0 (temă pătrată) ajunge ca atare, nu e înlocuită de implicit.
+  it('AMK4 conturul folosește raza cardului învelit (implicit 10px)', () => {
+    const radiusOf = (radius?: number): string => {
+      const { container } = render(
+        <AllergenMark conflicts={['gluten']} lang="ro" PUB={PUB} radius={radius}>
+          <p>Pizza</p>
+        </AllergenMark>,
+      )
+      const wrap = container.querySelector<HTMLElement>('[data-allergen-conflict="true"]')
+      const r = wrap?.style.borderRadius ?? ''
+      cleanup()
+      return r
+    }
+    expect(radiusOf(18)).toBe('18px')
+    expect(radiusOf(0)).toMatch(/^0(px)?$/)
+    expect(radiusOf()).toBe('10px')
+  })
+
   it('AMK2 avertismentul folosește tokenul `error` al temei', () => {
     const ink = (error: string): string => {
       render(
