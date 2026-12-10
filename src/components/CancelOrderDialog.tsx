@@ -158,8 +158,8 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.t1,
-              background: `${D.red}11`,
-              border: `1px solid ${D.red}44`,
+              background: D.redA,
+              border: `1px solid ${D.redBorder}`,
               padding: '10px 12px',
               borderRadius: 8,
               lineHeight: 1.5,
@@ -236,7 +236,7 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.red,
-              background: `${D.red}11`,
+              background: D.redA,
               padding: '8px 10px',
               borderRadius: 6,
             }}

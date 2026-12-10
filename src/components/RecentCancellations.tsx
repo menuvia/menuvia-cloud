@@ -42,10 +42,20 @@ export default function RecentCancellations({ restaurantId, refreshKey = '', tim
 
   useEffect(() => {
     let alive = true
+    // Poll-urile din setInterval se pot suprapune (o cerere lentă > 1 min):
+    // fiecare primește un număr de ordine și se aplică DOAR dacă e mai nouă
+    // decât ultima aplicată — altfel un răspuns vechi ar readuce o anulare
+    // ieșită deja din fereastră. „Mai nouă decât ultima APLICATĂ”, nu „ultima
+    // trimisă”: dacă cererea nouă pică, cea veche rămâne cea mai bună știre.
+    let issued = 0
+    let applied = 0
     const load = (): void => {
+      const seq = ++issued
       fetchRecentCancellations(restaurantId)
         .then((r) => {
-          if (alive) setRows(r)
+          if (!alive || seq < applied) return
+          applied = seq
+          setRows(r)
         })
         .catch(() => {
           // Necunoscut ≠ gol: păstrăm ultima listă cunoscută; la prima
@@ -72,8 +82,10 @@ export default function RecentCancellations({ restaurantId, refreshKey = '', tim
     <section
       aria-label={t('recentCancel_title', { count: rows.length })}
       style={{
-        background: `${D.red}0d`,
-        border: `1px solid ${D.red}44`,
+        // D.red e `var(--color-danger, …)`: un sufix hex lipit de el dă CSS
+        // invalid (panoul își pierdea fundalul și conturul) → tokenii compleți.
+        background: D.redA,
+        border: `1px solid ${D.redBorder}`,
         borderRadius: 10,
         padding: '8px 12px',
         marginBottom: 12,

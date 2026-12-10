@@ -13,7 +13,18 @@
 //        „automat” DOAR pe motivul janitorului 288 — un NULL fără el (anulare
 //        de dinaintea mig 342, cont șters) e „autor necunoscut”, nu „automat”.
 //        Mutația care pică: `if (c.cancelled_by == null) return { kind: 'auto' }`.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+//   RCP1 poll-uri SUPRAPUSE (recenzie CodeRabbit pe #433): cererea A (veche)
+//        se rezolvă DUPĂ B (nouă) → rămân rândurile lui B. Mutația care pică:
+//        `if (alive) setRows(r)` fără numărul de ordine (codul de dinainte).
+//        Control pozitiv: dacă B PICĂ, A (singura știre) SE aplică — pică pe
+//        varianta naivă „doar ultima trimisă” (`seq === issued`).
+//   RCS1 clichet pe sursă: niciun sufix hex lipit de un token `D.*` în
+//        fișierele panoului (D.red e `var(--color-danger, …)` → CSS invalid,
+//        panoul își pierdea fundalul/conturul). Mutația care pică: fundalul
+//        scris ca D.red urmat de „0d”. Control pozitiv: tiparul prinde forma veche.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({ fetch: vi.fn() }))
@@ -74,6 +85,21 @@ beforeEach(() => {
   h.fetch.mockReset()
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** Promisiune rezolvabilă din afară (ordinea răspunsurilor o decide testul). */
+function deferred<T>() {
+  let resolveFn!: (v: T) => void
+  let rejectFn!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolveFn = res
+    rejectFn = rej
+  })
+  return { promise, resolve: resolveFn, reject: rejectFn }
+}
+
 describe('RecentCancellations', () => {
   it('RC1 necunoscut (în zbor / eroare) sau gol → nimic randat', async () => {
     h.fetch.mockReturnValue(new Promise(() => {}))
@@ -133,5 +159,61 @@ describe('RecentCancellations', () => {
     expect(describeCanceller({ cancelled_by: null, cancelled_by_name: null, cancel_reason: 'Masă închisă — comandă neservită' })).toEqual({ kind: 'unknown' })
     expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: '   ', cancel_reason: null })).toEqual({ kind: 'unnamed' })
     expect(describeCanceller({ cancelled_by: 'u', cancelled_by_name: ' Ana ', cancel_reason: auto })).toEqual({ kind: 'named', name: 'Ana' })
+  })
+
+  it('RCP1 un poll vechi rezolvat după unul nou nu-i suprascrie rezultatul', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const a = deferred<RecentCancellation[]>()
+    const b = deferred<RecentCancellation[]>()
+    h.fetch.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    render(<RecentCancellations restaurantId="r1" />)
+    expect(h.fetch).toHaveBeenCalledTimes(1)
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(h.fetch).toHaveBeenCalledTimes(2)
+    // B (nou): o singură anulare rămasă în fereastră.
+    await act(async () => {
+      b.resolve([ROWS[0]])
+    })
+    expect(screen.getByRole('button', { name: /anulate recent · 1/i })).toBeInTheDocument()
+    // A (vechi) sosește abia acum, cu toate cele 4 — nu are voie să câștige.
+    await act(async () => {
+      a.resolve(ROWS)
+    })
+    expect(screen.getByRole('button', { name: /anulate recent · 1/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /anulate recent · 4/i })).toBeNull()
+  })
+
+  it('RCP1 control pozitiv: dacă poll-ul nou pică, cel vechi tot se aplică', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const a = deferred<RecentCancellation[]>()
+    const b = deferred<RecentCancellation[]>()
+    h.fetch.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    render(<RecentCancellations restaurantId="r1" />)
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    await act(async () => {
+      b.reject(new Error('network'))
+    })
+    await act(async () => {
+      a.resolve(ROWS)
+    })
+    expect(screen.getByRole('button', { name: /anulate recent · 4/i })).toBeInTheDocument()
+  })
+
+  it('RCS1 fără sufix hex lipit de un token D.* în fișierele panoului', () => {
+    // Ambele forme ale aceleiași greșeli: template literal și concatenare.
+    const re = /\$\{D\.\w+\}[0-9a-fA-F]{2}\b|D\.\w+\s*\+\s*['"`][0-9a-fA-F]{2}['"`]/
+    // Control pozitiv: tiparul chiar prinde forma veche.
+    expect(re.test('background: `${D.red}0d`')).toBe(true)
+    expect(re.test("border: '1px solid ' + D.red + '44'")).toBe(true)
+    expect(re.test('background: D.redA')).toBe(false)
+    // Din process.cwd(), NU din import.meta.url (capcana din qr-scan.test.ts).
+    for (const f of ['src/components/RecentCancellations.tsx', 'src/components/CancelOrderDialog.tsx']) {
+      const src = readFileSync(resolve(process.cwd(), f), 'utf8')
+      expect({ f, hit: re.exec(src)?.[0] ?? null }).toEqual({ f, hit: null })
+    }
   })
 })
