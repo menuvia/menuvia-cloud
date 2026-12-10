@@ -108,6 +108,12 @@ const ro = {
   resv_noShowConfirm: 'Marchezi ca no-show?',
   resv_tablesError: 'Nu am putut încărca lista meselor: {error}',
   resv_tablesErrorFallback: 'Nu am putut încărca mesele.',
+  resv_addPhone: 'Rezervare la telefon',
+  resv_addWalkIn: 'Walk-in',
+  resv_noPhone: 'fără telefon',
+  resv_titleEmpty: 'Rezervări azi',
+  resv_modulesLoadError:
+    'Nu am putut verifica dacă modulul de rezervări e activ — adăugarea de rezervări e ascunsă până la reîncercare.',
 
   // ── Secțiunile listei ──
   section_ready: 'Gata de servit',
