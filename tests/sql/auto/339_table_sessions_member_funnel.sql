@@ -401,6 +401,10 @@ begin
     if pg_temp.ts339_denied(s.st_err, s.st1, s.st2) then
       raise exception 'TS10b FAIL: setări citibile de anon (%/%) NU sunt semnalate — 42501 pe rezervări a mascat setările',
         s.st1, s.st2; end if;
+    -- Control POZITIV (recenzie CodeRabbit): setările chiar au fost citite —
+    -- altfel o citire OMISĂ (NULL/NULL) trecea și ea de ts339_denied=false.
+    if s.st_err is not null or coalesce(s.st1, 0) + coalesce(s.st2, 0) < 1 then
+      raise exception 'TS10b FAIL: setările nu au fost citite efectiv (err=%, %/%)', s.st_err, s.st1, s.st2; end if;
     raise exception 'ts339_rollback';
   exception when raise_exception then
     if sqlerrm <> 'ts339_rollback' then raise; end if;
@@ -416,6 +420,8 @@ begin
       raise exception 'TS10c FAIL: fixtura mutației nu refuză setările (err=%)', s.st_err; end if;
     if pg_temp.ts339_denied(s.rv_err, s.rv1, s.rv2) then
       raise exception 'TS10c FAIL: rezervări citibile de anon (%/%) NU sunt semnalate', s.rv1, s.rv2; end if;
+    if s.rv_err is not null or coalesce(s.rv1, 0) + coalesce(s.rv2, 0) < 1 then
+      raise exception 'TS10c FAIL: rezervările nu au fost citite efectiv (err=%, %/%)', s.rv_err, s.rv1, s.rv2; end if;
     raise exception 'ts339_rollback';
   exception when raise_exception then
     if sqlerrm <> 'ts339_rollback' then raise; end if;
