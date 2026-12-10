@@ -44,8 +44,11 @@
 --           PhoneInput — un „07…” național ar reintroduce coliziunea PH-4)
 --                                                   → `invalid_phone`;
 --        g. persoane 1–100                          → `invalid_party_size`;
---        h. ora: NULL = acum (walk-in); fereastră [acum − 6 h, acum + 400 zile]
---                                                   → `starts_out_of_range`;
+--        h. ora: NULL = acum (walk-in); fereastră [acum − 30 min, acum + 400
+--           zile] pe telefon / panou (o rezervare `confirmed` mai veche de
+--           grația no-show-ului 234 ar deveni `no_show` FALS la tick-ul
+--           următor, numărat la recidiviști), [acum − 6 h, …] pe walk-in
+--           (`seated`, fără no-show automat) → `starts_out_of_range`;
 --        i. idempotența (cheie opțională, ACELAȘI index unic parțial
 --           (restaurant_id, idempotency_key) din 273): retrimiterea întoarce
 --           rândul existent cu `already = true` — ÎNAINTE și DUPĂ lacăt, plus
@@ -74,7 +77,7 @@
 -- walk-in-uri) — semnal operațional, nu gate; filtrarea pe `source` e o
 -- decizie separată.
 --
--- Teste: tests/sql/auto/340_staff_reservation.sql (SR40-1…SR40-10).
+-- Teste: tests/sql/auto/340_staff_reservation.sql (SR40-1…SR40-12).
 
 begin;
 
@@ -161,7 +164,16 @@ begin
   end if;
 
   v_starts := coalesce(p_starts_at, now());
-  if v_starts < now() + interval '-6 hours' or v_starts > now() + interval '400 days' then
+  -- Podeaua în trecut depinde de sursă: o rezervare `confirmed` cu ora trecută
+  -- de grația no-show-ului (234, podea 30 min) ar fi marcată `no_show` la
+  -- următorul tick orar și numărată la recidiviști pe telefonul unui om care a
+  -- venit sau încă stă la masă. Oaspetele deja în local se înregistrează ca
+  -- walk-in (`seated`), care păstrează fereastra de 6 ore.
+  -- (CASE-ul stă în paranteze: parserul PL/pgSQL ar lua primul `then` drept
+  -- sfârșitul condiției din IF.)
+  if v_starts < now() - (case when p_source = 'walk_in' then interval '6 hours'
+                              else interval '30 minutes' end)
+     or v_starts > now() + interval '400 days' then
     raise exception 'Ora rezervării este în afara intervalului permis'
       using hint = 'starts_out_of_range';
   end if;

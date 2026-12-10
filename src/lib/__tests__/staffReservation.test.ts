@@ -13,6 +13,12 @@
 //   STR5  `isDialablePhone` / `isNoPhone`: santinela și '[anonimizat]' nu se sună.
 //   STR6  RPC-ul: cheia de idempotență pleacă; refuzul aruncă un Error REAL cu
 //         `hint`/`code`; un răspuns fără `ok` aruncă. CONTROL POZITIV: succesul.
+//   STR7  cheia e UUID v4 și FĂRĂ `randomUUID` (iOS < 15.4, context
+//         ne-securizat): parametrul RPC e `uuid`, o altă formă = 22P02 la
+//         FIECARE apel. [PICĂ: rezerva `Date.now()-Math.random()`]
+//   STR8  `attemptFor`: argumente identice → ACEEAȘI cheie (dublu-tap);
+//         orice câmp care definește rezervarea schimbat → cheie NOUĂ.
+//         [PICĂ: o cheie per formular]
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,10 +38,14 @@ vi.mock('../supabase', () => ({
 
 import {
   NO_PHONE_SENTINEL,
+  attemptFor,
   buildStaffReservationArgs,
+  isUuidV4,
+  newIdempotencyKey,
   createStaffReservation,
   isDialablePhone,
   isNoPhone,
+  type StaffReservationArgs,
   type StaffReservationForm,
 } from '../staffReservation'
 
@@ -144,5 +154,42 @@ describe('rezervarea introdusă de personal', () => {
 
     h.result = { data: { already: false }, error: null }
     await expect(createStaffReservation(built.args, 'k-1')).rejects.toBeInstanceOf(Error)
+  })
+
+  it('STR7 cheia e UUID v4 cu și fără randomUUID', () => {
+    expect(isUuidV4(newIdempotencyKey())).toBe(true)
+    const rv = (a: Uint8Array) => {
+      for (let i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 0xff
+      return a
+    }
+    const k1 = newIdempotencyKey({ getRandomValues: rv })
+    expect(isUuidV4(k1)).toBe(true)
+    const k2 = newIdempotencyKey({})
+    expect(isUuidV4(k2)).toBe(true)
+    // Un randomUUID stricat nu trece mai departe.
+    expect(isUuidV4(newIdempotencyKey({ randomUUID: () => 'nu-e-uuid', getRandomValues: rv }))).toBe(true)
+    // Control: verificatorul respinge forma rezervei vechi.
+    expect(isUuidV4(`${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`)).toBe(false)
+  })
+
+  it('STR8 attemptFor: aceleași date → aceeași cheie; date schimbate → cheie nouă', () => {
+    const built = buildStaffReservationArgs('rest-1', BASE, 'Europe/Bucharest')
+    if (!built.ok) throw new Error('fixture')
+    let n = 0
+    const mk = () => `k${++n}`
+    const a1 = attemptFor(null, built.args, mk)
+    expect(a1.key).toBe('k1')
+    expect(attemptFor(a1, { ...built.args }, mk).key).toBe('k1')
+    const fields: Partial<StaffReservationArgs>[] = [
+      { p_starts_at: '2026-10-25T19:00:00.000Z' },
+      { p_table_id: 't2' },
+      { p_party_size: 5 },
+      { p_customer_name: 'Alt Nume' },
+      { p_customer_phone: '+40722123456' },
+      { p_special_requests: 'fereastră' },
+    ]
+    for (const f of fields) {
+      expect(attemptFor(a1, { ...built.args, ...f }, mk).key).not.toBe('k1')
+    }
   })
 })

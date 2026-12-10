@@ -114,6 +114,83 @@ export function buildStaffReservationArgs(
   }
 }
 
+/** Sursa minimă de aleatoriu (subset din Web Crypto) — injectabilă în teste. */
+export interface RandomSource {
+  randomUUID?(): string
+  getRandomValues?(array: Uint8Array<ArrayBuffer>): unknown
+}
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+/** `true` pentru un UUID v4 — forma pe care `p_idempotency_key uuid` o acceptă. */
+export function isUuidV4(value: string): boolean {
+  return UUID_V4.test(value)
+}
+
+/**
+ * Cheia de idempotență a unei încercări. Parametrul RPC-ului e `uuid`, deci
+ * orice altă formă e respinsă de Postgres (22P02) ÎNAINTEA corpului funcției,
+ * fără hint — adică FIECARE rezervare ar eșua cu mesajul generic. De aceea
+ * rezerva (contexte ne-securizate, iOS < 15.4, fără `randomUUID`) produce tot
+ * un UUID v4 valid, din `getRandomValues` sau, în ultimă instanță, din
+ * `Math.random` (cheia previne dubluri, nu e un secret).
+ */
+export function newIdempotencyKey(
+  source: RandomSource | undefined = typeof crypto !== 'undefined' ? crypto : undefined,
+): string {
+  if (source && typeof source.randomUUID === 'function') {
+    const k = source.randomUUID()
+    if (isUuidV4(k)) return k
+  }
+  const bytes = new Uint8Array(16)
+  if (source && typeof source.getRandomValues === 'function') {
+    source.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/** Ultima încercare trimisă: cheia + amprenta argumentelor. */
+export interface IdempotencyAttempt {
+  key: string
+  fingerprint: string
+}
+
+/** Amprenta argumentelor care definesc rezervarea (fără cheie). */
+export function staffArgsFingerprint(args: StaffReservationArgs): string {
+  return JSON.stringify([
+    args.p_restaurant_id,
+    args.p_customer_name,
+    args.p_customer_phone,
+    args.p_party_size,
+    args.p_starts_at,
+    args.p_source,
+    args.p_table_id,
+    args.p_special_requests,
+  ])
+}
+
+/**
+ * Cheia pentru o nouă trimitere. ACEEAȘI cheie doar dacă argumentele sunt
+ * IDENTICE cu încercarea precedentă (dublu-tap, răspuns pierdut → același
+ * rând). Dacă personalul a modificat ora / masa / persoanele / numele după un
+ * eșec, cheia se ROTEȘTE: altfel serverul ar întoarce rândul VECHI (`already`)
+ * și ecranul ar confirma o rezervare care nu mai corespunde formularului.
+ */
+export function attemptFor(
+  prev: IdempotencyAttempt | null,
+  args: StaffReservationArgs,
+  makeKey: () => string = newIdempotencyKey,
+): IdempotencyAttempt {
+  const fingerprint = staffArgsFingerprint(args)
+  if (prev && prev.fingerprint === fingerprint) return prev
+  return { key: makeKey(), fingerprint }
+}
+
 export interface CreatedStaffReservation {
   id: string
   status: string

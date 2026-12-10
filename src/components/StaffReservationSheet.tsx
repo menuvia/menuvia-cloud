@@ -7,15 +7,17 @@
 // fără cifre, deci nici SMS, nici recidivă. Când e dat, trece prin PhoneInput
 // + `toE164` (PH-4: un „07…” național ar fi ghicit +40 pentru un turist).
 // Totul se revalidează pe server; contractul e HINT-ul.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { D } from '../lib/constants'
 import { supabase } from '../lib/supabase'
 import { DEFAULT_CALLING_CODE } from '../lib/phone'
 import { safeTimeZone, toZonedYMD, wallTimeInZone } from '../lib/dates'
 import {
+  attemptFor,
   buildStaffReservationArgs,
   createStaffReservation,
+  type IdempotencyAttempt,
   type CreatedStaffReservation,
   type StaffFormError,
   type StaffReservationSource,
@@ -66,12 +68,6 @@ function defaultWhen(timeZone: string): { date: string; time: string } {
   }
 }
 
-function newKey(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`
-}
-
 export default function StaffReservationSheet({
   restaurantId,
   timeZone,
@@ -95,8 +91,9 @@ export default function StaffReservationSheet({
   const [notes, setNotes] = useState<string>('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  // O cheie per formular deschis: dublu-tap / răspuns pierdut → ACELAȘI rând.
-  const [idemKey] = useState<string>(newKey)
+  // Cheia ultimei încercări: dublu-tap / răspuns pierdut cu ACELEAȘI date →
+  // același rând; datele modificate după un eșec → cheie NOUĂ (`attemptFor`).
+  const attemptRef = useRef<IdempotencyAttempt | null>(null)
   const [loadedTables, setLoadedTables] = useState<StaffTableOption[]>([])
 
   useEffect(() => {
@@ -139,7 +136,9 @@ export default function StaffReservationSheet({
     setBusy(true)
     setErr(null)
     try {
-      const created = await createStaffReservation(built.args, idemKey)
+      const attempt = attemptFor(attemptRef.current, built.args)
+      attemptRef.current = attempt
+      const created = await createStaffReservation(built.args, attempt.key)
       toast.success(walkIn ? rv.t('form_createdWalkIn') : rv.t('form_created'))
       onCreated(created)
     } catch (e) {

@@ -1,6 +1,6 @@
 -- tests/sql/auto/340_staff_reservation.sql
 -- =============================================================================
--- SR40-1…SR40-11 — clichetul PERMANENT al mig 340 (lotul C2e): personalul
+-- SR40-1…SR40-12 — clichetul PERMANENT al mig 340 (lotul C2e): personalul
 -- adaugă o rezervare la telefon / un walk-in prin `create_reservation_staff`,
 -- cu telefon OPȚIONAL (santinela fără cifre '—'). Rulează din tests/sql/auto/
 -- pe AMBELE medii; autonom, ROLLBACK la final. Toate apelurile rulează SUB
@@ -41,6 +41,11 @@
 --           în urmă → `starts_out_of_range`.
 --   SR40-11 politica NU s-a lărgit: ospătarul tot nu poate face INSERT direct
 --           în `reservations` (42501 din RLS).
+--   SR40-12 ora în trecut depinde de sursă: telefon cu 2 h în urmă →
+--           `starts_out_of_range`, fără rând (altfel `confirmed` → no-show FALS
+--           la tick-ul 234 pe telefonul unui om venit); CONTROL POZITIV: același
+--           apel ca walk-in trece (`seated`), iar telefon cu 10 min în urmă trece.
+--           [PICĂ: podeaua comună de 6 h]
 -- Mutații dovedite pe replay: vezi mesajul de commit / descrierea PR-ului.
 -- =============================================================================
 
@@ -437,6 +442,33 @@ begin
     raise exception 'SR40-11 FAIL: ospătarul a putut face INSERT direct (%)', v;
   end if;
   raise notice 'SR40-11 PASS: politicile nu s-au lărgit — ospătarul scrie doar prin RPC';
+end $$;
+
+-- ── SR40-12 ──────────────────────────────────────────────────────────────────
+do $$
+declare
+  v text[];
+  r jsonb;
+  q text := 'select public.create_reservation_staff(p_restaurant_id => ''34000000-0000-4000-8000-00000000b001''::uuid, '
+            'p_customer_name => %L, p_customer_phone => ''+40722555012'', p_party_size => 2, '
+            'p_starts_at => now() - interval %L, p_source => %L)';
+begin
+  v := pg_temp.sr_refusal(format(q, 'Trecut Telefon', '2 hours', 'phone'), '34000000-0000-4000-8000-00000000a001');
+  if v is distinct from array['P0001', 'starts_out_of_range'] then
+    raise exception 'SR40-12 FAIL: telefon cu 2 h în urmă → %', v;
+  end if;
+  if exists (select 1 from public.reservations where customer_name = 'Trecut Telefon') then
+    raise exception 'SR40-12 FAIL: refuzul a scris un rând';
+  end if;
+  r := pg_temp.sr_call(format(q, 'Trecut Walkin', '2 hours', 'walk_in'), '34000000-0000-4000-8000-00000000a001');
+  if (r ->> 'status') is distinct from 'seated' then
+    raise exception 'SR40-12 FAIL: walk-in cu 2 h în urmă → %', r;
+  end if;
+  r := pg_temp.sr_call(format(q, 'Aproape Acum', '10 minutes', 'phone'), '34000000-0000-4000-8000-00000000a001');
+  if (r ->> 'status') is distinct from 'confirmed' then
+    raise exception 'SR40-12 FAIL: telefon cu 10 min în urmă → %', r;
+  end if;
+  raise notice 'SR40-12 PASS: telefonul în trecut e plafonat la 30 min; walk-in-ul păstrează 6 h';
 end $$;
 
 rollback;

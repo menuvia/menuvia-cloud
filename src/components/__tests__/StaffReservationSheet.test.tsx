@@ -12,6 +12,9 @@
 //   SRS4  în engleză: hint-ul tradus, fără mesajul românesc al serverului.
 //   SRS5  un telefon invalid oprește trimiterea local (nicio cerere), cu
 //         mesajul formularului; un telefon național devine E.164.
+//   SRS6  după un eșec, personalul SCHIMBĂ ora → cheie NOUĂ (altfel serverul
+//         întoarce rândul vechi cu `already` și ecranul confirmă ora greșită).
+//         [PICĂ: o cheie per formular deschis]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -96,8 +99,10 @@ describe('StaffReservationSheet', () => {
     expect(args.p_customer_name).toBe('Ana Pop')
     expect(args.p_starts_at).toBe('2026-10-25T18:00:00.000Z')
     expect(args.p_table_id).toBe('t1')
-    expect(typeof args.p_idempotency_key).toBe('string')
-    expect(String(args.p_idempotency_key).length).toBeGreaterThan(8)
+    // Parametrul RPC e `uuid`: orice altă formă = 22P02 la fiecare apel.
+    expect(String(args.p_idempotency_key)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    )
     expect(h.toast).toEqual(['Rezervare adăugată'])
   })
 
@@ -155,5 +160,23 @@ describe('StaffReservationSheet', () => {
     await user.click(screen.getByRole('button', { name: 'Salvează rezervarea' }))
     await waitFor(() => expect(h.calls).toHaveLength(1))
     expect(h.calls[0]!.p_customer_phone).toBe('+40722123456')
+  })
+
+  it('SRS6 ora schimbată după un eșec → cheie nouă', async () => {
+    const user = userEvent.setup()
+    h.results = [{ data: null, error: { message: 'Failed to fetch' } }]
+    const { onCreated } = sheet('phone')
+    await user.type(await screen.findByLabelText('Nume client'), 'Ion')
+    fireEvent.change(screen.getByLabelText('Ziua'), { target: { value: '2026-10-25' } })
+    fireEvent.change(screen.getByLabelText('Ora'), { target: { value: '20:00' } })
+    const btn = screen.getByRole('button', { name: 'Salvează rezervarea' })
+    await user.click(btn)
+    await screen.findByRole('alert')
+    fireEvent.change(screen.getByLabelText('Ora'), { target: { value: '21:00' } })
+    await user.click(btn)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]!.p_starts_at).toBe('2026-10-25T19:00:00.000Z')
+    expect(h.calls[1]!.p_idempotency_key).not.toBe(h.calls[0]!.p_idempotency_key)
   })
 })
