@@ -609,7 +609,7 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     await act(async () => {
       await Promise.resolve()
     })
-    expect(statusOf(view)).toBe('seated')
+    expect(view.result.current.reservations.find((r) => r.id === 'r1')?.status).toBe('seated')
 
     // Control pozitiv: după B, re-citirea amânată rulează din nou și rândul
     // poartă valoarea serverului.
@@ -617,7 +617,7 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     const eb = await settle(w.b, g2.release)
     expect(eb).toBeNull()
     await waitFor(() => expect(h.state.singleReads).toBe(2))
-    await waitFor(() => expect(statusOf(view)).toBe('seated'))
+    await waitFor(() => expect(view.result.current.reservations.find((r) => r.id === 'r1')?.status).toBe('seated'))
   })
 
   it('UW8: valoare autoritară egală cu cea optimistă sosită pe realtime → fără rollback', async () => {
