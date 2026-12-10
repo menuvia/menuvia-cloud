@@ -173,10 +173,13 @@ export default function StaffReservationSheet({
     }
   }
 
-  // Cât o cerere e în zbor, foaia NU se închide pe nicio cale (buton, fundal,
-  // Escape): rezultatul ei trebuie să ajungă în ACEASTĂ foaie (recenzie #434).
+  // Foaia se închide ORICÂND, și cu o cerere în zbor: supabase-js n-are timeout,
+  // deci o cerere agățată pe Wi-Fi slab ar ține ospătarul blocat în spatele unui
+  // overlay pe tot ecranul (recenzie #434). Închiderea e sigură: cheia stă la
+  // nivel de modul (redeschiderea cu aceleași date retrimite ACEEAȘI cheie), iar
+  // `mountedRef` oprește un `onCreated` întârziat al foii demontate.
   function requestClose() {
-    if (!busy) onClose()
+    onClose()
   }
 
   const title = walkIn ? rv.t('form_titleWalkIn') : rv.t('form_titlePhone')
@@ -222,14 +225,12 @@ export default function StaffReservationSheet({
           </div>
           <button
             onClick={requestClose}
-            disabled={busy}
             aria-label={tc.t('close')}
             style={{
               background: 'transparent',
               border: 'none',
               color: D.t2,
-              cursor: busy ? 'not-allowed' : 'pointer',
-              opacity: busy ? 0.5 : 1,
+              cursor: 'pointer',
               minWidth: 44,
               minHeight: 44,
             }}

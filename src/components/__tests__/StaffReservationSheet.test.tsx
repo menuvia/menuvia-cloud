@@ -15,10 +15,13 @@
 //   SRS6  după un eșec, personalul SCHIMBĂ ora → cheie NOUĂ (altfel serverul
 //         întoarce rândul vechi cu `already` și ecranul confirmă ora greșită).
 //         [PICĂ: o cheie per formular deschis]
-//   SRS7  cât cererea e în zbor, foaia NU se închide: butonul de închidere e
-//         dezactivat, iar click pe fundal și Escape nu cheamă `onClose`. După
-//         răspuns, închiderea merge din nou (CONTROL POZITIV).
-//         [PICĂ: `onClose` legat direct de fundal / buton / FocusTrap]
+//   SRS7  cu cererea în zbor (agățată — supabase-js n-are timeout), foaia SE
+//         închide pe toate căile: butonul e activ, iar butonul, fundalul și
+//         Escape cheamă `onClose`. După demontare, răspunsul întârziat NU mai
+//         cheamă `onCreated` (ar închide o foaie redeschisă între timp).
+//         CONTROL POZITIV: SRS1 — pe foaia montată succesul cheamă `onCreated`.
+//         [PICĂ: blocarea închiderii pe `busy` (buton `disabled`, `requestClose`
+//         condiționat); garda `mountedRef` scoasă din `submit`]
 //   SRS8  răspuns pierdut → foaia închisă → REDESCHISĂ cu aceleași date
 //         (walk-in fără nume / masă) trimite ACEEAȘI cheie (cheia nu moare cu
 //         instanța); după un SUCCES, următorul walk-in identic primește cheie
@@ -194,7 +197,7 @@ describe('StaffReservationSheet', () => {
     expect(h.calls[1]!.p_idempotency_key).not.toBe(h.calls[0]!.p_idempotency_key)
   })
 
-  it('SRS7 foaia nu se închide cât cererea e în zbor', async () => {
+  it('SRS7 foaia se închide și cu cererea în zbor; răspunsul târziu nu mai anunță', async () => {
     const user = userEvent.setup()
     let resolve: (v: unknown) => void = () => {}
     h.pending = new Promise((r) => {
@@ -204,19 +207,21 @@ describe('StaffReservationSheet', () => {
     await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
     await waitFor(() => expect(h.calls).toHaveLength(1))
     const close = screen.getByRole('button', { name: 'Închide' })
-    expect(close).toBeDisabled()
+    expect(close).not.toBeDisabled()
     fireEvent.click(close)
+    expect(onClose).toHaveBeenCalledTimes(1)
     // Fundalul = părintele dialogului.
     fireEvent.click(screen.getByRole('dialog').parentElement!)
+    expect(onClose).toHaveBeenCalledTimes(2)
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(onClose).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(3)
+    // Părintele demontează foaia; răspunsul vine abia apoi.
+    cleanup()
     h.pending = null
     resolve({ data: { ok: true, already: false, id: 'w1', status: 'seated' }, error: null })
-    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
-    // CONTROL POZITIV: după răspuns, închiderea funcționează.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Închide' })).not.toBeDisabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Închide' }))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onCreated).not.toHaveBeenCalled()
   })
 
   it('SRS8 redeschisă după un răspuns pierdut → aceeași cheie; după succes → cheie nouă', async () => {
