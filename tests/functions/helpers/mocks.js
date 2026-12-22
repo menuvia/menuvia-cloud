@@ -276,9 +276,21 @@ function FakeStripe(key, opts) {
     charges: { retrieve: stripeMethod('charges.retrieve') },
     webhooks: {
       // constructEvent e SINCRON în stripe-node — nu-l trecem prin stripeMethod
-      // (care e async): handler-ul îl cheamă în try/catch sincron.
+      // (care e async). Funcțiile NU-l mai folosesc (clichet SAS1); rămâne pentru
+      // ramurile deschise care încă scriu forma sincronă.
       constructEvent: (...args) => {
         state.stripeCalls.push({ name: 'webhooks.constructEvent', args })
+        const impl = state.stripeImpls['webhooks.constructEvent']
+        if (!impl) throw new Error("stripe mock: 'webhooks.constructEvent' nescriptat")
+        return impl(...args)
+      },
+      // Forma folosită de handler-e (pe build-ul de Worker al SDK-ului singura
+      // care merge). ACEEAȘI cheie de script și ACELAȘI nume înregistrat ca forma
+      // sincronă, deliberat: testele scriu/citesc 'webhooks.constructEvent'
+      // indiferent de formă. `form: 'async'` e singurul semn care le distinge
+      // (SAS3). Un impl care aruncă devine promisiune RESPINSĂ, ca în SDK.
+      constructEventAsync: async (...args) => {
+        state.stripeCalls.push({ name: 'webhooks.constructEvent', args, form: 'async' })
         const impl = state.stripeImpls['webhooks.constructEvent']
         if (!impl) throw new Error("stripe mock: 'webhooks.constructEvent' nescriptat")
         return impl(...args)

@@ -530,6 +530,10 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
       if (pick !== undefined) {
         userPickedLangRef.current = true
         setPickedLang(pick)
+        // Adresa poartă limba afișată și aici (lotul C8e): altfel canonicul ar
+        // fi `?lang=de` pe o adresă fără limbă, iar un link copiat ar deschide
+        // meniul în altă limbă. Baza se scrie explicit, ca la alegerea manuală.
+        replaceUrlLang(pick ?? baseLang)
         return
       }
     }

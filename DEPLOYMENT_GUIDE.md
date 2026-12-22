@@ -122,7 +122,9 @@ STRIPE_WEBHOOK_SECRET       = whsec_...  (+ cele 4 STRIPE_*_PRICE_ID — vezi do
   Toate QR-urile generate vor conține acest URL.
 
 ### 4d. Trigger deploy
-Orice push pe `main` va re-deploya automat.
+Un push pe `main` NU publică singur (o publicare costă 15 credite din cele 300 pe
+lună ale planului Free). Publicarea se cere punând `[deploy]` în TITLUL commit-ului
+de pe `main` sau printr-un build hook din Netlify; intră tot ce s-a unit între timp.
 
 ---
 
