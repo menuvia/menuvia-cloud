@@ -30,8 +30,10 @@ import { extractFragments, GUEST_FILES, normalize } from './visibleTextScanner'
 const ROOT = process.cwd()
 
 // Ce mai ajunge pe ecranul oaspetelui din afara GUEST_FILES: tabelele de texte,
-// piesele comune și ecranul de eroare. Listă explicită, nu descoperire: lib/ ține
-// și tabele ale personalului, unde emoji-urile sunt o altă decizie.
+// piesele comune, ecranul de eroare și bannerul de cookie-uri (montat în App.tsx
+// pe orice rută, deci primul lucru văzut la prima scanare). Listă explicită, nu
+// descoperire: lib/ ține și tabele ale personalului, unde emoji-urile sunt o altă
+// decizie.
 const GUEST_TABLES: readonly string[] = [
   'src/lib/guestStrings.ts',
   'src/lib/publicMenuStrings.ts',
@@ -46,6 +48,7 @@ const GUEST_TABLES: readonly string[] = [
   'src/lib/settingsLang.ts',
   'src/i18n/chrome.ts',
   'src/components/PageLoader.tsx',
+  'src/components/CookieBanner.tsx',
   'src/components/ui/Toast.tsx',
   'src/components/ui/Icon.tsx',
   'src/components/ui/BlurImage.tsx',
