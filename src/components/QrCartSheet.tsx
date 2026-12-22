@@ -18,6 +18,7 @@ import { T } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
 import { legibleOn, readableTextOn } from '../lib/themes'
 import { formatTimeInZone } from '../lib/dates'
+import { customUpsellMessage } from '../lib/upsellMessage'
 
 interface PUBColors {
   bg: string
@@ -95,6 +96,26 @@ function sectionLabelStyle(color: string): CSSProperties {
     textTransform: 'uppercase',
     color,
   }
+}
+
+// Produs fără poză: inițiala lui, pe gradientul temei (tiparul din ProductCard).
+// Prima LITERĂ sau cifră, nu primul caracter: un nume care începe cu un simbol
+// în afara planului de bază ar lăsa o jumătate de caracter pe ecran.
+function Monogram({ name, size, color }: { name: string; size: number; color: string }) {
+  return (
+    <span
+      style={{
+        fontFamily: 'Fraunces, Georgia, serif',
+        fontSize: size,
+        fontWeight: 600,
+        color,
+        opacity: 0.4,
+        lineHeight: 1,
+      }}
+    >
+      {(/[\p{L}\p{N}]/u.exec(name)?.[0] ?? '•').toUpperCase()}
+    </span>
+  )
 }
 
 export default function QrCartSheet({
@@ -196,7 +217,8 @@ export default function QrCartSheet({
   const suggestionMsg =
     // Mesajul personalizat al localului e scris în limba lui (de regulă
     // română) — oaspetele străin primește textul tradus implicit.
-    (lang === baseLang ? checkoutSuggestionSettings?.message : undefined) ?? T(lang, 'qc_upsell')
+    (lang === baseLang ? customUpsellMessage(checkoutSuggestionSettings?.message) : undefined) ??
+    T(lang, 'qc_upsell')
 
   // OPT-2: nota pentru bucătărie e stare LOCALĂ cât timp sheet-ul e deschis —
   // fiecare tastă re-randa altfel întreaga pagină de meniu din spatele
@@ -508,7 +530,9 @@ export default function QrCartSheet({
                     }}
                   />
                 ) : (
+                  // Fără poză → monogramă (inițiala) pe gradientul temei (ca în ProductCard).
                   <div
+                    aria-hidden
                     style={{
                       width: 52,
                       height: 52,
@@ -517,11 +541,10 @@ export default function QrCartSheet({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: 24,
                       background: accentGradient,
                     }}
                   >
-                    🍽️
+                    <Monogram name={item.product_name_snapshot} size={22} color={PUB.text} />
                   </div>
                 )}
 
@@ -758,17 +781,17 @@ export default function QrCartSheet({
                     />
                   ) : (
                     <div
+                      aria-hidden
                       style={{
                         width: '100%',
                         height: 96,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        fontSize: 30,
                         background: accentGradient,
                       }}
                     >
-                      🍽️
+                      <Monogram name={s.name} size={34} color={PUB.text} />
                     </div>
                   )}
                   <div

@@ -15,6 +15,7 @@ import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { T } from '../lib/publicMenuStrings'
 import { FeedbackWidget } from './PaymentConfirmedScreen'
 import { legibleOn } from '../lib/themes'
+import { Icon } from './ui/Icon'
 
 const PUB = { bg: '#F8F3EB', text: '#1A1208', muted: '#6B5A3F' } as const
 
@@ -54,8 +55,15 @@ export default function OrderClosedScreen({
       }}
     >
       <div style={{ maxWidth: 480, margin: '0 auto' }}>
-        <div style={{ fontSize: 44, textAlign: 'center', padding: '32px 0 8px' }} aria-hidden="true">
-          {'🧾'}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            padding: '32px 0 8px',
+            color: PUB.muted,
+          }}
+        >
+          <Icon name="receipt" size={48} strokeWidth={1.5} />
         </div>
         <h1
           style={{

@@ -966,8 +966,12 @@ export default function PickupCheckoutSheet({
               </div>
             </div>
           ) : (
+            // Sensul („atenție”) stă în rol, nu în pictogramă: ea e decorativă.
             <div
+              role="alert"
               style={{
+                display: 'flex',
+                gap: 8,
                 padding: '12px 14px',
                 background: PUB.surface,
                 border: `1px solid ${PUB.border}`,
@@ -978,13 +982,17 @@ export default function PickupCheckoutSheet({
                 lineHeight: 1.5,
               }}
             >
-              ⚠️ {T(lang, 'pk_closed_banner')}
+              <Icon name="alert" size={18} />
+              <span style={{ flex: 1, minWidth: 0 }}>{T(lang, 'pk_closed_banner')}</span>
             </div>
           )}
 
           {restaurant.pickup_settings?.instructions && (
             <div
+              role="status"
               style={{
+                display: 'flex',
+                gap: 8,
                 padding: '12px 14px',
                 background: PUB.surface,
                 border: `1px solid ${PUB.border}`,
@@ -995,7 +1003,10 @@ export default function PickupCheckoutSheet({
                 lineHeight: 1.55,
               }}
             >
-              ℹ️ {restaurant.pickup_settings.instructions}
+              <Icon name="info" size={18} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {restaurant.pickup_settings.instructions}
+              </span>
             </div>
           )}
             </>

@@ -21,6 +21,7 @@ import { CANVAS_W, CANVAS_H } from '../lib/floorPlan'
 import type { MenuTheme } from '../lib/themes'
 import { legibleOn, readableTextOn } from '../lib/themes'
 import FloorPlanViewer from './menu/FloorPlanViewer'
+import { Icon } from './ui/Icon'
 import {
   createReservationPublic,
   getReservationIdempotencyKey,
@@ -547,10 +548,9 @@ export default function ReservationSheet({
               justifyContent: 'center',
               margin: '0 auto 16px',
               color: isConfirmed ? onAccent : accentInkOnSurface,
-              fontSize: 30,
             }}
           >
-            {isConfirmed ? '✓' : '⏳'}
+            <Icon name={isConfirmed ? 'check' : 'clock'} size={32} strokeWidth={2} />
           </div>
           <div
             style={{
@@ -798,7 +798,18 @@ export default function ReservationSheet({
               ...chipActive(dateChoice === 'other'),
             }}
           >
-            {chipMark(dateChoice === 'other')}📅 {T(lang, 'reserve_other_date')}
+            {chipMark(dateChoice === 'other')}
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                verticalAlign: 'bottom',
+              }}
+            >
+              <Icon name="calendar" size={16} />
+              {T(lang, 'reserve_other_date')}
+            </span>
           </button>
         </div>
         {dateChoice === 'other' && (

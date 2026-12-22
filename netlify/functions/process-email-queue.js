@@ -32,6 +32,7 @@ const {
   pctAbs,
 } = require('./lib/emailFormat')
 const { kindStrings, commonStrings, fill, RO_PLACEHOLDER_NAMES } = require('./lib/emailStrings')
+const { emailExpiryReason } = require('./lib/emailExpiry')
 
 const FROM_EMAIL = process.env.EMAIL_FROM || FROM_HELLO
 const REPLY_TO   = process.env.EMAIL_REPLY_TO || FOUNDER_EMAIL
@@ -1401,8 +1402,9 @@ exports.handler = async () => {
   // Eșecuri de autentificare Resend (401/403) = problemă de CONFIG (cheie
   // invalidă/rotită), nu email individual → alertăm o singură dată la final.
   let authFailures = 0
-  // Rânduri ELIBERATE înapoi în 'queued' din cauza configurației rupte.
-  let released = 0
+  // Rânduri ELIBERATE înapoi în 'queued' din cauza configurației rupte și
+  // rânduri închise fiindcă nu mai au sens (expirate).
+  let released = 0, expired = 0
 
   // 401/403 de la Resend = CONFIGURAȚIA e ruptă (cheie invalidă/rotită/fără
   // drept de trimitere), NU destinatarul. Rândul revine în 'queued' NEATINS:
@@ -1426,6 +1428,28 @@ exports.handler = async () => {
     if (configError) {
       await releaseForConfig(email, configError)
       released++
+      continue
+    }
+
+    // Expirat (lib/emailExpiry.js): rândul se ÎNCHIDE cu motiv, nu se șterge —
+    // `dedup_key` e mecanismul anti-dublare. 'cancelled', nu 'failed' (paritate
+    // cu SMS-ul): n-a eșuat nimic, claim-ul ia doar 'queued', iar
+    // admin_retry_email doar 'failed', deci nu se mai reia. Dacă UPDATE-ul pică,
+    // rândul rămâne 'sending', se reclamă în 10 minute și se judecă din nou.
+    const stale = emailExpiryReason(email, now)
+    if (stale) {
+      const { error: closeErr } = await supabase.from('email_queue').update({
+        status: 'cancelled',
+        claimed_at: null,
+        last_error: `Expirat înainte de trimitere: ${stale}`,
+      }).eq('id', email.id)
+      if (closeErr) {
+        console.error(`[process-email-queue] email ${email.id} expirat, dar închiderea a eșuat: ${closeErr.message}`)
+        failed++
+      } else {
+        console.warn(`[process-email-queue] email ${email.id} (${email.template_kind}) netrimis, expirat: ${stale}`)
+        expired++
+      }
       continue
     }
 
@@ -1579,7 +1603,7 @@ exports.handler = async () => {
 
   return {
     statusCode: 200,
-    body: JSON.stringify({ processed: pending.length, sent, failed, authFailures, released }),
+    body: JSON.stringify({ processed: pending.length, sent, failed, authFailures, released, expired }),
   }
 }
 
