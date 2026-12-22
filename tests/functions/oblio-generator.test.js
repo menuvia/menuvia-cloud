@@ -1,9 +1,9 @@
 // tests/functions/oblio-generator.test.js
 // Testele generatorului de FACTURI FISCALE Oblio. Invariantul central (mig 218):
-// un eșec AMBIGUU (POST atins + eroare de rețea/abort, sau factură emisă dar
-// neînregistrată) e TERMINAL — mark_ambiguous, FĂRĂ requeue — fiindcă un retry
-// automat poate produce un DUPLICAT fiscal real. Erorile clare (4xx Oblio) și
-// cele PRE-POST rămân retryabile prin mark_failed.
+// un eșec AMBIGUU (POST atins și niciun răspuns care să dovedească refuzul, sau
+// factură emisă dar neînregistrată) e TERMINAL — mark_ambiguous, FĂRĂ requeue —
+// fiindcă un retry automat poate produce un DUPLICAT fiscal real. Refuzurile
+// clare (4xx Oblio) și erorile PRE-POST rămân retryabile prin mark_failed.
 //
 // fetch-ul global e înlocuit per-test cu un router pe URL; tokenCache-ul e la
 // nivel de MODUL în funcție (persistă între teste) → fiecare test folosește un
@@ -530,15 +530,18 @@ describe('oblio-generator: politica de eșec (mig 218 — ambiguu e TERMINAL)', 
     assert.ok(mark.args.p_error.includes('EMISĂ'))
   })
 
-  it('răspuns 200 FĂRĂ număr de factură → eșec (succesul se confirmă POZITIV), retryabil', async () => {
+  it('răspuns 200 FĂRĂ număr de factură → eșec (succesul se confirmă POZITIV), dar AMBIGUU, nu retryabil', async () => {
+    // Până la inversarea clasificării cazul era retryabil. Un „Success" fără
+    // număr nu dovedește că factura NU s-a creat — dimpotrivă.
     queued(makeInvoice())
     scriptOrderData()
     scriptFetch({ invoice: () => jsonRes(200, { status: 200, statusMessage: 'Success', data: {} }) })
-    state.rpcHandlers.bridge_oblio_mark_failed = () => ({ data: null, error: null })
+    state.rpcHandlers.bridge_oblio_mark_ambiguous = () => ({ data: null, error: null })
 
     await handler()
     assert.equal(rpcCallsFor('bridge_oblio_mark_issued').length, 0)
-    assert.equal(rpcCallsFor('bridge_oblio_mark_failed').length, 1)
+    assert.equal(rpcCallsFor('bridge_oblio_mark_ambiguous').length, 1)
+    assert.equal(rpcCallsFor('bridge_oblio_mark_failed').length, 0)
   })
 
   it('grupă TVA lipsă din configurație → eșec explicit, NU cotă presupusă', async () => {
@@ -552,6 +555,205 @@ describe('oblio-generator: politica de eșec (mig 218 — ambiguu e TERMINAL)', 
     assert.ok(mark.args.p_error.includes('Grupă TVA'))
     // POST-ul spre Oblio nu s-a făcut deloc.
     assert.equal(fetchCalls.filter((c) => c.url.includes('/docs/invoice')).length, 0)
+  })
+})
+
+describe('oblio-generator: după POST, doar un refuz DOVEDIT se reia (orice runtime)', () => {
+  // Clasificarea veche căuta în mesaj cuvinte din erorile undici/Node. Alt
+  // runtime are alte mesaje, iar unul necunoscut trecea drept eșec clar → requeue
+  // → a doua factură fiscală. Regex-ul stă aici doar ca martor: OBA1 cere ca
+  // formele testate să NU se potrivească pe el, altfel cazul ar trece și pe codul
+  // vechi („Network connection lost." din workerd se potrivea, prin „network").
+  const OLD_REGEX =
+    /aborted|timeout|terminated|socket|other side closed|network|fetch failed|ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR/i
+
+  function textRes(status, body, extra = {}) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => body,
+      json: async () => JSON.parse(body),
+      ...extra,
+    }
+  }
+
+  async function run({ fetch: fetchScript, order, markIssued } = {}) {
+    resetMocks()
+    setEnv()
+    fetchCalls = []
+    queued(makeInvoice())
+    scriptOrderData(order)
+    scriptFetch(fetchScript)
+    state.rpcHandlers.bridge_oblio_mark_issued = markIssued || (() => ({ data: null, error: null }))
+    state.rpcHandlers.bridge_oblio_mark_ambiguous = () => ({ data: null, error: null })
+    state.rpcHandlers.bridge_oblio_mark_failed = () => ({ data: null, error: null })
+    const res = await handler()
+    return { res, posts: fetchCalls.filter((c) => c.url.includes('/docs/invoice')).length }
+  }
+
+  function assertAmbiguous(label) {
+    assert.equal(rpcCallsFor('bridge_oblio_mark_failed').length, 0, `${label}: s-a repus în coadă → duplicat posibil`)
+    const marks = rpcCallsFor('bridge_oblio_mark_ambiguous')
+    assert.equal(marks.length, 1, `${label}: trebuia marcată ambiguă (terminal)`)
+    // PREFIX, nu substring: enqueue_invoice_for_order (mig 262) și
+    // IssueInvoiceModal recunosc eșecul ambiguu după începutul textului.
+    assert.ok(marks[0].args.p_error.startsWith('POSIBIL DUPLICAT'), `${label}: lipsește prefixul`)
+  }
+
+  function assertClear(label) {
+    assert.equal(rpcCallsFor('bridge_oblio_mark_ambiguous').length, 0, `${label}: blocată degeaba ca ambiguă`)
+    const marks = rpcCallsFor('bridge_oblio_mark_failed')
+    assert.equal(marks.length, 1, `${label}: trebuia retry automat`)
+    assert.ok(!marks[0].args.p_error.includes('POSIBIL DUPLICAT'), `${label}: marker de duplicat pe un refuz clar`)
+  }
+
+  it('OBA1: excepție de formă NECUNOSCUTĂ din POST → ambiguu, un singur POST, fără requeue', async () => {
+    const thrown = [
+      new Error('internal error; reference = 8f2k1m'), // forma generică din workerd
+      new TypeError('Load failed'),
+      new Error(''),
+      'conexiune pierdută', // throw de ne-Error
+      { code: 'X' },
+      null,
+      undefined,
+    ]
+    for (const value of thrown) {
+      const text = value instanceof Error ? value.message : String(value)
+      const label = `throw ${value instanceof Error ? value.name : typeof value} „${text}"`
+      assert.ok(!OLD_REGEX.test(text), `${label}: se potrivea pe regex-ul vechi, deci nu testează nimic`)
+      const { posts } = await run({ fetch: { invoice: () => { throw value } } })
+      assert.equal(posts, 1, label)
+      assertAmbiguous(label)
+    }
+  })
+
+  it('OBA2: răspunsul a început, dar corpul nu s-a putut citi → ambiguu (și pe un status 4xx)', async () => {
+    for (const status of [200, 400]) {
+      const broken = textRes(status, '', { text: async () => { throw new Error('Stream was cancelled.') } })
+      assert.ok(!OLD_REGEX.test('Stream was cancelled.'))
+      await run({ fetch: { invoice: () => broken } })
+      assertAmbiguous(`corp necitit pe ${status}`)
+    }
+  })
+
+  it('OBA3: 2xx cu corp gol / HTML / trunchiat / fără număr → ambiguu', async () => {
+    const bodies = [
+      '',
+      '<html><body>Mentenanta</body></html>',
+      '{"status":200,"data":{"seriesName":"MNV","num', // tăiat la mijloc
+      'null',
+      '"ok"',
+      '{}',
+      '{"status":200,"statusMessage":"Success","data":{"number":"  "}}',
+    ]
+    for (const body of bodies) {
+      await run({ fetch: { invoice: () => textRes(200, body) } })
+      assert.equal(rpcCallsFor('bridge_oblio_mark_issued').length, 0, `„${body}" a trecut drept emisă`)
+      assertAmbiguous(`200 „${body}"`)
+      // Mesajul spune ce a răspuns Oblio, nu o eroare internă de parsare.
+      const { p_error: stored } = rpcCallsFor('bridge_oblio_mark_ambiguous')[0].args
+      assert.ok(stored.includes('Oblio invoice 200'), `„${body}": mesaj fără statusul Oblio: ${stored}`)
+    }
+  })
+
+  it('OBA4: 5xx → ambiguu (nu dovedește că factura nu s-a creat)', async () => {
+    for (const status of [500, 502, 503, 504, 520]) {
+      await run({ fetch: { invoice: () => jsonRes(status, { status, statusMessage: 'Eroare interna' }) } })
+      assertAmbiguous(`HTTP ${status} JSON`)
+      await run({ fetch: { invoice: () => textRes(status, '<html>eroare</html>') } })
+      assertAmbiguous(`HTTP ${status} HTML`)
+    }
+    // Același verdict când 5xx-ul vine doar în JSON, sub un HTTP 200.
+    await run({ fetch: { invoice: () => jsonRes(200, { status: 500, statusMessage: 'Eroare interna' }) } })
+    assertAmbiguous('HTTP 200 cu status 500 în JSON')
+  })
+
+  it('OBA5: 4xx → refuz clar, retry automat; textul mesajului NU mai schimbă verdictul', async () => {
+    for (const status of [400, 401, 403, 404, 422, 429]) {
+      await run({ fetch: { invoice: () => jsonRes(status, { status, statusMessage: 'CIF invalid' }) } })
+      assertClear(`HTTP ${status}`)
+    }
+    // Un 400 al cărui text pomenește „timeout"/„network" rămâne refuz.
+    await run({ fetch: { invoice: () => jsonRes(400, { status: 400, statusMessage: 'Session timeout, network id lipsa' }) } })
+    assertClear('HTTP 400 cu „timeout" în mesaj')
+    // Corp fără JSON util: statusul HTTP e destul.
+    for (const body of ['', 'null', '<html>Forbidden</html>']) {
+      await run({ fetch: { invoice: () => textRes(403, body) } })
+      assertClear(`HTTP 403 „${body}"`)
+    }
+    // Refuzul poate veni și ca `status` în JSON, sub un HTTP 200.
+    await run({ fetch: { invoice: () => jsonRes(200, { status: 400, statusMessage: 'CIF invalid' }) } })
+    assertClear('HTTP 200 cu status 400 în JSON')
+  })
+
+  it('OBA6: 4xx care NU dovedește refuzul (408, contradictoriu, după redirectare) → ambiguu', async () => {
+    const withNumber = { seriesName: 'MNV', number: '42' }
+    const cases = [
+      ['HTTP 408', jsonRes(408, { statusMessage: 'Cerere expirata' })],
+      ['408 în JSON', jsonRes(200, { status: 408, statusMessage: 'Cerere expirata' })],
+      ['HTTP 400, dar 500 în JSON', jsonRes(400, { status: 500, statusMessage: 'Eroare interna' })],
+      ['HTTP 400, dar 200 în JSON', jsonRes(400, { status: 200, statusMessage: 'Success' })],
+      ['HTTP 400 cu număr de factură', jsonRes(400, { status: 400, statusMessage: 'x', data: withNumber })],
+      ['HTTP 200 cu status 400 și număr de factură', jsonRes(200, { status: 400, statusMessage: 'x', data: withNumber })],
+      ['HTTP 404 după redirectare', textRes(404, 'Not found', { redirected: true })],
+      ['HTTP 302', textRes(302, '')],
+    ]
+    for (const [label, response] of cases) {
+      await run({ fetch: { invoice: () => response } })
+      assertAmbiguous(label)
+    }
+  })
+
+  it('OBA7: orice eșec DINAINTEA POST-ului rămâne retry automat, indiferent de formă', async () => {
+    const cases = [
+      ['auth: excepție necunoscută', { fetch: { auth: () => { throw new Error('internal error; reference = 1') } } }],
+      ['auth: Network connection lost.', { fetch: { auth: () => { throw new Error('Network connection lost.') } } }],
+      ['auth: throw de ne-Error', { fetch: { auth: () => { throw 'oprit' } } }],
+      ['auth: 503', { fetch: { auth: () => textRes(503, 'indisponibil') } }],
+      ['comandă fără linii', { order: { items: [] } }],
+    ]
+    for (const [label, script] of cases) {
+      const { posts } = await run(script)
+      assert.equal(posts, 0, `${label}: POST-ul a plecat`)
+      assertClear(label)
+    }
+  })
+
+  it('OBA8: factură emisă, iar înregistrarea ARUNCĂ (nu întoarce {error}) → ambiguu', async () => {
+    const { posts } = await run({ markIssued: () => { throw new Error('internal error; reference = 2') } })
+    assert.equal(posts, 1)
+    assert.equal(rpcCallsFor('bridge_oblio_mark_issued').length, 1)
+    assertAmbiguous('mark_issued a aruncat')
+  })
+
+  it('OBA9: verdictul e PER factură — POST-ul uneia nu contaminează restul lotului', async () => {
+    // Trei conturi diferite, deci trei autentificări: A pică necunoscut în POST,
+    // B pică la autentificare (POST-ul lui n-a plecat), C primește un refuz clar.
+    const [a, b, c] = [makeInvoice(), makeInvoice(), makeInvoice()]
+    queued(a, b, c)
+    scriptOrderData()
+    let auths = 0
+    let posts = 0
+    scriptFetch({
+      auth: () => {
+        auths++
+        if (auths === 2) throw new Error('internal error; reference = 3')
+        return jsonRes(200, { access_token: `tok_${auths}`, expires_in: 3600 })
+      },
+      invoice: () => {
+        posts++
+        if (posts === 1) throw new Error('internal error; reference = 4')
+        return jsonRes(400, { status: 400, statusMessage: 'CIF invalid' })
+      },
+    })
+    state.rpcHandlers.bridge_oblio_mark_ambiguous = () => ({ data: null, error: null })
+    state.rpcHandlers.bridge_oblio_mark_failed = () => ({ data: null, error: null })
+
+    await handler()
+    assert.equal(posts, 2, 'B nu trebuia să ajungă la POST')
+    const ids = (name) => rpcCallsFor(name).map((call) => call.args.p_invoice_id)
+    assert.deepEqual(ids('bridge_oblio_mark_ambiguous'), [a.invoice_id])
+    assert.deepEqual(ids('bridge_oblio_mark_failed'), [b.invoice_id, c.invoice_id])
   })
 })
 
