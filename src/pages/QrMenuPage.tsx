@@ -1221,7 +1221,7 @@ export default function QrMenuPage({ token }: Props) {
                   lineHeight: 1.5,
                 }}
               >
-                🎉 {T(lang, 'loyalty_reward_have')}{' '}
+                {T(lang, 'loyalty_reward_have')}{' '}
                 <strong>{loyalty.reward_description}</strong>. {T(lang, 'loyalty_show_code')}{' '}
                 <strong style={{ letterSpacing: '0.12em' }}>{loyalty.short_code}</strong>{' '}
                 {T(lang, 'loyalty_to_waiter')}

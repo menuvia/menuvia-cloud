@@ -245,7 +245,7 @@ describe('precondiția L4b/L4c (Setări)', () => {
     }
     // Mesajul IMPLICIT salvat la pornirea sugestiilor e o dată a meniului: în
     // limba de BAZĂ a meniului (româna = textul de dinainte), nu a personalului.
-    expect(CHECKOUT_SUGGESTION_DEFAULT_MESSAGE).toBe('🍰 Înainte să trimiți... ai vrea ceva în plus?')
+    expect(CHECKOUT_SUGGESTION_DEFAULT_MESSAGE).toBe('Înainte să trimiți... ai vrea ceva în plus?')
     expect(src).toContain('message: checkoutSuggestionDefaultMessage(menuBaseLang(form.language)),')
     expect(src).not.toMatch(/message: st\.t\(/)
     // Erorile trec doar prin describeStaffError (în română = toUserMessage).
@@ -256,7 +256,7 @@ describe('precondiția L4b/L4c (Setări)', () => {
 
 describe('TW14 datele implicite văzute de oaspete', () => {
   it('TW14 urmează limba de bază a meniului; româna e textul de dinainte', () => {
-    expect(checkoutSuggestionDefaultMessage('ro')).toBe('🍰 Înainte să trimiți... ai vrea ceva în plus?')
+    expect(checkoutSuggestionDefaultMessage('ro')).toBe('Înainte să trimiți... ai vrea ceva în plus?')
     expect(loyaltyDefaultReward('ro')).toBe('Un desert din partea casei')
     expect(LOYALTY_DEFAULT_REWARD).toBe('Un desert din partea casei')
     const ROMANIAN = /[ăâîșțĂÂÎȘȚ]|\b(desert|casei|trimiți|plus)\b/
@@ -265,7 +265,8 @@ describe('TW14 datele implicite văzute de oaspete', () => {
     for (const { code } of MENU_LANGS) {
       const msg = checkoutSuggestionDefaultMessage(code)
       const reward = loyaltyDefaultReward(code)
-      expect(msg.startsWith('🍰 '), code).toBe(true)
+      // Îl citește oaspetele: fără emoji (clichetul guestNoEmoji).
+      expect(msg, code).not.toMatch(/\p{Extended_Pictographic}/u)
       seenMsg.add(msg)
       seenReward.add(reward)
       if (code !== 'ro') {

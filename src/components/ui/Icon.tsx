@@ -61,6 +61,13 @@ export type IconName =
   | 'chevronUp'
   | 'chevronDown'
   | 'logout'
+  | 'thumbsUp'
+  | 'thumbsDown'
+  | 'glass'
+  | 'restroom'
+  | 'stairs'
+  | 'chefHat'
+  | 'door'
 
 // Path-uri (d / elemente) per icon. Toate pe grid 24, fără fill.
 const PATHS: Record<IconName, JSX.Element> = {
@@ -222,6 +229,20 @@ const PATHS: Record<IconName, JSX.Element> = {
   chevronRight: <path d="M9 6l6 6-6 6" />,
   chevronDown: <path d="M6 9l6 6 6-6" />,
   chevronUp: <path d="M6 15l6-6 6 6" />,
+  thumbsUp: <path d="M7 11v9H4.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1H7ZM7 11l4-7.5a2 2 0 0 1 2.2 2.4l-.7 3.6h5.7a2 2 0 0 1 2 2.3l-1.1 6.5a2 2 0 0 1-2 1.7H7" />,
+  thumbsDown: <path d="M7 13V4H4.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1H7ZM7 13l4 7.5a2 2 0 0 0 2.2-2.4l-.7-3.6h5.7a2 2 0 0 0 2-2.3l-1.1-6.5a2 2 0 0 0-2-1.7H7" />,
+  // Decorurile de pe harta sălii (menu/FloorPlanViewer); planta e `leaf`.
+  glass: <path d="M4.5 4h15L12 12.5 4.5 4ZM7.6 7.5h8.8M12 12.5V20M8 20h8" />,
+  restroom: (
+    <>
+      <circle cx="6.5" cy="5" r="1.8" />
+      <circle cx="17.5" cy="5" r="1.8" />
+      <path d="M4 14.5V10a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v4.5M5.5 9v11.5M7.5 9v11.5M17.5 9l-3 7h6l-3-7ZM16.5 16v4.5M18.5 16v4.5M12 3.5v17" />
+    </>
+  ),
+  stairs: <path d="M3.5 18.5h4.25v-4.25H12V10h4.25V5.75h4.25" />,
+  chefHat: <path d="M7 15.5a4 4 0 0 1-.9-7.9 6 6 0 0 1 11.8 0 4 4 0 0 1-.9 7.9V20a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-4.5ZM7 17.5h10" />,
+  door: <path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3.5 21h17M14.5 12.5h.01" />,
 }
 
 export function Icon({
