@@ -143,6 +143,18 @@ export const GUEST_STRINGS = {
     hu: 'Munkamenet bezárása',
     es: 'Cerrar la sesión',
   },
+  // Reducerea de pe comandă, citită din payload-ul serverului (lotul C8b).
+  // Neutră deliberat: proiecția publică nu poartă motivul (Happy Hour sau
+  // reducere manuală a ospătarului, mig 092).
+  ot_discount: {
+    ro: 'Reducere aplicată: −{amount}',
+    en: 'Discount applied: −{amount}',
+    de: 'Rabatt abgezogen: −{amount}',
+    fr: 'Remise appliquée : −{amount}',
+    it: 'Sconto applicato: −{amount}',
+    hu: 'Kedvezmény levonva: −{amount}',
+    es: 'Descuento aplicado: −{amount}',
+  },
   ot_session_total: {
     ro: 'Total sesiune:',
     en: 'Session total:',
@@ -516,6 +528,18 @@ export const GUEST_STRINGS = {
     it: 'Un prodotto nel carrello è appena esaurito. Rimuovilo e invia di nuovo.',
     hu: 'A kosár egyik tétele épp elfogyott. Vedd ki, és küldd el újra.',
     es: 'Un producto del carrito se acaba de agotar. Quítalo y vuelve a enviar.',
+  },
+  // mig 335 (lotul C4b): categoria produsului nu se servește la ora asta (în
+  // afara programului ei; pe ridicare contează ora aleasă) — hint
+  // `category_unavailable`.
+  err_category_unavailable: {
+    ro: 'Un produs din coș nu se servește la această oră. Scoate-l din coș sau alege altă oră.',
+    en: 'An item in your cart isn’t served at this time. Remove it or choose another time.',
+    de: 'Ein Artikel im Warenkorb wird zu dieser Uhrzeit nicht serviert. Entferne ihn oder wähle eine andere Uhrzeit.',
+    fr: 'Un article du panier n’est pas servi à cette heure. Retirez-le ou choisissez une autre heure.',
+    it: 'Un prodotto nel carrello non è servito a quest’ora. Rimuovilo o scegli un altro orario.',
+    hu: 'A kosár egyik tételét ebben az időpontban nem szolgálják fel. Vedd ki, vagy válassz másik időpontot.',
+    es: 'Un producto del carrito no se sirve a esta hora. Quítalo o elige otra hora.',
   },
   // Coșul conține un produs epuizat după reîmprospătarea meniului (mig 313).
   cart_sold_out_notice: {
@@ -2267,6 +2291,130 @@ export const GUEST_STRINGS = {
     hu: 'Az étterem most zárva van. Gyere holnap nyitvatartási időben.',
     es: 'El restaurante está cerrado. Vuelve mañana en horario de apertura.',
   },
+  // ── Ridicarea: rezultat NECONFIRMAT al lui create_order (recenzia #414,
+  //    retry-to-resolve — lib/pickupPending). „Încearcă din nou”, nu „verifică”:
+  //    retrimiterea instantaneului POATE plasa ea comanda. ──
+  pk_unconfirmed: {
+    ro: 'Nu am putut confirma comanda. Se poate să fi ajuns deja la restaurant. Încearcă din nou — nu va fi plasată de două ori.',
+    en: 'We couldn’t confirm your order. It may already have reached the restaurant. Try again — it won’t be placed twice.',
+    de: 'Wir konnten deine Bestellung nicht bestätigen. Vielleicht ist sie schon beim Restaurant angekommen. Versuche es erneut – sie wird nicht doppelt aufgegeben.',
+    fr: 'Nous n’avons pas pu confirmer votre commande. Elle est peut-être déjà arrivée au restaurant. Réessayez — elle ne sera pas passée deux fois.',
+    it: 'Non siamo riusciti a confermare l’ordine. Potrebbe essere già arrivato al ristorante. Riprova: non verrà inviato due volte.',
+    hu: 'Nem sikerült visszaigazolni a rendelést. Lehet, hogy már megérkezett az étterembe. Próbáld újra – nem kerül leadásra kétszer.',
+    es: 'No hemos podido confirmar tu pedido. Puede que ya haya llegado al restaurante. Inténtalo de nuevo: no se hará dos veces.',
+  },
+  pk_unconfirmed_retry: {
+    ro: 'Încearcă din nou',
+    en: 'Try again',
+    de: 'Erneut versuchen',
+    fr: 'Réessayer',
+    it: 'Riprova',
+    hu: 'Próbáld újra',
+    es: 'Intentar de nuevo',
+  },
+  pk_checking_previous: {
+    ro: 'Reîncercăm comanda ta anterioară…',
+    en: 'Trying your earlier order again…',
+    de: 'Wir versuchen deine vorherige Bestellung erneut…',
+    fr: 'Nouvel essai de votre commande précédente…',
+    it: 'Stiamo riprovando il tuo ordine precedente…',
+    hu: 'Újrapróbáljuk az előző rendelésedet…',
+    es: 'Reintentando tu pedido anterior…',
+  },
+  // Retrimiterea instantaneului NESCHIMBAT în zbor (recenzia #414, runda 3):
+  // înainte caseta spunea „încearcă din nou” cât reîncercarea era deja în curs.
+  pk_confirming: {
+    ro: 'Confirmăm comanda ta…',
+    en: 'Confirming your order…',
+    de: 'Wir bestätigen deine Bestellung…',
+    fr: 'Confirmation de votre commande…',
+    it: 'Stiamo confermando il tuo ordine…',
+    hu: 'Megerősítjük a rendelésedet…',
+    es: 'Confirmando tu pedido…',
+  },
+  pk_previous_placed: {
+    ro: 'Comanda ta anterioară #{id} a fost plasată.',
+    en: 'Your earlier order #{id} has been placed.',
+    de: 'Deine vorherige Bestellung #{id} wurde aufgegeben.',
+    fr: 'Votre commande précédente #{id} a été passée.',
+    it: 'Il tuo ordine precedente #{id} è stato inviato.',
+    hu: 'Az előző rendelésed (#{id}) le lett adva.',
+    es: 'Tu pedido anterior #{id} se ha realizado.',
+  },
+  pk_prev_question: {
+    ro: 'Coșul tău s-a schimbat de atunci. Ce facem cu el?',
+    en: 'Your cart has changed since then. What should we do with it?',
+    de: 'Dein Warenkorb hat sich seitdem geändert. Was sollen wir damit tun?',
+    fr: 'Votre panier a changé depuis. Que voulez-vous en faire ?',
+    it: 'Il tuo carrello è cambiato da allora. Cosa ne facciamo?',
+    hu: 'A kosarad azóta megváltozott. Mi legyen vele?',
+    es: 'Tu carrito ha cambiado desde entonces. ¿Qué hacemos con él?',
+  },
+  pk_prev_ok: {
+    ro: 'Vezi confirmarea',
+    en: 'See confirmation',
+    de: 'Bestätigung ansehen',
+    fr: 'Voir la confirmation',
+    it: 'Vedi la conferma',
+    hu: 'Visszaigazolás megtekintése',
+    es: 'Ver la confirmación',
+  },
+  pk_prev_discard_cart: {
+    ro: 'Atât — golește coșul',
+    en: 'That’s all — empty my cart',
+    de: 'Das war’s – Warenkorb leeren',
+    fr: 'C’est tout — vider mon panier',
+    it: 'È tutto: svuota il carrello',
+    hu: 'Ennyi – kosár ürítése',
+    es: 'Eso es todo: vaciar mi carrito',
+  },
+  pk_prev_keep_cart: {
+    ro: 'Păstrează coșul pentru o comandă nouă',
+    en: 'Keep my cart for a new order',
+    de: 'Warenkorb für eine neue Bestellung behalten',
+    fr: 'Garder mon panier pour une nouvelle commande',
+    it: 'Tieni il carrello per un nuovo ordine',
+    hu: 'Kosár megtartása egy új rendeléshez',
+    es: 'Guardar mi carrito para un pedido nuevo',
+  },
+  pk_prev_still_unknown: {
+    ro: 'Încă nu putem confirma comanda ta anterioară. Verifică conexiunea și încearcă din nou înainte să trimiți una nouă.',
+    en: 'We still can’t confirm your earlier order. Check your connection and try again before sending a new one.',
+    de: 'Wir können deine vorherige Bestellung noch nicht bestätigen. Prüfe deine Verbindung und versuche es erneut, bevor du eine neue sendest.',
+    fr: 'Nous ne pouvons toujours pas confirmer votre commande précédente. Vérifiez votre connexion et réessayez avant d’en envoyer une nouvelle.',
+    it: 'Non riusciamo ancora a confermare il tuo ordine precedente. Controlla la connessione e riprova prima di inviarne uno nuovo.',
+    hu: 'Az előző rendelésedet még mindig nem tudjuk visszaigazolni. Ellenőrizd a kapcsolatot, és próbáld újra, mielőtt újat küldesz.',
+    es: 'Todavía no podemos confirmar tu pedido anterior. Revisa tu conexión e inténtalo de nuevo antes de enviar uno nuevo.',
+  },
+  pk_prev_cancelled: {
+    ro: 'Comanda ta anterioară #{id} a fost anulată de restaurant. Poți trimite o comandă nouă.',
+    en: 'Your earlier order #{id} was cancelled by the restaurant. You can send a new order.',
+    de: 'Deine vorherige Bestellung #{id} wurde vom Restaurant storniert. Du kannst eine neue Bestellung senden.',
+    fr: 'Votre commande précédente #{id} a été annulée par le restaurant. Vous pouvez envoyer une nouvelle commande.',
+    it: 'Il tuo ordine precedente #{id} è stato annullato dal ristorante. Puoi inviare un nuovo ordine.',
+    hu: 'Az előző rendelésedet (#{id}) az étterem törölte. Küldhetsz új rendelést.',
+    es: 'El restaurante ha cancelado tu pedido anterior #{id}. Puedes enviar un pedido nuevo.',
+  },
+  pk_prev_not_placed: {
+    ro: 'Comanda ta anterioară nu a fost plasată. Poți trimite coșul de acum.',
+    en: 'Your earlier order was not placed. You can send your current cart.',
+    de: 'Deine vorherige Bestellung wurde nicht aufgegeben. Du kannst deinen aktuellen Warenkorb senden.',
+    fr: 'Votre commande précédente n’a pas été passée. Vous pouvez envoyer votre panier actuel.',
+    it: 'Il tuo ordine precedente non è stato inviato. Puoi inviare il carrello attuale.',
+    hu: 'Az előző rendelésed nem lett leadva. Elküldheted a mostani kosaradat.',
+    es: 'Tu pedido anterior no se ha realizado. Puedes enviar tu carrito actual.',
+  },
+  // Lotul C4b (mig 335): nicio oră de ridicare oferită nu se potrivește cu
+  // programul TUTUROR categoriilor din coș — numim liniile cu alt program.
+  pk_no_common_slot: {
+    ro: 'Nicio oră de ridicare de azi nu se potrivește cu tot coșul. Au alt program: {items}. Scoate din coș ce nu se poate ridica împreună.',
+    en: 'No pickup time today works for your whole cart. These have different hours: {items}. Remove what can’t be picked up together.',
+    de: 'Keine Abholzeit heute passt zum ganzen Warenkorb. Andere Zeiten haben: {items}. Entferne, was nicht zusammen abgeholt werden kann.',
+    fr: 'Aucune heure de retrait aujourd’hui ne convient à tout le panier. Horaires différents : {items}. Retirez ce qui ne peut pas être retiré ensemble.',
+    it: 'Nessun orario di ritiro di oggi va bene per tutto il carrello. Hanno orari diversi: {items}. Rimuovi ciò che non si può ritirare insieme.',
+    hu: 'Ma egyik átvételi időpont sem jó a teljes kosárhoz. Más időben kaphatók: {items}. Vedd ki, amit nem lehet együtt átvenni.',
+    es: 'Ninguna hora de recogida de hoy sirve para todo el carrito. Tienen otro horario: {items}. Quita lo que no se pueda recoger junto.',
+  },
   // ── Rezervarea (ReservationSheet) ──
   rs_choose_date: {
     ro: 'Alege data',
@@ -2611,5 +2759,56 @@ export const GUEST_STRINGS = {
     it: 'Devi annullare una prenotazione?',
     hu: 'Le kell mondanod egy foglalást?',
     es: '¿Necesitas cancelar una reserva?',
+  },
+  // ── Limba paginii de rezervare (lotul C8e) ──
+  // Pastilele aleg și limba în care pleacă confirmarea și reamintirea (mig 328):
+  // nu e doar limba ecranului, de aici eticheta „limba rezervării".
+  rp_lang_switch_aria: {
+    ro: 'Alege limba rezervării',
+    en: 'Choose the booking language',
+    de: 'Sprache der Reservierung wählen',
+    fr: 'Choisir la langue de la réservation',
+    it: 'Scegli la lingua della prenotazione',
+    hu: 'Válaszd ki a foglalás nyelvét',
+    es: 'Elige el idioma de la reserva',
+  },
+  rp_lang_hint: {
+    ro: 'Confirmarea și reamintirea vin în limba aleasă.',
+    en: 'Your confirmation and reminder will be in this language.',
+    de: 'Bestätigung und Erinnerung bekommst du in dieser Sprache.',
+    fr: 'La confirmation et le rappel vous parviendront dans cette langue.',
+    it: 'Conferma e promemoria ti arriveranno in questa lingua.',
+    hu: 'A visszaigazolást és az emlékeztetőt ezen a nyelven kapod.',
+    es: 'La confirmación y el recordatorio te llegarán en este idioma.',
+  },
+  // ── SEO-ul meniului public /m/:slug (lotul C8e, useMenuSeo) ──
+  // Titlul și descrierea din Google și din previzualizări, în limba AFIȘATĂ
+  // (înainte, fixe în română și pe un meniu cu altă limbă de bază).
+  seo_menu_title: {
+    ro: '{name} — Meniu',
+    en: '{name} — Menu',
+    de: '{name} – Speisekarte',
+    fr: '{name} — Menu',
+    it: '{name} — Menù',
+    hu: '{name} – Étlap',
+    es: '{name} — Carta',
+  },
+  seo_menu_desc: {
+    ro: 'Meniul lui {name}. Vezi preparatele și prețurile.',
+    en: 'The menu of {name}. See the dishes and prices.',
+    de: 'Die Speisekarte von {name}. Sieh dir Gerichte und Preise an.',
+    fr: 'Le menu de {name}. Découvrez les plats et les prix.',
+    it: 'Il menù di {name}. Scopri piatti e prezzi.',
+    hu: '{name} étlapja. Nézd meg az ételeket és az árakat.',
+    es: 'La carta de {name}. Consulta los platos y los precios.',
+  },
+  seo_menu_desc_addr: {
+    ro: 'Meniul lui {name}, {address}. Vezi preparatele și prețurile.',
+    en: 'The menu of {name}, {address}. See the dishes and prices.',
+    de: 'Die Speisekarte von {name}, {address}. Sieh dir Gerichte und Preise an.',
+    fr: 'Le menu de {name}, {address}. Découvrez les plats et les prix.',
+    it: 'Il menù di {name}, {address}. Scopri piatti e prezzi.',
+    hu: '{name} étlapja – {address}. Nézd meg az ételeket és az árakat.',
+    es: 'La carta de {name}, {address}. Consulta los platos y los precios.',
   },
 } as const

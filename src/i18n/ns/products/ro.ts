@@ -38,9 +38,18 @@ const ro = {
   extraTr_desc:
     'Ai tastat traduceri pentru extra-uri fără „Salvează traducerile”. Ele se salvează separat și se pierd când se închide fișa.',
   extraTr_confirm: 'Salvează fișa fără ele',
+  extraEdit_title: 'Modificarea extra-ului nu e salvată',
+  extraEdit_desc:
+    'Ai schimbat un extra fără să apeși „Salvează” de lângă el. Se salvează separat și se pierde când se închide fișa.',
+  extraEdit_confirm: 'Salvează fișa fără ea',
+  extraSwitch_desc:
+    'Ai schimbat extra-ul deschis fără să apeși „Salvează” de lângă el. Dacă treci la alt extra, modificarea se pierde.',
+  extraSwitch_confirm: 'Renunță la modificare',
+  extraSwitch_stay: 'Continui editarea',
   val_nameRequired: 'Numele produsului e obligatoriu',
   val_priceNegative: 'Prețul nu poate fi negativ',
   val_priceInvalid: 'Prețul nu e un număr valid (ex. 12,50)',
+  val_priceRequired: 'Completează prețul (0 dacă e gratuit)',
   saveAndNext: 'Salvează și adaugă următorul',
 
   // ── Câmpurile de bază ──
@@ -204,6 +213,17 @@ const ro = {
   extra_name: 'Nume extra',
   extra_namePh: 'Brânză extra',
   extra_price: 'Preț extra (lei)',
+  // Editarea pe loc, disponibilitatea și ordinea extra-urilor (lotul C4c).
+  extra_edit: 'Editează extra-ul {name}',
+  extra_editName: 'Numele extra-ului',
+  extra_editPrice: 'Prețul extra-ului (lei)',
+  extra_editEmoji: 'Emoji-ul extra-ului',
+  extra_markOff: 'Marchează extra-ul {name} indisponibil',
+  extra_markOn: 'Marchează extra-ul {name} disponibil',
+  extra_unavailable: 'Indisponibil',
+  extra_nameRequired: 'Numele extra-ului e obligatoriu',
+  extra_nameTooLong: 'Numele extra-ului are cel mult 100 de caractere',
+  extra_priceInvalid: 'Prețul trebuie să fie un număr de la 0 în sus (ex. 4,50)',
   add: '+ Adaugă',
 
   // ── Rețeta (gestiune stocuri) ──
@@ -235,6 +255,8 @@ const ro = {
   // ── Refuzurile serverului din fișă (fallback-ul `describeStaffError`) ──
   err_extraAdd: 'Nu am putut adăuga extra-ul.',
   err_extraDelete: 'Nu am putut șterge extra-ul.',
+  err_extraSave: 'Nu am putut salva extra-ul.',
+  err_extraReorder: 'Nu am putut salva ordinea extra-urilor.',
   err_groupsSave: 'Nu am putut salva opțiunile produsului.',
   err_recipeSave: 'Nu am putut salva rețeta.',
   err_ingredientDelete: 'Nu am putut șterge ingredientul.',
@@ -255,6 +277,7 @@ const ro = {
   // ── Lista și filtrele ──
   list_summary: '{total} total · {active} active',
   list_search: 'Caută...',
+  list_searchAria: 'Caută în produse (nume sau descriere)',
   list_all: 'Toate',
   list_uncategorized: 'Fără categorie ({n})',
   list_reorder: 'Ordonează produsele',

@@ -102,6 +102,99 @@ const ro = {
   // în română ajunge pe ecran mesajul erorii, identic cu acesta.
   pdf_noCards: 'Niciun QR de tipărit',
 
+  // ── Selecția meselor (lotul C5b): PDF doar pentru mesele alese, zona și
+  // activarea în lot, cardul PDF al unei mese. Texte NOI, deci cu pluralul
+  // românesc corect („1 masă”, „3 mese”, „20 de mese”).
+  pdf_buttonCount: {
+    one: 'Descarcă QR ({n} masă)',
+    few: 'Descarcă QR ({n} mese)',
+    other: 'Descarcă QR ({n} de mese)',
+  },
+  pdf_donePartial: {
+    one: 'PDF descărcat — {n} masă a rămas pe dinafară',
+    few: 'PDF descărcat — {n} mese au rămas pe dinafară',
+    other: 'PDF descărcat — {n} de mese au rămas pe dinafară',
+  },
+  pdf_skippedNoQr: {
+    one: '{n} masă fără QR n-a intrat în PDF.',
+    few: '{n} mese fără QR n-au intrat în PDF.',
+    other: '{n} de mese fără QR n-au intrat în PDF.',
+  },
+  pdf_skippedInactive: {
+    one: '{n} masă inactivă n-a intrat în PDF.',
+    few: '{n} mese inactive n-au intrat în PDF.',
+    other: '{n} de mese inactive n-au intrat în PDF.',
+  },
+  pdf_skipGenerate: 'Generează QR-urile lipsă',
+  pdf_skipGenerated: 'QR-urile lipsă au fost generate. Descarcă din nou PDF-ul.',
+  sel_barAria: 'Mesele selectate',
+  sel_count: {
+    one: '{n} masă selectată',
+    few: '{n} mese selectate',
+    other: '{n} de mese selectate',
+  },
+  sel_hint: 'Bifează mesele ca să le tipărești sau să le muți într-o zonă.',
+  sel_all: 'Selectează tot ({n})',
+  sel_clear: 'Deselectează',
+  sel_rowAria: 'Selectează {name}',
+  sel_zone: 'Selectează zona',
+  sel_zoneOff: 'Deselectează zona',
+  sel_zoneAria: 'Selectează mesele din zona {zone}',
+  sel_zoneOffAria: 'Deselectează mesele din zona {zone}',
+  sel_setZone: 'Setează zona…',
+  sel_activate: 'Activează',
+  sel_deactivate: 'Dezactivează',
+  sel_activateAria: 'Activează mesele selectate',
+  sel_deactivateAria: 'Dezactivează mesele selectate',
+  sel_activated: {
+    one: '{n} masă activată',
+    few: '{n} mese activate',
+    other: '{n} de mese activate',
+  },
+  sel_deactivated: {
+    one: '{n} masă dezactivată',
+    few: '{n} mese dezactivate',
+    other: '{n} de mese dezactivate',
+  },
+  // Aceeași regulă ca la o singură masă (`deactivate_*`, lotul C2c): cu comenzi
+  // deschise pe selecție (sau necunoscute), dezactivarea în lot întreabă întâi.
+  sel_deactivateTitle: {
+    one: 'Dezactivezi {n} masă?',
+    few: 'Dezactivezi {n} mese?',
+    other: 'Dezactivezi {n} de mese?',
+  },
+  sel_deactivateOpenOrders: {
+    one: 'Pe selecție e {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',
+    few: 'Pe selecție sunt {n} comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+    other: 'Pe selecție sunt {n} de comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+  },
+  sel_deactivateOpenUnknown:
+    'Nu am putut verifica dacă pe selecție sunt comenzi deschise. Verifică lista de comenzi înainte să dezactivezi.',
+  sel_partial: 'Mese actualizate: {done} din {total}. Lista a fost reîmprospătată.',
+  zoneBulk_title: {
+    one: 'Zona pentru {n} masă',
+    few: 'Zona pentru {n} mese',
+    other: 'Zona pentru {n} de mese',
+  },
+  zoneBulk_label: 'Zonă',
+  zoneBulk_hint: 'Lasă câmpul gol ca mesele să rămână fără zonă.',
+  zoneBulk_done: {
+    one: 'Zona a fost setată pentru {n} masă',
+    few: 'Zona a fost setată pentru {n} mese',
+    other: 'Zona a fost setată pentru {n} de mese',
+  },
+  zoneBulk_cleared: {
+    one: 'Zona a fost scoasă de pe {n} masă',
+    few: 'Zona a fost scoasă de pe {n} mese',
+    other: 'Zona a fost scoasă de pe {n} de mese',
+  },
+  action_cardPdf: 'Card PDF',
+  action_cardPdfAria: 'Card PDF pentru {name}',
+  card_menuAria: 'Formatul cardului pentru {name}',
+  card_tent: 'Card pliabil',
+  card_tentHint: 'Tip cort, de pus pe masă',
+  toast_cardDownloaded: 'Card PDF descărcat pentru {name}',
+
   // ── Avertismentul de domeniu (VITE_APP_URL) ──
   domain_previewTitle: 'Detaliu tehnic: VITE_APP_URL nu e setat — se folosește URL-ul de preview.',
   domain_mismatchTitle: 'Detaliu tehnic: domeniul curent diferă de VITE_APP_URL.',
@@ -174,13 +267,52 @@ const ro = {
   toast_pngDownloaded: 'QR descărcat pentru {name}',
   toast_downloadFailed: 'Eroare la descărcare',
   toast_copyFailed: 'Nu s-a putut copia linkul',
+  // ── Lotul C5c: refuzul serverului la ștergerea unei mese folosite (mig
+  // 336, hint `table_in_use`; codurile blocanților vin în DETAIL) ──
+  inUse_title: 'Masa „{name}” e folosită acum',
+  inUse_desc: 'Nu poate fi ștearsă cât timp are: {list}. Dezactiveaz-o în loc s-o ștergi — istoricul rămâne intact.',
+  inUse_descGeneric: 'Nu poate fi ștearsă cât timp e folosită. Dezactiveaz-o în loc s-o ștergi — istoricul rămâne intact.',
+  inUse_inactive: 'Masa „{name}” e deja dezactivată și rămâne în istoric. Nu poate fi ștearsă cât timp are: {list}.',
+  inUse_inactiveGeneric: 'Masa „{name}” e deja dezactivată și rămâne în istoric. Nu poate fi ștearsă cât timp e folosită.',
+  inUse_openOrders: 'comenzi deschise',
+  inUse_openSession: 'o sesiune QR deschisă',
+  inUse_reservations: 'rezervări viitoare',
+  inUse_onlinePayments: 'plăți online (în curs sau încasate)',
+  inUse_deactivate: 'Dezactivează masa',
 
   // ── Confirmările (regenerare, ștergere) ──
   rotate_aria: 'Regenerează QR pentru {name}',
   rotate_title: 'Regenerează QR — {name}',
   rotate_desc: 'QR-ul vechi nu va mai funcționa. Vrei să generezi unul nou pentru această masă?',
   rotate_confirm: 'Regenerează',
-  delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente nu sunt afectate.',
+  // Lotul C2c: ștergerea pune `orders.table_id` pe NULL (mig 003) — „nu sunt
+  // afectate” era fals.
+  delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente rămân în istoric, dar fără masă.',
+  // ── Lotul C2c: avertismentul pentru comenzile deschise ale mesei. Serverul
+  // refuză ștergerea unei mese folosite (mig 336, lotul C5c), deci textele spun
+  // asta, nu ce s-ar pierde ──
+  delete_openOrders: {
+    one: 'Atenție: masa are {n} comandă deschisă. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+    few: 'Atenție: masa are {n} comenzi deschise. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+    other: 'Atenție: masa are {n} de comenzi deschise. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+  },
+  delete_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise.',
+  delete_checking: 'Se verifică comenzile deschise…',
+  // Ștergerea ar fi șters în cascadă sesiunile QR și plățile online ale
+  // acestora (mig 084 → 203); din mig 336 serverul o refuză.
+  delete_onlinePayments: {
+    one: 'Masa are {n} plată online înregistrată, deci nu poate fi ștearsă: plata rămâne în registru. Dezactivează masa în loc s-o ștergi.',
+    few: 'Masa are {n} plăți online înregistrate, deci nu poate fi ștearsă: plățile rămân în registru. Dezactivează masa în loc s-o ștergi.',
+    other: 'Masa are {n} de plăți online înregistrate, deci nu poate fi ștearsă: plățile rămân în registru. Dezactivează masa în loc s-o ștergi.',
+  },
+  delete_paymentsUnknown: 'Nu am putut verifica dacă masa are plăți online. O masă cu plăți online nu poate fi ștearsă; dezactiveaz-o în loc s-o ștergi.',
+  deactivate_title: 'Dezactivezi {name}?',
+  deactivate_openOrders: {
+    one: 'Masa are {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',
+    few: 'Masa are {n} comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+    other: 'Masa are {n} de comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+  },
+  deactivate_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise. Verifică lista de comenzi înainte să o dezactivezi.',
 }
 
 export default ro

@@ -16,7 +16,11 @@ import {
   retryPendingRegional,
   storePendingRegional,
 } from '../lib/pendingCountry'
-import { regionalPatchFrom } from '../lib/countries'
+import {
+  isFiscalCurrencyRefusal,
+  newLocationRegionalPatch,
+  regionalPatchWithoutCurrency,
+} from '../lib/fiscalCurrency'
 import { reportTimeZone, restaurantTimeZone } from '../lib/dates'
 import { getPlan as getCommercialPlan } from '../lib/plans'
 import { useRestaurantModules } from '../hooks/useRestaurantModules'
@@ -94,6 +98,13 @@ import { commonNs } from '../i18n/ns/common'
 import { navGroupLabelKey, navLabelKey } from '../i18n/navLabels'
 import { staffLocale } from '../i18n/format'
 import { useUiLang } from '../i18n/UiLangContext'
+import {
+  classifyPop,
+  holdPop,
+  setRouteLeaveGuard,
+  type PopKind,
+  type RouteLeaveGuard,
+} from '../lib/routeLeaveGuard'
 
 interface ProductLimitReason {
   plan: string
@@ -586,10 +597,19 @@ export default function DashboardPage({
     const path = dashboardPathFor(next)
     if (window.location.pathname + window.location.search !== path) navigateRef.current(path)
   }
+  // Lotul C5a: editorul hărții sălii are aceeași gardă — demontarea lui (alt
+  // tab, alt restaurant prin `key`, Back) pierdea ciorna TĂCUT.
+  const floorDirtyRef = useRef(false)
+  const setFloorDirty = useCallback((dirty: boolean) => {
+    floorDirtyRef.current = dirty
+  }, [])
   // Formularul Setărilor e montat ȘI are modificări nesalvate.
   const hasUnsavedSettings = () =>
     settingsDirtyRef.current && settingsSectionOf(shownTabRef.current) != null
   const leavesDirtySettings = (next: Tab) => hasUnsavedSettings() && settingsSectionOf(next) == null
+  // Editorul hărții e montat ȘI are modificări nesalvate.
+  const hasUnsavedFloor = () => floorDirtyRef.current && shownTabRef.current === 'arhitectura'
+  const leavesDirtyFloor = (next: Tab) => hasUnsavedFloor() && next !== 'arhitectura'
   // Doar întrebarea: `true` = omul acceptă pierderea. NU atinge
   // `settingsDirtyRef` — apelantul decide (la „Adaugă o locație" formularul
   // rămâne modificat dacă omul închide apoi dialogul fără să creeze nimic).
@@ -608,10 +628,17 @@ export default function DashboardPage({
     confirmLabel: t('unsaved_leaveConfirm'),
     cancelLabel: t('unsaved_stayInSettings'),
   }
+  const leaveFloorCopy: DiscardCopy = {
+    title: t('unsaved_floorTitle'),
+    description: t('unsaved_floorLeaveDesc'),
+    confirmLabel: t('unsaved_leaveConfirm'),
+    cancelLabel: t('unsaved_stayOnFloor'),
+  }
   const confirmLeaveSettings = (onLeave: () => void, copy: DiscardCopy = leaveSettingsCopy) => {
     void askDiscardSettings(copy).then((ok) => {
       if (!ok) return
       settingsDirtyRef.current = false
+      floorDirtyRef.current = false
       onLeave()
     })
   }
@@ -621,30 +648,93 @@ export default function DashboardPage({
       confirmLeaveSettings(() => commitTab(next))
       return
     }
+    if (leavesDirtyFloor(next)) {
+      confirmLeaveSettings(() => commitTab(next), leaveFloorCopy)
+      return
+    }
     commitTab(next)
   }
   // Ascultătorul de `popstate` citește ultima variantă a funcțiilor de mai sus.
-  const popHandlerRef = useRef<(next: Tab) => void>(() => {})
+  const popHandlerRef = useRef<(e: Event, kind: PopKind, next: Tab) => void>(() => {})
+  const leaveGuardRef = useRef<RouteLeaveGuard>(() => null)
   useEffect(() => {
     navigateRef.current = navigate
-    popHandlerRef.current = (next: Tab) => {
-      if (leavesDirtySettings(next)) {
-        // Browserul a mutat deja URL-ul: îl refacem pe tab-ul curent (Setările
-        // rămân montate), apoi întrebăm — la „Pleacă" mergem unde a cerut Back-ul.
-        navigateRef.current(dashboardPathFor(shownTabRef.current))
-        confirmLeaveSettings(() => commitTab(next))
+    popHandlerRef.current = (e: Event, kind: PopKind, next: Tab) => {
+      // Browserul a mutat deja URL-ul pe intrarea cerută de Back/Forward. Cu
+      // modificări nesalvate (Setări sau hartă) traversarea se ANULEAZĂ EXACT
+      // (`holdPop`, lib/routeLeaveGuard.ts): din indexul de poziție din
+      // `history.state` aflăm câți pași a sărit browserul și ne întoarcem cu
+      // `history.go(-delta)` — nicio intrare nu-și pierde URL-ul, Forward-ul
+      // rămâne. La „Pleacă" traversarea se re-aplică (`history.go(delta)`) și
+      // ajungem pe intrarea CERUTĂ, cu URL-ul ei original (ex. `?tab=billing`
+      // rămâne `?tab=billing`, nu e reconstruit). Recenzia CodeRabbit pe #416.
+      // Re-aplicarea (`'replay'`) nu se mai păzește: ciorna a fost abandonată.
+      const dirtyCopy =
+        kind !== 'user'
+          ? null
+          : leavesDirtySettings(next)
+            ? leaveSettingsCopy
+            : leavesDirtyFloor(next)
+              ? leaveFloorCopy
+              : null
+      if (dirtyCopy) {
+        holdPop(e, {
+          decision: askDiscardSettings(dirtyCopy).then((ok) => {
+            if (ok) {
+              settingsDirtyRef.current = false
+              floorDirtyRef.current = false
+            }
+            return ok
+          }),
+          // Fallback (intrare fără index): URL-ul se pune la loc pe aceeași
+          // intrare, iar la „Pleacă" revine pe URL-ul EXACT cerut.
+          restoreUrl: dashboardPathFor(shownTabRef.current),
+          targetUrl: window.location.pathname + window.location.search + window.location.hash,
+          replaceUrl,
+          commit: () => {
+            if (window.location.pathname !== '/dashboard') return
+            setTabState(tabFromSearch(window.location.search) ?? defaultTab)
+          },
+        })
         return
       }
       setTabState(next)
     }
+    // Back/Forward care iese din /dashboard (ex. Forward spre /m/:slug după
+    // „Vezi meniul" + Back) îl rutează AppRouter, care ar demonta panoul cu
+    // ciornă cu tot: App consultă garda asta înainte (lib/routeLeaveGuard.ts,
+    // recenzia CodeRabbit pe #416). Același dialog ca la ieșirea din tab.
+    leaveGuardRef.current = () => {
+      const copy = hasUnsavedSettings()
+        ? leaveSettingsCopy
+        : hasUnsavedFloor()
+          ? leaveFloorCopy
+          : null
+      if (!copy) return null
+      return {
+        restoreUrl: dashboardPathFor(shownTabRef.current),
+        decision: askDiscardSettings(copy).then((ok) => {
+          if (ok) {
+            settingsDirtyRef.current = false
+            floorDirtyRef.current = false
+          }
+          return ok
+        }),
+      }
+    }
   })
+  useEffect(() => setRouteLeaveGuard(() => leaveGuardRef.current()), [])
 
   // Back/Forward: tab-ul urmează URL-ul. Doar cât suntem pe /dashboard — la
-  // ieșirea din panou App demontează pagina oricum.
+  // ieșirea din panou garda de mai sus întreabă înainte ca App să demonteze.
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (e: Event) => {
+      // Clasificarea e comună cu AppRouter (o dată per eveniment): refacerile
+      // noastre și traversările absorbite cât dialogul e deschis se ignoră.
+      const kind = classifyPop(e)
+      if (kind === 'restore' || kind === 'absorbed') return
       if (window.location.pathname !== '/dashboard') return
-      popHandlerRef.current(tabFromSearch(window.location.search) ?? defaultTab)
+      popHandlerRef.current(e, kind, tabFromSearch(window.location.search) ?? defaultTab)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -699,11 +789,28 @@ export default function DashboardPage({
     // (lib/pendingCountry, recenzia CodeRabbit pe #358): dacă UPDATE-ul pică,
     // efectul de mai jos îl reîncearcă la încărcarea locației, cu moneda, fusul
     // și limba sursei — nu doar cu țara și default-urile ei.
-    const regional = regionalPatchFrom(restaurant)
+    // Moneda (mig 334): o sursă românească pe Planul 3 cu altă monedă salvată
+    // dinaintea upgrade-ului NU și-o copiază — serverul ar refuza UPDATE-ul
+    // ÎNTREG (`fiscal_currency_ron_only`) și s-ar pierde și fusul, și limba.
+    // `surface` (declarat mai jos, citit doar la apel) e al sursei: doar
+    // owner-ul adaugă locații, deci planul e același.
+    const regional = newLocationRegionalPatch(restaurant, surface)
     if (regional) {
       storePendingRegional(restaurantId, regional)
       try {
-        const { error } = await update(restaurantId, regional)
+        let { error } = await update(restaurantId, regional)
+        // Planul văzut aici poate fi vechi (upgrade din alt tab): la refuzul
+        // monedei restul pleacă fără ea, iar intenția păstrată la fel — altfel
+        // reîncercarea ar retrimite moneda, refuzată, la fiecare încărcare.
+        if (error && regional.currency && isFiscalCurrencyRefusal(error)) {
+          const rest = regionalPatchWithoutCurrency(regional)
+          if (rest) {
+            storePendingRegional(restaurantId, rest)
+            error = (await update(restaurantId, rest)).error
+          } else {
+            error = null
+          }
+        }
         if (error) console.warn('[locații] setările regionale ale locației noi n-au fost copiate', error)
         else clearPendingRegional(restaurantId)
       } catch (e) {
@@ -802,15 +909,19 @@ export default function DashboardPage({
   // întâi; la „Rămân aici" select-ul controlat revine singur pe localul curent.
   const switchRestaurant = (nextId: string) => {
     if (nextId === restaurant?.id) return
-    if (!hasUnsavedSettings()) {
+    // Lotul C5a: editorul hărții are `key={restaurant.id}`, deci comutarea îl
+    // REMONTEAZĂ cu harta localului nou — ciorna nesalvată se pierdea tăcut.
+    const floorDirty = hasUnsavedFloor()
+    if (!hasUnsavedSettings() && !floorDirty) {
       setActive(nextId)
       return
     }
     const nextName =
       restaurants.find((r) => r.id === nextId)?.name ?? t('unsaved_otherRestaurant')
+    const vars = { next: nextName, current: restaurant?.name ?? '' }
     confirmLeaveSettings(() => setActive(nextId), {
-      title: t('unsaved_title'),
-      description: t('unsaved_switchDesc', { next: nextName, current: restaurant?.name ?? '' }),
+      title: floorDirty ? t('unsaved_floorTitle') : t('unsaved_title'),
+      description: floorDirty ? t('unsaved_floorSwitchDesc', vars) : t('unsaved_switchDesc', vars),
       confirmLabel: t('unsaved_switchConfirm'),
       cancelLabel: t('unsaved_stayHere'),
     })
@@ -1893,7 +2004,15 @@ export default function DashboardPage({
               )}
               {tab === 'mese' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_tables')} />}>
-                  <TablesManager restaurant={restaurant} canRotateQr={!isPartner} />
+                  <TablesManager
+                    // Alt local = altă selecție, alte filtre și altă notiță de
+                    // PDF (mesele lăsate pe dinafară erau ale localului vechi),
+                    // iar o reîncărcare în zbor a celui vechi nu mai scrie peste
+                    // lista celui nou (instanța veche e demontată).
+                    key={restaurant.id}
+                    restaurant={restaurant}
+                    canRotateQr={!isPartner}
+                  />
                 </Suspense>
               )}
               {tab === 'analytics' && (
@@ -1925,12 +2044,18 @@ export default function DashboardPage({
                     }
                     timeZone={localTz}
                     baseLang={menuBaseLang(restaurant.language)}
+                    onDirtyChange={setFloorDirty}
                   />
                 </Suspense>
               )}
               {tab === 'echipa' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_team')} />}>
+                  {/* `key`: comutarea restaurantului REMONTEAZĂ fila — altfel un răspuns
+                      întârziat al restaurantului vechi îi suprascria membrii și
+                      invitațiile, iar locurile amestecau echipa lui cu planul celui
+                      nou (recenzie #399, TMK1). */}
                   <TeamManager
+                    key={restaurant.id}
                     restaurant={restaurant}
                     currentUserId={user?.id || ''}
                     canInvite={!inFounderView}
@@ -1969,7 +2094,15 @@ export default function DashboardPage({
               )}
               {tab === 'happy-hour' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_generic')} />}>
-                  <HappyHourTab restaurantId={restaurant.id} payAtTable={fiscalSurface} />
+                  {/* Cheia restaurantului (ca FloorPlanEditor): o schimbare de
+                      locație montează fila din nou, deci o încărcare întârziată a
+                      locației de dinainte nu mai poate lăsa fila pe spinner
+                      (recenzia CodeRabbit pe #393). */}
+                  <HappyHourTab
+                    key={restaurant.id}
+                    restaurantId={restaurant.id}
+                    payAtTable={fiscalSurface}
+                  />
                 </Suspense>
               )}
               {tab === 'invoices' && fiscalSurface && (
@@ -2016,8 +2149,10 @@ export default function DashboardPage({
                   adaugă secțiunile fiscale. Fila e minTier 2 în NAV_GROUPS. */}
               {tab === 'casa-marcat' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_generic')} />}>
-                  {/* Ecran fiscal: în română prin lege (lib/fiscalScreens.ts). */}
-                  <div lang="ro">
+                  {/* Pe planul cu bon: ecran fiscal, în română prin lege
+                      (lib/fiscalScreens.ts). Pe Planul 2 e doar imprimanta din
+                      bucătărie, nefiscală — în limba personalului (C7a). */}
+                  <div lang={fiscalSurface ? 'ro' : undefined}>
                     <BridgeTab restaurantId={restaurant.id} fiscalEnabled={fiscalSurface} />
                   </div>
                 </Suspense>

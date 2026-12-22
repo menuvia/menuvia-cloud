@@ -116,6 +116,12 @@ const fr: Translation<typeof ro> = {
   unsaved_addLocationDesc:
     'Après la création, votre espace passe sur le nouvel établissement et les modifications non enregistrées sont perdues. Enregistrez-les d’abord, puis ajoutez l’établissement.',
   unsaved_addLocationConfirm: 'Continuer sans enregistrer',
+  unsaved_floorTitle: 'Vous avez des modifications non enregistrées sur le plan de salle',
+  unsaved_floorLeaveDesc:
+    'Si vous quittez maintenant, les modifications du plan de salle seront perdues. Appuyez d’abord sur « Enregistrer » dans l’éditeur.',
+  unsaved_floorSwitchDesc:
+    'Si vous passez à « {next} », les modifications non enregistrées du plan de salle pour « {current} » seront perdues. Enregistrez-les d’abord.',
+  unsaved_stayOnFloor: 'Rester sur le plan de salle',
 
   upgrade_title: 'Débloquez davantage',
   upgrade_productLimit: 'Vous avez atteint la limite de produits de la formule {plan} ({n} produits).',

@@ -3,6 +3,7 @@ import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { createIdempotencyKeyStore } from './idempotency'
 import { isNetworkError } from './networkError'
 import { track } from './analytics'
+import { sortTablesByName } from './tableSort'
 // Doar TIPURI (șterse la compilare): orders.ts e în graful paginilor oaspetelui,
 // iar dicționarul personalului nu are voie să intre acolo (SK4).
 import type { Translator } from '../i18n/core'
@@ -264,7 +265,11 @@ export interface Order {
 export interface OrderConfirmationPayload {
   id: string
   short_id: string
-  status: 'new'
+  // `create_order` întoarce mereu 'new'. În sesiunea QR lista comenzilor
+  // trimise poartă apoi ULTIMUL status confirmat de server
+  // (get_order_public_status → withServerOrderStatus, lotul C8b): o rundă
+  // anulată, încasată la casă sau închisă iese din „Plătește masa”.
+  status: OrderStatus
   total: number
   created_at: string
 }
@@ -930,7 +935,9 @@ export async function fetchTables(restaurantId: string): Promise<RestaurantTable
     .eq('is_active', true)
     .order('name')
   if (error) throw error
-  return (data ?? []) as RestaurantTable[]
+  // `.order('name')` e ordinea de TEXT (Masa 1, Masa 10, Masa 2): grila
+  // ospătarului primește ordinea naturală (lib/tableSort.ts, lotul C5b).
+  return sortTablesByName((data ?? []) as RestaurantTable[])
 }
 
 export type RealtimeConnectionStatus = 'connecting' | 'connected' | 'disconnected'
@@ -1112,6 +1119,33 @@ export async function getOrderPublicStatus(
   })
   if (error || data == null) return null
   return data as PublicOrderStatus
+}
+
+// Banii unei comenzi DUPĂ trimitere vin din payload-ul serverului, nu din coș
+// (lotul C8b). `create_order` întoarce totalul DINAINTEA reducerii — contract
+// (mig 191, HH1): Happy Hour se aplică la COMMIT, printr-un trigger amânat
+// (mig 077), deci abia get_order_public_status poartă totalul de încasat. Tot
+// aici ajunge și o editare de ospătar sau o reducere manuală. Reducerea NU se
+// recalculează în client (scope + plafon = sumă imposibil de reprodus local).
+// Payload-ul MINIM (fără sesiune validă, mig 092) n-are bani → null, iar
+// apelantul păstrează ce știa. Funcții PURE.
+function moneyField(p: PublicOrderStatus | null | undefined, key: 'total' | 'discount_amount'): number | null {
+  if (p == null || !(key in p)) return null
+  const raw: unknown = p[key]
+  if (typeof raw !== 'number' && typeof raw !== 'string') return null
+  if (typeof raw === 'string' && raw.trim() === '') return null
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** Totalul de încasat confirmat de server, sau null (payload minim/stricat). */
+export function serverOrderTotal(p: PublicOrderStatus | null | undefined): number | null {
+  return moneyField(p, 'total')
+}
+
+/** Reducerea aplicată pe comandă (Happy Hour sau manuală); 0 dacă nu e cunoscută. */
+export function serverOrderDiscount(p: PublicOrderStatus | null | undefined): number {
+  return moneyField(p, 'discount_amount') ?? 0
 }
 
 // ── Cerere bon fiscal (migration 043) ──

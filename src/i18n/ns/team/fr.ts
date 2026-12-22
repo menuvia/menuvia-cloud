@@ -15,6 +15,11 @@ const fr: Translation<typeof ro> = {
     many: '{n} de membres · Les invitations expirent sous 7 jours',
     other: '{n} membres · Les invitations expirent sous 7 jours',
   },
+  seats_count: 'Places occupées : {used} sur {limit} (membres et invitations en attente)',
+  seats_full:
+    'Toutes les places de l’équipe sont occupées. Pour inviter une nouvelle personne, retirez un ' +
+    'membre ou annulez une invitation en attente ; vous pouvez renvoyer une invitation déjà en ' +
+    'attente. Pour plus de places, une formule supérieure est nécessaire.',
   founder_note:
     'En mode fondateur, vous voyez l’équipe, mais seuls le propriétaire ou le manager du restaurant ' +
     'envoient les invitations, depuis leur propre compte.',
@@ -56,6 +61,9 @@ const fr: Translation<typeof ro> = {
     'Nous n’avons pas pu confirmer l’envoi de l’e-mail. L’invitation apparaît dans la liste ; si elle ' +
     'n’arrive pas d’ici quelques minutes, renvoyez-la.',
   inv_err_email_send_failed: 'L’e-mail d’invitation n’a pas pu être envoyé. Réessayez.',
+  inv_err_team_member_limit:
+    'Toutes les places de l’équipe sont occupées (membres et invitations en attente). Retirez un ' +
+    'membre ou annulez une invitation pour libérer une place.',
 
   pending_title: 'Invitations en attente ({n})',
   pending_meta: '{role} · expire le {date}',
@@ -69,6 +77,15 @@ const fr: Translation<typeof ro> = {
   remove_title: 'Retirer de l’équipe',
   remove_confirm: 'Voulez-vous vraiment retirer {name} ?',
   remove: 'Retirer',
+
+  role_confirmTitle: 'Changer le rôle de {name} en {role} ?',
+  role_confirmOk: 'Changer le rôle',
+  role_toManager:
+    'En tant que Manager, cette personne pourra modifier les paramètres du restaurant, inviter et ' +
+    'retirer des membres de l’équipe, et voir les rapports.',
+  role_toWaiter: 'Cette personne travaillera sur l’écran Serveur : les tables et leurs commandes.',
+  role_toKitchen: 'Cette personne travaillera sur l’écran Cuisine : les commandes à préparer.',
+  role_fromManager: 'Cette personne perd l’accès aux paramètres, à l’équipe et aux rapports.',
 }
 
 export default fr

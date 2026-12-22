@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useId } from 'react'
 import { fnUrl } from '../lib/fn'
 import { browserSite } from '../lib/domain'
 import { supabase } from '../lib/supabase'
@@ -11,6 +11,9 @@ import { useIsMobile } from '../hooks/useIsMobile'
 import type { MemberRole } from '../lib/constants'
 import type { Restaurant } from '../hooks/useData'
 import { changeMemberRole, removeMember, revokeInvite } from '../lib/restaurants'
+// Locurile din echipă (lotul C7b): limita planului RESTAURANTULUI (regula 3).
+import { useFeatures } from '../hooks/useFeatures'
+import { teamSeats, inviteSeatBlocked, livePendingEmails, nextInviteExpiry } from '../lib/teamSeats'
 // Limba (lotul L6b): textele vin din `team` („Anulează”/„Reîncearcă” din
 // `common`); erorile sunt ținute ca DATE și traduse la randare — încărcarea
 // prin `describeStaffError` (în română exact `toUserMessage`), refuzul
@@ -19,7 +22,6 @@ import { useT } from '../i18n/useT'
 import { useUiLang } from '../i18n/UiLangContext'
 import { describeStaffError } from '../i18n/staffErrors'
 import { staffLocale } from '../i18n/format'
-import { fillNodes } from '../i18n/fillNodes'
 import { teamNs } from '../i18n/ns/team'
 import { commonNs } from '../i18n/ns/common'
 import type { Translator } from '../i18n/core'
@@ -28,6 +30,10 @@ import type teamRo from '../i18n/ns/team/ro'
 // avea o copie locală (fixă jos-dreapta, fără regiune live), deci notificările
 // echipei arătau și se anunțau altfel decât restul panoului.
 import { useToast, Toast } from './_dashboard/sharedUI'
+// Confirmările (schimbarea rolului, eliminarea) trec prin dialogul comun
+// (lotul C7c): role="dialog", Escape, focus prins — modalul de eliminare făcut
+// de mână n-avea niciuna.
+import { confirm } from './ui/confirm'
 
 // Valoarea din DB → cheia textului (se traduce doar afișarea, nu valoarea).
 const ROLE_KEYS = {
@@ -52,7 +58,28 @@ const INVITE_ERROR_KEYS = {
   invite_create_failed: 'inv_err_invite_create_failed',
   email_send_uncertain: 'inv_err_email_send_uncertain',
   email_send_failed: 'inv_err_email_send_failed',
+  team_member_limit: 'inv_err_team_member_limit',
 } as const
+
+// Ce înseamnă rolul NOU pentru membru (lotul C7c) — confirmarea schimbării și
+// rândul de sub selectul invitației. Managerul e admin (`is_admin`): setări,
+// echipă, rapoarte — un clic greșit pe select nu mai are voie să dea toate
+// astea fără întrebare. Textele nu pomenesc încasările: Echipa e și pe
+// Planul 2, care n-are ecrane de bani (recenzia lotului C7c).
+const ROLE_GAIN_KEYS = {
+  manager: 'role_toManager',
+  waiter: 'role_toWaiter',
+  kitchen: 'role_toKitchen',
+} as const satisfies Record<Exclude<MemberRole, 'owner'>, string>
+
+function roleChangeDescription(
+  from: MemberRole,
+  to: Exclude<MemberRole, 'owner'>,
+  tm: Translator<typeof teamRo>,
+): string {
+  const gain = tm.t(ROLE_GAIN_KEYS[to])
+  return from === 'manager' && to !== 'manager' ? `${tm.t('role_fromManager')} ${gain}` : gain
+}
 
 // Refuzul invitației, ca DATĂ: textul și codul serverului, sau rețeaua.
 type InviteError = { kind: 'server'; text: string | null; code: string | null } | { kind: 'network' }
@@ -139,7 +166,18 @@ export default function TeamManager({
   const { toasts, toast } = useToast()
   const [members, setMembers] = useState<Member[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
+  // Lista de invitații a venit FĂRĂ eroare. Un eșec al interogării lasă lista
+  // goală pe ecran (ca înainte), dar NU e dovada că nu există invitații: pe
+  // `false` contorul de locuri tace și decide serverul (recenzie #399).
+  const [invitesKnown, setInvitesKnown] = useState(false)
+  // „Acum” pentru expirarea invitațiilor: se reîmprospătează la fiecare
+  // încărcare și la următorul termen de expirare (efectul de mai jos), ca o
+  // invitație expirată cât fila stă deschisă să elibereze locul.
+  const [now, setNow] = useState(() => Date.now())
   const [loading, setLoading] = useState(true)
+  // Lista a venit măcar o dată: până atunci contorul de locuri nu spune nimic
+  // (altfel „1 din 10” cu lista încă goală).
+  const [loaded, setLoaded] = useState(false)
   // Eroare persistentă de încărcare: fără ea, un eșec pe interogarea de membri
   // colapsa la starea goală „Niciun membru încă" (minte că echipa e goală în loc
   // să spună că n-a putut încărca) — arătăm QueryError cu Reîncearcă.
@@ -149,7 +187,17 @@ export default function TeamManager({
   const [role, setRole] = useState<Exclude<MemberRole, 'owner'>>('waiter')
   const [sending, setSending] = useState(false)
   const [invErr, setInvErr] = useState<InviteError | null>(null)
-  const [removeTarget, setRemoveTarget] = useState<Member | null>(null)
+  const { features, reload: reloadFeatures } = useFeatures(restaurant.id)
+  // Locurile: membri (owner inclus) + invitațiile în așteptare, față de limita
+  // planului — oglinda verificării din send-invite.js. Echipa completă oprește
+  // trimiterea, DOAR dacă adresa tastată nu are deja o invitație în așteptare
+  // (retrimiterea o înlocuiește, nu ocupă un loc nou — și peste limită).
+  // Necunoscut → deschis.
+  const pendingEmails = invitesKnown ? livePendingEmails(invites, now) : null
+  const seats = teamSeats(features, loaded ? members.length : null, pendingEmails)
+  const seatsFull = seats.kind === 'limited' && seats.full
+  const seatsBlocked = inviteSeatBlocked(seats, pendingEmails, email)
+  const inviteRoleHintId = useId()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -207,7 +255,10 @@ export default function TeamManager({
         }
       })
       setMembers(merged)
-      setInvites((ir.data || []) as unknown as Invite[])
+      setInvites(ir.error ? [] : ((ir.data || []) as unknown as Invite[]))
+      setInvitesKnown(!ir.error)
+      setNow(Date.now())
+      setLoaded(true)
     } catch (err) {
       console.error('[TeamManager] load error:', err)
       setError({ err })
@@ -219,9 +270,18 @@ export default function TeamManager({
     load()
   }, [load])
 
+  // La următorul termen de expirare, contorul se recalculează singur.
+  useEffect(() => {
+    const next = nextInviteExpiry(invites, now)
+    if (next === null) return
+    // setTimeout acceptă cel mult 2^31−1 ms (~24,8 zile); peste, se re-armează.
+    const id = setTimeout(() => setNow(Date.now()), Math.min(next - now + 1000, 2147483647))
+    return () => clearTimeout(id)
+  }, [invites, now])
+
   const sendInvite = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!email.trim()) return
+    if (!email.trim() || seatsBlocked) return
     setSending(true)
     setInvErr(null)
     try {
@@ -254,6 +314,9 @@ export default function TeamManager({
         // Emailul poate să fi plecat (timeout după trimitere): invitația nouă
         // există, deci lista trebuie să o arate, cum promite mesajul serverului.
         if (d.code === 'email_send_uncertain') await load()
+        // Echipa e completă pe server, deși contorul de aici nu știa (alt manager a
+        // invitat între timp, planul s-a schimbat): reîmprospătăm lista și planul.
+        if (d.code === 'team_member_limit') await Promise.all([load(), reloadFeatures()])
       } else {
         toast(tm.t('inv_sent', { email }))
         setEmail('')
@@ -276,31 +339,46 @@ export default function TeamManager({
     }
   }
 
-  const handleRemoveMember = async () => {
-    if (!removeTarget) return
+  const handleRemoveMember = async (m: Member, name: string) => {
+    const ok = await confirm({
+      title: tm.t('remove_title'),
+      description: tm.t('remove_confirm', { name }),
+      confirmLabel: tm.t('remove'),
+      cancelLabel: tc.t('cancel'),
+      destructive: true,
+    })
+    if (!ok) return
     try {
-      await removeMember({ membershipId: removeTarget.id })
+      await removeMember({ membershipId: m.id })
       toast(tm.t('member_removed'))
-      setRemoveTarget(null)
       await load()
     } catch {
-      // Pe eroare păstrăm modalul deschis (userul poate reîncerca) — nu mai închidem +
-      // reîncărcăm ca și cum eliminarea a reușit.
+      // Pe eroare nu reîncărcăm ca și cum eliminarea ar fi reușit; butonul
+      // rămâne, deci omul poate reîncerca.
       toast(tm.t('err_remove'), 'error')
     }
   }
 
-  const handleChangeRole = async (id: string, newRole: MemberRole) => {
+  const handleChangeRole = async (m: Member, name: string, newRole: MemberRole) => {
+    if (newRole === m.role) return
     if (newRole === 'owner') {
       // UI nu permite promovarea la owner; defense in depth.
       toast(tm.t('owner_forbidden'), 'error')
       return
     }
+    // Selectul e CONTROLAT pe `m.role`: cât timp întrebarea e deschisă și la
+    // „Anulează", React îl readuce pe rolul salvat — un clic greșit nu schimbă
+    // nimic (lotul C7c). Promovarea la Manager e marcată distructiv.
+    const ok = await confirm({
+      title: tm.t('role_confirmTitle', { name, role: tm.t(ROLE_KEYS[newRole]) }),
+      description: roleChangeDescription(m.role, newRole, tm),
+      confirmLabel: tm.t('role_confirmOk'),
+      cancelLabel: tc.t('cancel'),
+      destructive: newRole === 'manager',
+    })
+    if (!ok) return
     try {
-      await changeMemberRole({
-        membershipId: id,
-        newRole: newRole as Exclude<MemberRole, 'owner'>,
-      })
+      await changeMemberRole({ membershipId: m.id, newRole })
       toast(tm.t('role_updated'))
       await load()
     } catch {
@@ -332,6 +410,17 @@ export default function TeamManager({
         <p style={{ color: D.t2, fontSize: '0.78rem', marginTop: 3 }}>
           {tm.tp('members_count', members.length)}
         </p>
+        {seats.kind === 'limited' && (
+          <p
+            style={{
+              color: seats.full ? D.goldL : D.t2,
+              fontSize: '0.78rem',
+              marginTop: 3,
+            }}
+          >
+            {tm.t('seats_count', { used: seats.used, limit: seats.limit })}
+          </p>
+        )}
       </div>
 
       {/* Invite form */}
@@ -352,6 +441,22 @@ export default function TeamManager({
         <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 14 }}>
           {tm.t('invite_title')}
         </div>
+        {seatsFull && (
+          <p
+            id="team-seats-full"
+            style={{
+              margin: '0 0 14px',
+              fontSize: 13,
+              lineHeight: 1.5,
+              color: D.goldL,
+              background: D.goldA,
+              borderRadius: 8,
+              padding: '8px 12px',
+            }}
+          >
+            {tm.t('seats_full')}
+          </p>
+        )}
         <form
           onSubmit={sendInvite}
           style={{
@@ -384,6 +489,7 @@ export default function TeamManager({
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as Exclude<MemberRole, 'owner'>)}
+              aria-describedby={inviteRoleHintId}
               style={{ ...inp, cursor: 'pointer' }}
             >
               {roleOptions}
@@ -391,13 +497,15 @@ export default function TeamManager({
           </div>
           <button
             type="submit"
-            disabled={sending || !email.trim()}
+            disabled={sending || !email.trim() || seatsBlocked}
+            aria-describedby={seatsFull ? 'team-seats-full' : undefined}
             style={btn({
-              background: sending ? D.s3 : D.gold,
-              color: sending ? D.t3 : '#000',
+              background: sending || seatsBlocked ? D.s3 : D.gold,
+              color: sending || seatsBlocked ? D.t3 : '#000',
               height: 42,
               width: isMobile ? '100%' : undefined,
-              opacity: sending ? 0.7 : 1,
+              opacity: sending || seatsBlocked ? 0.7 : 1,
+              cursor: seatsBlocked ? 'not-allowed' : 'pointer',
             })}
           >
             {sending ? (
@@ -410,6 +518,13 @@ export default function TeamManager({
             )}
           </button>
         </form>
+        {/* Ce poate face rolul ales, într-un rând (lotul C7c). */}
+        <div
+          id={inviteRoleHintId}
+          style={{ marginTop: 8, fontSize: '0.75rem', color: D.t2, lineHeight: 1.5 }}
+        >
+          {tm.t(ROLE_GAIN_KEYS[role])}
+        </div>
         {invErr && (
           <div
             style={{
@@ -585,7 +700,7 @@ export default function TeamManager({
                     {!isOwner && !isSelf ? (
                       <select
                         value={m.role}
-                        onChange={(e) => handleChangeRole(m.id, e.target.value as MemberRole)}
+                        onChange={(e) => void handleChangeRole(m, name, e.target.value as MemberRole)}
                         aria-label={tm.t('role_aria', { name })}
                         style={{
                           background: D.s3,
@@ -610,7 +725,7 @@ export default function TeamManager({
                     )}
                     {!isOwner && !isSelf && (
                       <button
-                        onClick={() => setRemoveTarget(m)}
+                        onClick={() => void handleRemoveMember(m, name)}
                         aria-label={tm.t('remove_aria', { name })}
                         style={{
                           width: 44,
@@ -638,65 +753,6 @@ export default function TeamManager({
           </div>
         )}
       </div>
-
-      {removeTarget && (
-        <div
-          onClick={() => setRemoveTarget(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.75)',
-            zIndex: 1000,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: D.s2,
-              border: `1px solid ${D.border}`,
-              borderRadius: 16,
-              padding: 24,
-              maxWidth: 380,
-              width: '100%',
-            }}
-          >
-            <div
-              style={{
-                fontFamily: 'Fraunces,serif',
-                fontSize: '1.05rem',
-                color: D.t1,
-                marginBottom: 12,
-              }}
-            >
-              {tm.t('remove_title')}
-            </div>
-            <p style={{ color: D.t2, fontSize: '0.875rem', marginBottom: 22 }}>
-              {fillNodes(tm.t('remove_confirm'), {
-                name: (
-                  <strong style={{ color: D.t1 }}>
-                    {removeTarget.user?.full_name || removeTarget.user?.email}
-                  </strong>
-                ),
-              })}
-            </p>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button
-                onClick={() => setRemoveTarget(null)}
-                style={btn({ background: D.s3, color: D.t2, border: `1px solid ${D.border}` })}
-              >
-                {tc.t('cancel')}
-              </button>
-              <button onClick={handleRemoveMember} style={btn({ background: D.red, color: '#fff' })}>
-                {tm.t('remove')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Accesul agentului de vânzări NU mai trăiește aici (cerea planul 2): cardul
           „Agentul tău Menuvia” de pe Acasă / Setări (mig 303) funcționează pe orice plan. */}

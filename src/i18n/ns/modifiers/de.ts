@@ -33,6 +33,14 @@ const de: Translation<typeof ro> = {
   opt_pricePh: '+lei',
   opt_priceAria: 'Aufpreis für die neue Option der Gruppe {group}',
   opt_add: 'Hinzufügen',
+  opt_edit: 'Option {name} bearbeiten',
+  opt_up: '„{name}“ nach oben verschieben',
+  opt_down: '„{name}“ nach unten verschieben',
+  opt_editName: 'Name der Option',
+  opt_editPrice: 'Aufpreis (lei; Minus = Rabatt; leer = inklusive)',
+  edit_priceInvalid: 'Der Preis muss eine Zahl zwischen -10000 und 10000 sein (z. B. 4,50 oder -1,50). Leer lassen für „Inklusive“.',
+  err_optionSave: 'Die Option „{name}“ konnte nicht gespeichert werden.',
+  err_optionReorder: 'Die Reihenfolge der Optionen konnte nicht gespeichert werden.',
 
   pick_title: 'Produkte mit „{group}“',
   pick_desc: 'Haken Sie die Produkte an, bei denen Gast und Servicekraft aus dieser Gruppe wählen.',
@@ -75,6 +83,7 @@ const de: Translation<typeof ro> = {
   },
 
   err_nameRequired: 'Der Name ist erforderlich',
+  err_priceInvalid: 'Der Preis ist keine gültige Zahl (z. B. 4,50 oder -1,50). Leer lassen für „Inklusive“.',
   err_optionTr: 'Die Übersetzung der Option „{name}“ wurde nicht gespeichert.',
   err_pickSave: 'Die Produkte der Gruppe konnten nicht gespeichert werden.',
   hint_groupNotFound: 'Die Optionsgruppe existiert nicht mehr. Schließen Sie das Fenster und laden Sie die Seite neu.',

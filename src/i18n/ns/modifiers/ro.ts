@@ -45,6 +45,15 @@ const ro = {
   opt_pricePh: '+lei',
   opt_priceAria: 'Preț suplimentar pentru opțiunea nouă din grupul {group}',
   opt_add: 'Adaugă',
+  // Editarea pe loc și ordinea opțiunilor (lotul C4c).
+  opt_edit: 'Editează opțiunea {name}',
+  opt_up: 'Mută „{name}” mai sus',
+  opt_down: 'Mută „{name}” mai jos',
+  opt_editName: 'Numele opțiunii',
+  opt_editPrice: 'Preț suplimentar (lei; minus = reducere; gol = inclus)',
+  edit_priceInvalid: 'Prețul trebuie să fie un număr între -10000 și 10000 (ex. 4,50 sau -1,50). Lasă gol pentru „Inclus”.',
+  err_optionSave: 'Nu am putut salva opțiunea „{name}”.',
+  err_optionReorder: 'Nu am putut salva ordinea opțiunilor.',
 
   // ── „Alege produsele” ──
   pick_title: 'Produsele cu „{group}”',
@@ -94,6 +103,8 @@ const ro = {
 
   // ── Validarea și refuzurile (în română `toUserMessage(err, rezerva)`) ──
   err_nameRequired: 'Numele e obligatoriu',
+  // Prețul opțiunii noi (lotul C4a): gol = „Inclus”, minusul = reducere.
+  err_priceInvalid: 'Prețul nu e un număr valid (ex. 4,50 sau -1,50). Lasă gol pentru „Inclus”.',
   err_optionTr: 'Traducerea opțiunii „{name}” nu a fost salvată.',
   err_pickSave: 'Nu am putut salva produsele grupului.',
   // Hint-urile `set_modifier_group_products` (mig 319) — DOAR în altă limbă

@@ -210,6 +210,15 @@ export interface Category {
   products: Product[]
   // Traduceri manuale per limbă (cheia = cod de limbă). Vezi src/lib/i18nMenu.ts.
   translations?: Translations | null
+  // Programul categoriei (mig 335, lotul C4b): „HH:MM:SS” / zile ISO 1–7.
+  // Lipsă/null = mereu. Oaspetele o ascunde în afara ferestrei
+  // (lib/categorySchedule.ts); ospătarul o vede mereu.
+  available_from?: string | null
+  available_until?: string | null
+  available_days?: number[] | null
+  // Starea calculată de server la încărcare (informativă: pagina reevaluează
+  // regula la fiecare minut din câmpurile de mai sus).
+  available_now?: boolean
 }
 
 export interface ResolvedQrToken {
@@ -493,6 +502,9 @@ interface RawCategoryRow {
   display_order: number
   meta_text: string | null
   translations: Translations | null
+  available_from?: string | null
+  available_until?: string | null
+  available_days?: number[] | null
 }
 interface RawProductRow {
   id: string
@@ -564,17 +576,32 @@ export async function fetchMenuForRestaurant(restaurantId: string): Promise<Cate
   return fetchMenuLayered(restaurantId)
 }
 
+// Categoriile pentru fallback-ul pe straturi, CU programul (mig 335): paginile
+// oaspetelui aplică aceeași regulă ca pe calea RPC. Pe o bază fără 335
+// coloanele lipsesc (42703) → a doua cerere, fără ele: categoria rămâne
+// „mereu disponibilă”, exact ca înainte.
+const CATEGORY_COLS = 'id, name, display_order, restaurant_id, meta_text, translations'
+async function fetchLayeredCategoryRows(restaurantId: string) {
+  const withSchedule = await supabase
+    .from('categories')
+    .select(`${CATEGORY_COLS}, available_from, available_until, available_days`)
+    .eq('restaurant_id', restaurantId)
+    .order('display_order', { ascending: true })
+  if (withSchedule.error?.code !== '42703') return withSchedule
+  return supabase
+    .from('categories')
+    .select(CATEGORY_COLS)
+    .eq('restaurant_id', restaurantId)
+    .order('display_order', { ascending: true })
+}
+
 async function fetchMenuLayered(restaurantId: string): Promise<Category[]> {
   // ── Layer 1: categories + products în PARALEL ──────────────────
   // Ambele depind DOAR de restaurantId (nu una de alta). Serial degeaba →
   // pe 4G de restaurant, un round-trip Supabase e ~100-300ms. Rezultatul e
   // identic; păstrăm early-exit-urile de mai jos.
   const [catRes, prodRes] = await Promise.all([
-    supabase
-      .from('categories')
-      .select('id, name, display_order, restaurant_id, meta_text, translations')
-      .eq('restaurant_id', restaurantId)
-      .order('display_order', { ascending: true }),
+    fetchLayeredCategoryRows(restaurantId),
     supabase
       .from('products')
       .select(
@@ -738,13 +765,23 @@ export interface HappyHourRule {
   max_discount: number | null
 }
 
-/** Regulile Happy Hour active ACUM (server decide ora/zilele). Public/anon. */
-export async function fetchActiveHappyHour(restaurantId: string): Promise<HappyHourRule[]> {
-  const { data, error } = await supabase.rpc('public_happy_hour_now', {
-    p_restaurant_id: restaurantId,
-  })
-  if (error || !data) return []
-  return data as HappyHourRule[]
+/**
+ * Regulile Happy Hour active ACUM (serverul decide ora și ziua, în fusul
+ * localului — mig 324). Public/anon. `null` = citire picată (rețea, RPC):
+ * „nu știu”, nu „fără Happy Hour” — useHappyHourNow păstrează atunci ultimele
+ * reguli pentru afișare, dar nota din coș nu promite nimic pe ele (lotul C8b).
+ * NU aruncă (apelantul o pornește în fundal).
+ */
+export async function fetchActiveHappyHour(restaurantId: string): Promise<HappyHourRule[] | null> {
+  try {
+    const { data, error } = await supabase.rpc('public_happy_hour_now', {
+      p_restaurant_id: restaurantId,
+    })
+    if (error || !Array.isArray(data)) return null
+    return data as HappyHourRule[]
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -767,6 +804,25 @@ export function happyHourPercentForProduct(
     if (applies && r.discount_value > best) best = r.discount_value
   }
   return best
+}
+
+/**
+ * Doar pentru NOTA din coș (lotul C8b): o regulă activă acoperă produsul
+ * (orice tip — procentul ȘI suma fixă se aplică la trimitere). Nu calculează
+ * nicio sumă: reducerea exactă (scope + plafon, cea mai bună regulă) o decide
+ * serverul la COMMIT (mig 077), iar totalul coșului rămâne prețul întreg.
+ */
+export function happyHourCoversProduct(
+  product: Pick<Product, 'id' | 'category_id'>,
+  rules: HappyHourRule[],
+): boolean {
+  return rules.some(
+    (r) =>
+      r.discount_value > 0 &&
+      (r.scope === 'all' ||
+        (r.scope === 'category' && r.category_id === product.category_id) ||
+        (r.scope === 'product' && r.product_id === product.id)),
+  )
 }
 
 // `computeIsOpen` / `todayHoursLabel` stau în lib/openHours.ts (lotul G2c): pe
@@ -796,7 +852,7 @@ export interface TableSessionResult {
  *
  * Fire-and-forget deliberat: o scanare neînregistrată e o cifră lipsă, iar o
  * eroare propagată ar fi meniul stricat pentru oaspetele de la masă. Aceeași
- * semantică ca `fetchActiveHappyHour` din QrMenuPage.
+ * semantică ca `fetchActiveHappyHour` (nu aruncă; o citește useHappyHourNow).
  */
 export async function recordQrScan(restaurantId: string, qrTokenId: string): Promise<void> {
   // NU aruncă NICIODATĂ — nici pe eroare de business, nici pe respingere de

@@ -26,6 +26,13 @@ const ro = {
     few: '{n} membri · Invitații expiră în 7 zile',
     other: '{n} membri · Invitații expiră în 7 zile',
   },
+  // Lotul C7b: locurile din echipă (membri + invitații în așteptare) față de
+  // limita planului; doar când limita e sub 1000. Fără nume de plan.
+  seats_count: 'Locuri ocupate: {used} din {limit} (membri și invitații în așteptare)',
+  seats_full:
+    'Toate locurile din echipă sunt ocupate. Ca să inviți pe cineva nou, elimină un membru sau ' +
+    'anulează o invitație în așteptare; o invitație deja în așteptare o poți retrimite. Pentru ' +
+    'mai multe locuri e nevoie de un plan superior.',
   founder_note:
     'În modul fondator vezi echipa, dar invitațiile le trimite doar proprietarul sau managerul ' +
     'restaurantului, din contul lui.',
@@ -68,6 +75,9 @@ const ro = {
     'Nu am putut confirma trimiterea emailului. Invitația apare în listă; dacă nu ajunge în câteva ' +
     'minute, trimite-o din nou.',
   inv_err_email_send_failed: 'Emailul cu invitația nu a putut fi trimis. Reîncearcă.',
+  inv_err_team_member_limit:
+    'Toate locurile din echipă sunt ocupate (membri și invitații în așteptare). Elimină un membru ' +
+    'sau anulează o invitație ca să eliberezi un loc.',
 
   pending_title: 'Invitații în așteptare ({n})',
   // „Ospătar · expiră 15.11.2026”
@@ -80,9 +90,26 @@ const ro = {
   role_aria: 'Rol pentru {name}',
   remove_aria: 'Elimină {name} din echipă',
   remove_title: 'Elimină din echipă',
-  // `{name}` = numele îngroșat (element).
+  // Descrierea dialogului comun de confirmare (lotul C7c: `confirm()`, nu
+  // modalul făcut de mână); `{name}` = numele membrului, text.
   remove_confirm: 'Ești sigur că vrei să elimini {name}?',
   remove: 'Elimină',
+
+  // ── Schimbarea rolului (lotul C7c): confirmare cu urmările rolului NOU ──
+  // `{role}` = numele rolului (`role_*`). `role_to*` sunt și rândul de sub
+  // selectul invitației; `role_fromManager` se pune ÎNAINTEA lor la retrogradare.
+  role_confirmTitle: 'Schimbi rolul pentru {name} în {role}?',
+  role_confirmOk: 'Schimbă rolul',
+  // Fără „încasări”: Echipa există și pe Planul 2, care n-are ecrane de bani
+  // (Încasări, Ture de casă, TVA, Facturi sunt pe Planul 3) — un plan
+  // inferior nu citește texte despre ce are cel superior (lotul P, recenzia
+  // lotului C7c). Ce rămâne e adevărat pe ORICE plan cu echipă.
+  role_toManager:
+    'Ca Manager va putea modifica setările restaurantului, invita și elimina membri din echipă și ' +
+    'vedea rapoartele.',
+  role_toWaiter: 'Va lucra în ecranul Ospătar: mesele și comenzile lor.',
+  role_toKitchen: 'Va lucra în ecranul Bucătărie: comenzile de preparat.',
+  role_fromManager: 'Își pierde accesul la setări, echipă și rapoarte.',
 }
 
 export default ro
