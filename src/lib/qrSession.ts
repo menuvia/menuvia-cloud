@@ -92,6 +92,85 @@ export function snapshotTablePaid(
   )
 }
 
+/**
+ * Totalul CONFIRMAT de server pentru o comandă din sesiune (lotul C8b).
+ * `create_order` întoarce suma DINAINTEA reducerii (Happy Hour se aplică la
+ * COMMIT, mig 077), iar o editare de ospătar sau o reducere manuală o schimbă
+ * ulterior — numărul serverului înlocuiește totalul din listă, nimic nu se
+ * recalculează în client. Din listă citesc butonul „Plătește masa”, „La
+ * bucătărie”, baza bacșișului și snapshot-ul. Întoarce ACEEAȘI listă când nu
+ * se schimbă nimic (fără re-randări inutile, fără restart de polling). PURĂ.
+ */
+export function withServerOrderTotal<T extends { id: string; total: number }>(
+  orders: T[],
+  orderId: string,
+  total: number,
+): T[] {
+  if (!Number.isFinite(total) || total < 0) return orders
+  if (!orders.some((o) => o.id === orderId && o.total !== total)) return orders
+  return orders.map((o) => (o.id === orderId ? { ...o, total } : o))
+}
+
+/**
+ * Statusul CONFIRMAT de server pentru o comandă din sesiune (lotul C8b, a doua
+ * recenzie adversarială). ActiveOrdersBanner poll-uia statusul, dar îl ținea
+ * doar pentru eticheta din listă: o rundă anulată de personal sau încasată la
+ * casă rămânea în „Plătește masa”. Statusul vine și pe payload-ul MINIM (fără
+ * sesiune validă, mig 092), deci e cunoscut chiar când banii nu sunt. Întoarce
+ * ACEEAȘI listă când nu se schimbă nimic (ca withServerOrderTotal). PURĂ.
+ */
+export function withServerOrderStatus<T extends { id: string; status: string }>(
+  orders: T[],
+  orderId: string,
+  status: T['status'],
+): T[] {
+  if (typeof status !== 'string' || status === '') return orders
+  if (!orders.some((o) => o.id === orderId && o.status !== status)) return orders
+  return orders.map((o) => (o.id === orderId ? { ...o, status } : o))
+}
+
+// Rundele care nu se mai datorează: `paid` (încasată la casă sau online) și
+// `cancelled` (anulată de personal). `closed` NU e aici (a treia recenzie a
+// lotului C8b): pe Planurile 1–2 înseamnă „închisă în Menuvia”, nu „plătită” —
+// ospătarul o închide după servire, iar plata se face la casa localului
+// (OrderClosedScreen); scoasă din sumă, „Cere nota · X” și presetările de
+// bacșiș coborau sub nota reală (A = 100 închisă + B = 40 → 40, nu 140). Pe
+// planurile cu plată online (`online_payments` = pro/enterprise, numai RO —
+// aceleași ca `fiscal_receipt`) `closed` nu poate exista: gate-ul din DATE
+// trg_orders_closed_fiscal_gate (mig 264) + fiscal_plan_requires_payment (mig
+// 263). Deci suma de pe „Plătește masa” rămâne cea încasată de
+// begin_table_payment (mig 292: `status not in ('paid','cancelled','closed')`).
+// Un status necunoscut (server mai nou) RĂMÂNE în sumă, ca pe server.
+const NOT_CHARGED_STATUSES: ReadonlyArray<string> = ['paid', 'cancelled']
+
+/**
+ * Suma de pe „Plătește masa · X” / „Cere nota · X” și baza presetărilor de
+ * bacșiș (lotul C8b). Scoate tot ce clientul ȘTIE că nu se mai datorează:
+ * rundele `paid`/`cancelled` după statusul confirmat de server
+ * (withServerOrderStatus — rundă anulată de personal sau încasată de ospătar)
+ * și rundele marcate plătite după confirmarea plății online (`paidOrderIds`);
+ * totalurile sunt deja ale serverului (withServerOrderTotal). O rundă `closed`
+ * (Planurile 1–2) RĂMÂNE — vezi NOT_CHARGED_STATUSES. Exemple: A = 100 servită
+ * + B = 40 anulată → 100, nu 140; A = 100 închisă + B = 40 servită → 140.
+ *
+ * Reziduuri, NEacoperite — butonul poate arăta MAI MULT decât încasează
+ * serverul, niciodată mai puțin; PayTableSheet afișează suma serverului
+ * înainte de orice plată: (1) o rundă cu plăți PARȚIALE (add_partial_payment
+ * 258/291, split pe itemi 229) e scoasă de server din sumă, dar proiecția
+ * publică (mig 092) nu spune nimic despre ele — `orders.paid_amount` se scrie
+ * abia la plata integrală; (2) o rundă `closed` rămasă dintr-o schimbare de
+ * plan în mijlocul sesiunii (închisă pe Planul 2; după trecerea pe Planul 3,
+ * begin_table_payment n-o mai încasează online). PURĂ.
+ */
+export function payableTableTotal(
+  orders: ReadonlyArray<{ id: string; status: string; total: number }>,
+  paidOrderIds: ReadonlySet<string>,
+): number {
+  return orders
+    .filter((o) => !paidOrderIds.has(o.id) && !NOT_CHARGED_STATUSES.includes(o.status))
+    .reduce((s, o) => s + o.total, 0)
+}
+
 export function clearQrSessionSnapshot(token: string): void {
   try {
     sessionStorage.removeItem(storageKey(token))

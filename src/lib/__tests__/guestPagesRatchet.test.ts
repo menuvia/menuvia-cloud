@@ -30,6 +30,16 @@
 //        reveni la setter-ul gol fără ca vreun test să pice.
 //   GA9  produsul făcut necomandabil de opțiuni apare „Epuizat” DOAR unde se
 //        poate comanda (/q cu comenzi, /m cu ridicare) — recenzia O4b.
+//   SVS6 „Plătește masa · X” și baza bacșișului de pe /q trec AMBELE prin
+//        payableTableTotal, iar bannerul urcă statusul serverului în listă
+//        (a doua recenzie a lotului C8b): o rundă anulată sau încasată la casă
+//        nu mai e numărată. Comportamentul e testat pe banner și pe helperul
+//        pur (SVS1–SVS5); aici, doar că pagina chiar îi folosește.
+//   HHR8 Happy Hour pe /q vine din useHappyHourNow, legat de deschiderea
+//        coșului, iar coșul primește DOAR regulile re-confirmate (`cartRules`)
+//        — a treia recenzie a lotului C8b: regulile citite o singură dată la
+//        scanare țineau nota „se aplică la trimitere” și după sfârșitul Happy
+//        Hour-ului. Comportamentul e testat pe hook (HHR1–HHR7).
 //
 // Fiecare verificare pică pe codul de dinainte (alb fix pe bară, condiția
 // `&& orderingAllowed`, lista inline `msg.includes('fetch')`, foaia inline cu
@@ -255,6 +265,42 @@ describe('clichete pe sursa paginilor oaspetelui', () => {
     for (const s of [src.qr, src.pub]) {
       expect(s.match(/markUnorderableProducts\(/g)?.length).toBe(1)
     }
+  })
+
+  it('SVS6 „Plătește masa” și baza bacșișului scot rundele pe care serverul nu le încasează', () => {
+    // Forma veche: suma brută peste `previousOrders` (filtrată doar pe plățile
+    // online sau deloc). Control pozitiv: ambele forme vechi sunt prinse.
+    const RAW_SUM = /previousOrders\s*\.\s*(?:filter|reduce)\(/
+    const oldTip = 'const base = previousOrders.reduce((sum, o) => sum + o.total, 0)'
+    const oldButton =
+      'tableTotal={previousOrders\n  .filter((o) => !paidOrderIds.has(o.id))\n  .reduce(f, 0)}'
+    expect(RAW_SUM.test(oldTip)).toBe(true)
+    expect(RAW_SUM.test(oldButton)).toBe(true)
+    expect(src.qr).not.toMatch(RAW_SUM)
+    // Ambele sume trec prin helperul pur, cu aceleași argumente.
+    expect(src.qr).toMatch(/tableTotal=\{payableTableTotal\(previousOrders, paidOrderIds\)\}/)
+    expect(src.qr).toMatch(/const base = payableTableTotal\(previousOrders, paidOrderIds\)/)
+    // Statusul raportat de banner ajunge în listă.
+    expect(src.qr).toMatch(/onServerStatus=\{applyServerStatus\}/)
+    expect(src.qr).toMatch(
+      /setPreviousOrders\(\(prev\) => withServerOrderStatus\(prev, orderId, status\)\)/,
+    )
+  })
+
+  it('HHR8 regulile Happy Hour sunt re-citite, iar nota din coș le primește doar confirmate', () => {
+    // Forma veche: o citire în loadQr, într-un state, dat ca atare coșului.
+    // Control pozitiv: tiparele chiar prind forma veche.
+    const ONE_SHOT = /fetchActiveHappyHour\(|setHappyHour\(/
+    const STALE_CART = /happyHour=\{happyHour\}/
+    expect(ONE_SHOT.test('void fetchActiveHappyHour(result.restaurant.id)')).toBe(true)
+    expect(STALE_CART.test('            happyHour={happyHour}')).toBe(true)
+    expect(src.qr).not.toMatch(ONE_SHOT)
+    expect(src.qr).not.toMatch(STALE_CART)
+    // Hook-ul e legat de coș, iar coșul primește regulile re-confirmate.
+    expect(src.qr).toMatch(
+      /const \{ rules: happyHour, cartRules: cartHappyHour \} = useHappyHourNow\(menuRestaurantId, showCart\)/,
+    )
+    expect(src.qr.match(/happyHour=\{cartHappyHour\}/g)?.length).toBe(1)
   })
 })
 

@@ -6,15 +6,14 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, lazy, Suspense } from 'react'
 import { useMenuVersionRefetch } from '../hooks/useMenuVersionRefetch'
+import { useHappyHourNow } from '../hooks/useHappyHourNow'
 import {
   resolveQrMenu,
   fetchMenuForRestaurant,
   recordQrScan,
-  fetchActiveHappyHour,
   happyHourPercentForProduct,
   openTableSession,
   hasMandatoryModifierGroups,
-  type HappyHourRule,
 } from '../lib/qr'
 import {
   createOrder,
@@ -32,7 +31,7 @@ import { markUnorderableProducts } from '../lib/optionSelection'
 import { createLatestGate, freshActiveProduct, localizeProduct } from '../lib/menuRefresh'
 import { trName, trMeta, availableMenuLangs, detectBrowserLang, menuBaseLang, normalizeMenuSearch } from '../lib/i18nMenu'
 import type { ResolvedQrToken, Category, Product } from '../lib/qr'
-import type { CartItem, OrderConfirmationPayload } from '../lib/orders'
+import type { CartItem, OrderConfirmationPayload, OrderStatus } from '../lib/orders'
 import {
   clearSavedCart,
   loadSavedCart,
@@ -46,6 +45,9 @@ import {
   clearQrSessionSnapshot,
   reconcileQrSessionSnapshot,
   snapshotTablePaid,
+  withServerOrderTotal,
+  withServerOrderStatus,
+  payableTableTotal,
 } from '../lib/qrSession'
 import {
   makeServerPaidHandler,
@@ -150,7 +152,6 @@ export default function QrMenuPage({ token }: Props) {
   }, [lang])
   // Doar cel mai nou refetch al meniului scrie starea (mig 313, lib/menuRefresh).
   const menuGateRef = useRef(createLatestGate())
-  const [happyHour, setHappyHour] = useState<HappyHourRule[]>([])
   const [activeCatId, setActiveCatId] = useState<string | null>(null)
   const [resolving, setResolving] = useState(true)
   const [invalid, setInvalid] = useState(false)
@@ -269,6 +270,28 @@ export default function QrMenuPage({ token }: Props) {
   // iar felul vine din `table_payments.kind`, nu din URL (mig 312).
   const onServerPaid = makeServerPaidHandler(markTablePaidLocally)
 
+  // Totalul unei comenzi trimise, CONFIRMAT de server (lotul C8b): create_order
+  // întoarce suma DINAINTEA reducerii, iar Happy Hour se aplică la COMMIT (mig
+  // 077); la fel o editare de ospătar sau o reducere manuală. Numărul serverului
+  // înlocuiește totalul din listă — de acolo citesc butonul „Plătește masa”,
+  // „La bucătărie”, baza bacșișului și snapshot-ul. Nimic nu se recalculează
+  // aici: OrderTracker/ActiveOrdersBanner raportează ce a spus serverul.
+  function applyServerTotal(orderId: string, total: number): void {
+    setPreviousOrders((prev) => withServerOrderTotal(prev, orderId, total))
+    setConfirmation((prev) =>
+      prev == null ? prev : (withServerOrderTotal([prev], orderId, total)[0] ?? prev),
+    )
+  }
+
+  // Statusul unei runde trimise, CONFIRMAT de server (a doua recenzie a lotului
+  // C8b). Doar ActiveOrdersBanner îl raportează, iar bannerul poll-uiește numai
+  // `previousOrders` (pe ecranul de urmărire nu e montat). Din listă,
+  // payableTableTotal scoate rundele anulate / încasate la casă; o rundă
+  // `closed` (Planurile 1–2) rămâne — închisă nu înseamnă plătită.
+  function applyServerStatus(orderId: string, status: OrderStatus): void {
+    setPreviousOrders((prev) => withServerOrderStatus(prev, orderId, status))
+  }
+
   // RESID-14: o scanare = un rând. `loadQr` se re-execută la schimbarea
   // token-ului, iar sub StrictMode efectul rulează de DOUĂ ori la montare —
   // fără guard, fiecare scanare ar fi numărată dublu, adică exact metrica de
@@ -331,12 +354,7 @@ export default function QrMenuPage({ token }: Props) {
             if (!cancelled) setOnlinePayEnabled(enabled)
           })
           .catch(() => {})
-        // Happy Hour activ — non-blocking; meniul se afișează chiar dacă pică.
-        void fetchActiveHappyHour(result.restaurant.id)
-          .then((rules) => {
-            if (!cancelled) setHappyHour(rules)
-          })
-          .catch(() => {})
+        // Happy Hour: useHappyHourNow (pe localul din `ctx`, mai jos).
         // Meniul e deja în răspunsul compus; doar pe forma neașteptată
         // (menu null de la un RPC vechi) cădem pe fetch-ul separat.
         const menuPromise =
@@ -400,6 +418,13 @@ export default function QrMenuPage({ token }: Props) {
     }
   }, [menuRestaurantId, toast])
   useMenuVersionRefetch(menuRestaurantId, refreshMenu)
+
+  // Happy Hour activ ACUM (lotul C8b, a treia recenzie): re-citit la
+  // deschiderea coșului, la revenirea în tab și, cât sunt reguli active, la
+  // fiecare minut — nu doar la scanare. `happyHour` = bannerul, cardurile și
+  // nota din ProductSheet; `cartHappyHour` = DOAR regulile re-confirmate după
+  // deschiderea coșului (în zbor / picat → fără notă lângă „Trimite comanda”).
+  const { rules: happyHour, cartRules: cartHappyHour } = useHappyHourNow(menuRestaurantId, showCart)
 
   // Ultima adăugare, anunțată de regiunea role="status" (ux-guest-12): fără
   // ea, adăugarea în coș nu era confirmată deloc pentru cititorul de ecran.
@@ -909,6 +934,7 @@ export default function QrMenuPage({ token }: Props) {
         currency={menuCurrency}
         lang={lang}
         hideBranding={resolveHideBranding(ctx?.restaurant.theme_settings)}
+        onServerTotal={applyServerTotal}
       />
     )
   }
@@ -951,6 +977,13 @@ export default function QrMenuPage({ token }: Props) {
             sessionId={sessionId}
             currency={menuCurrency}
             lang={lang}
+            onServerTotal={applyServerTotal}
+            // Rundă anulată / încasată la casă → iese din „Plătește masa” și
+            // din baza bacșișului (payableTableTotal); una închisă rămâne.
+            onServerStatus={applyServerStatus}
+            // Coșul poartă „Plătește masa”: la deschidere, totalurile se
+            // reîmprospătează imediat (și cele `served`, unde cade reducerea).
+            billOpen={showCart}
             onAddMore={() => {
               /* user is already in menu */
             }}
@@ -1389,7 +1422,8 @@ export default function QrMenuPage({ token }: Props) {
       )}
 
       {/* Sheet bacșiș la „Cere nota" (E1, mig 223): intenția clientului — nu plată.
-          Procente pe totalul comenzilor din sesiune; fără total cunoscut → sume fixe. */}
+          Procente pe suma rundelor încă de plată (payableTableTotal, aceeași ca
+          pe „Plătește masa”); fără sumă cunoscută → sume fixe. */}
       {showTipSheet && ctx && (
         <div
           onClick={() => setShowTipSheet(false)}
@@ -1460,7 +1494,11 @@ export default function QrMenuPage({ token }: Props) {
               {T(lang, 'tip_subtitle')}
             </div>
             {(() => {
-              const base = previousOrders.reduce((sum, o) => sum + o.total, 0)
+              // Aceeași bază ca „Plătește masa” / „Cere nota”: rundele încă
+              // datorate (payableTableTotal — fără cele anulate, încasate la casă
+              // sau plătite online), nu tot ce s-a comandat. O rundă închisă pe
+              // Planurile 1–2 se plătește tot la casă, deci rămâne în bază.
+              const base = payableTableTotal(previousOrders, paidOrderIds)
               // Plafonul serverului (mig 223) e 2000 — peste el, RPC-ul aruncă
               // TĂCUT bacșișul (v_tip=null) și confirmă ok. Clamp-uim aici ca
               // pe note mari (sau monede slabe) preset-ul de 15% să rămână valid.
@@ -1972,14 +2010,27 @@ export default function QrMenuPage({ token }: Props) {
               announceAdded(item.product_name_snapshot)
             }}
             sentOrders={previousOrders}
+            // Doar nota „se aplică la trimitere” — fără nicio sumă în client —
+            // și doar pe regulile RE-citite la deschiderea coșului: cele de la
+            // scanare pot fi ale unui Happy Hour deja încheiat.
+            happyHour={cartHappyHour}
             // „Plătește masa": cu modulul de plăți online activ + sesiune → plata
             // din telefon (PayTableSheet, suma se recalculează pe server); altfel
             // fallback-ul istoric = cere nota (request-bill nu trimite coșul).
-            // Afișăm strict totalul comandat, ca suma de pe buton să corespundă
-            // cu ce se facturează (regula de aur).
-            tableTotal={previousOrders
-              .filter((o) => !paidOrderIds.has(o.id))
-              .reduce((s, o) => s + o.total, 0)}
+            // Totalurile din listă sunt cele CONFIRMATE de server după trimitere
+            // (applyServerTotal, lotul C8b — Happy Hour, editări, reduceri), ca
+            // suma de pe buton să corespundă cu ce se încasează (regula de aur).
+            // ActiveOrdersBanner le urmărește până la paid/cancelled/closed —
+            // și pe `served`, unde cade de obicei reducerea de la notă — plus o
+            // reîmprospătare la deschiderea coșului (billOpen). Rundele care nu
+            // se mai datorează — anulate, încasate la casă (statusul raportat de
+            // banner) sau plătite online — nu intră în sumă (payableTableTotal).
+            // O rundă închisă (Planurile 1–2) rămâne: se plătește la casă, iar
+            // pe Planul 3, singurul cu plată online, `closed` nu există (mig
+            // 263/264). NU se văd din client rundele cu plăți PARȚIALE
+            // (order_payments): acolo butonul poate arăta mai mult;
+            // PayTableSheet arată suma serverului.
+            tableTotal={payableTableTotal(previousOrders, paidOrderIds)}
             onPayTable={
               previousOrders.length > 0
                 ? onlinePayEnabled && sessionId != null
