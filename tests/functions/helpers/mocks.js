@@ -89,6 +89,8 @@ const CHAIN_METHODS = [
   'lte',
   // automation-cron (scanarea stripe_events blocate, founder-alert.test.js).
   'lt',
+  // automation-cron: rapoartele deja puse în coadă (`dedup_key like`, intl-canary.test.js).
+  'like',
   'abortSignal',
   // send-invite / stripe-connect (testele de origine din app-url-callsites).
   'delete',

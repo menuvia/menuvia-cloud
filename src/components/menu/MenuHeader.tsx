@@ -93,7 +93,7 @@ export interface MenuHeaderProps {
   uiLang?: string
 }
 
-// ── LangSwitcher — pastile compacte flag+cod pentru schimbarea limbii ──
+// ── LangSwitcher — pastile compacte cu codul limbii, pentru schimbarea ei ──
 // Româna e mereu prima (baza). Pastila activă e evidențiată cu accentul
 // temei. Țintă de atingere ≥44px (a11y). Fără librării — doar butoane.
 // Exportat ca să fie reutilizat pe suprafețe care nu folosesc MenuHeader
@@ -156,8 +156,9 @@ export function LangSwitcher({
               ...labelStyle,
               display: 'inline-flex',
               alignItems: 'center',
-              gap: SPACE_1,
+              justifyContent: 'center',
               minHeight: 44,
+              minWidth: 44,
               padding: `${SPACE_1}px ${SPACE_3}px`,
               borderRadius: 100,
               cursor: 'pointer',
@@ -168,9 +169,6 @@ export function LangSwitcher({
               border: `1px solid ${active ? accent : PUB.border}`,
             }}
           >
-            <span aria-hidden style={{ fontSize: 15 }}>
-              {l.flag}
-            </span>
             <span>{l.code.toUpperCase()}</span>
           </button>
         )

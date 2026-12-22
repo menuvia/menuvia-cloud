@@ -14,9 +14,27 @@ const center: CSSProperties = {
   fontFamily: 'DM Sans, system-ui, sans-serif',
 }
 const spinKeyframes = `@keyframes mvia-spin{to{transform:rotate(360deg)}}`
-// Pictograma ⚠️ a ecranelor de eroare: un caracter, nu text de tradus. Scrisă
-// ca entitate JSX, scanerul SK5 o număra drept text vizibil (lotul L4d).
-const WARNING_SIGN = '\u26a0\ufe0f'
+// Triunghiul ecranelor de eroare, desenat AICI: fișierul e în chunk-ul de
+// intrare al fiecărei scanări QR, deci nu importă setul `ui/Icon`. Decorativ
+// (aria-hidden) — ce s-a întâmplat scrie în textul de sub el.
+function WarningGlyph({ size }: { size: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={D.gold}
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ display: 'block', margin: '0 auto' }}
+    >
+      <path d="M12 4 2.5 20h19L12 4ZM12 10v4M12 17.5h.01" />
+    </svg>
+  )
+}
 
 export function PageSpinner({ label }: { label?: string }) {
   // Fallback-ul de Suspense al paginilor leneșe, deci și al meniului QR: în
@@ -85,7 +103,9 @@ export function QueryError({
   const { lang, fallback } = useChrome()
   return (
     <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-      <div style={{ fontSize: 28, marginBottom: 8 }}>{WARNING_SIGN}</div>
+      <div style={{ marginBottom: 8 }}>
+        <WarningGlyph size={32} />
+      </div>
       <div style={{ color: D.t2, fontSize: 14, lineHeight: 1.6, marginBottom: 16 }}>{message}</div>
       {onRetry && (
         <button
@@ -129,7 +149,6 @@ export function ConfigError() {
           textAlign: 'center',
         }}
       >
-        <div style={{ fontSize: 40, marginBottom: 16 }}>&#x1f527;</div>
         <h1
           style={{
             fontFamily: 'Georgia, serif',
@@ -208,7 +227,9 @@ export class ErrorBoundary extends Component<EBProps, EBState> {
       return (
         <div style={center} lang={lang}>
           <div style={{ textAlign: 'center', maxWidth: 480 }}>
-            <div style={{ fontSize: 40, marginBottom: 12 }}>{WARNING_SIGN}</div>
+            <div style={{ marginBottom: 12 }}>
+              <WarningGlyph size={44} />
+            </div>
             <div
               style={{ color: D.red, fontFamily: 'Georgia, serif', fontSize: 20, marginBottom: 8 }}
             >

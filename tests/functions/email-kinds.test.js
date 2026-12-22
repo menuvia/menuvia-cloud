@@ -516,7 +516,7 @@ describe('EK6: cablajul real prin handler', () => {
     }
     const res = await handler({})
     assert.equal(res.statusCode, 200, res.body)
-    assert.deepEqual(JSON.parse(res.body), { processed: 1, sent: 1, failed: 0, authFailures: 0, released: 0 })
+    assert.deepEqual(JSON.parse(res.body), { processed: 1, sent: 1, failed: 0, authFailures: 0, released: 0, expired: 0 })
     assert.equal(resend.length, 1)
     assert.deepEqual(resend[0].body.to, ['agent@x.test'])
     assert.match(resend[0].body.subject, /Bistro Ana/)
@@ -563,7 +563,7 @@ describe('EK6: cablajul real prin handler', () => {
         console.error = savedErr
       }
       assert.equal(res.statusCode, 200, res.body)
-      assert.deepEqual(JSON.parse(res.body), { processed: 3, sent: 0, failed: 0, authFailures: 1, released: 3 })
+      assert.deepEqual(JSON.parse(res.body), { processed: 3, sent: 0, failed: 0, authFailures: 1, released: 3, expired: 0 })
       assert.equal(resend.length, 1, 'după primul 401/403 nu se mai cheamă Resend pentru restul lotului')
       assert.deepEqual(updates.map((u) => u.id).sort(), ['e1', 'e2', 'e3'])
       for (const u of updates) {
@@ -583,7 +583,7 @@ describe('EK6: cablajul real prin handler', () => {
       const updates = claimRows(2)
       resendStatus = st
       const res = await handler({})
-      assert.deepEqual(JSON.parse(res.body), { processed: 2, sent: 0, failed: 2, authFailures: 0, released: 0 })
+      assert.deepEqual(JSON.parse(res.body), { processed: 2, sent: 0, failed: 2, authFailures: 0, released: 0, expired: 0 })
       assert.equal(resend.length, 2, 'o eroare de destinatar NU oprește lotul')
       for (const u of updates) {
         assert.equal(u.status, 'failed')

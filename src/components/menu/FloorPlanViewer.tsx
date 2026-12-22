@@ -15,6 +15,7 @@ import {
 } from '../../lib/floorPlan'
 import { T } from '../../lib/publicMenuStrings'
 import { Tf } from '../../lib/guestI18n'
+import { Icon, type IconName } from '../ui/Icon'
 
 interface PubColors {
   bg: string
@@ -49,15 +50,17 @@ const WALL_COLOR: Record<WallType, string> = {
   door: '#9B72CF',
 }
 
-// Emoji pentru decoruri — pur ilustrativ, ne-interactiv.
-const DECO_EMOJI: Record<DecoType, string> = {
-  plant: '🌿',
-  bar_counter: '🍸',
-  wc: '🚻',
-  stairs: '🪜',
-  kitchen_door: '👨‍🍳',
-  entrance: '🚪',
+// Pictograma decorurilor — pur ilustrativă, ne-interactivă.
+const DECO_ICON: Record<DecoType, IconName> = {
+  plant: 'leaf',
+  bar_counter: 'glass',
+  wc: 'restroom',
+  stairs: 'stairs',
+  kitchen_door: 'chefHat',
+  entrance: 'door',
 }
+// Cât din pătratul decorului ocupă pictograma.
+const DECO_ICON_RATIO = 0.85
 
 // Starea vizuală/logică a unei mese randate.
 type TableState = 'available' | 'occupied' | 'neutral'
@@ -159,20 +162,24 @@ export default function FloorPlanViewer({
         ))}
 
         {/* Decoruri: doar marcaj ilustrativ, ne-interactiv */}
-        {floor.decos.map((d) => (
-          <text
-            key={d.id}
-            x={d.x + d.size / 2}
-            y={d.y + d.size / 2}
-            fontSize={d.size * 0.6}
-            textAnchor="middle"
-            dominantBaseline="central"
-            aria-hidden="true"
-            style={{ userSelect: 'none' }}
-          >
-            {DECO_EMOJI[d.type] ?? ''}
-          </text>
-        ))}
+        {floor.decos.map((d) => {
+          // Harta vine din jsonb: un tip necunoscut nu se desenează.
+          const icon = Object.prototype.hasOwnProperty.call(DECO_ICON, d.type)
+            ? DECO_ICON[d.type]
+            : null
+          if (icon === null) return null
+          const inset = (d.size * (1 - DECO_ICON_RATIO)) / 2
+          return (
+            <g key={d.id} transform={`translate(${d.x + inset} ${d.y + inset})`} aria-hidden="true">
+              <Icon
+                name={icon}
+                size={d.size * DECO_ICON_RATIO}
+                color={PUB.text2}
+                strokeWidth={1.25}
+              />
+            </g>
+          )
+        })}
 
         {/* Mese */}
         {floor.tables.map((t) => {

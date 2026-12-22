@@ -60,17 +60,18 @@ export function weekDayLabel(day: WeekDayKey, tr: SettingsTranslator): string {
 // oaspetele vede textul salvat exact când citește meniul în limba de bază
 // (QrCartSheet: `lang === baseLang`), deci un local german care pornea
 // sugestiile le arăta oaspeților germani un text românesc. Româna e textul de
-// dinainte; o limbă necunoscută cade pe română, ca `menuBaseLang`.
-export const CHECKOUT_SUGGESTION_DEFAULT_MESSAGE = '🍰 Înainte să trimiți... ai vrea ceva în plus?'
+// dinainte; o limbă necunoscută cade pe română, ca `menuBaseLang`. Fără emoji:
+// rândurile salvate cu cel vechi le recunoaște `lib/upsellMessage.ts`.
+export const CHECKOUT_SUGGESTION_DEFAULT_MESSAGE = 'Înainte să trimiți... ai vrea ceva în plus?'
 
 const CHECKOUT_SUGGESTION_DEFAULTS: Readonly<Record<string, string>> = {
   ro: CHECKOUT_SUGGESTION_DEFAULT_MESSAGE,
-  en: '🍰 Before you send… would you like anything else?',
-  de: '🍰 Bevor du bestellst … darf es noch etwas sein?',
-  fr: '🍰 Avant d’envoyer… envie d’autre chose ?',
-  it: '🍰 Prima di inviare… vuoi qualcos’altro?',
-  hu: '🍰 Mielőtt elküldöd… kérsz még valamit?',
-  es: '🍰 Antes de enviar… ¿quieres algo más?',
+  en: 'Before you send… would you like anything else?',
+  de: 'Bevor du bestellst … darf es noch etwas sein?',
+  fr: 'Avant d’envoyer… envie d’autre chose ?',
+  it: 'Prima di inviare… vuoi qualcos’altro?',
+  hu: 'Mielőtt elküldöd… kérsz még valamit?',
+  es: 'Antes de enviar… ¿quieres algo más?',
 }
 
 export function checkoutSuggestionDefaultMessage(baseLang: string): string {

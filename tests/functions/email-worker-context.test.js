@@ -37,7 +37,7 @@
 // Rulează în jobul „Bridge tests" (vitest nu vede tests/functions).
 'use strict'
 
-const { describe, it, beforeEach, afterEach } = require('node:test')
+const { describe, it, beforeEach, afterEach, mock } = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
@@ -219,6 +219,9 @@ describe('EW5/EW6: prin handler', () => {
   let savedFetch
   let resend
   beforeEach(() => {
+    // Rezervările din fixturi sunt în noiembrie 2026: cu ceasul mașinii, worker-ul
+    // le-ar închide ca expirate (lib/emailExpiry.js). Momentul e cel al fixturilor.
+    mock.timers.enable({ apis: ['Date'], now: NOW })
     for (const k of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'APP_URL']) saved[k] = process.env[k]
     Object.assign(process.env, { SUPABASE_URL: 'https://sb.example', SUPABASE_SERVICE_ROLE_KEY: 'service', RESEND_API_KEY: 're_test' })
     savedFetch = global.fetch
@@ -229,6 +232,7 @@ describe('EW5/EW6: prin handler', () => {
     }
   })
   afterEach(() => {
+    mock.timers.reset()
     for (const k of Object.keys(saved)) {
       if (saved[k] === undefined) delete process.env[k]
       else process.env[k] = saved[k]

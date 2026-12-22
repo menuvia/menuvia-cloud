@@ -13,6 +13,7 @@ import PaymentConfirmedScreen from './PaymentConfirmedScreen'
 import { T, type PublicMenuStringKey } from '../lib/publicMenuStrings'
 import OrderClosedScreen from './OrderClosedScreen'
 import { legibleOn, readableTextOn } from '../lib/themes'
+import { Icon } from './ui/Icon'
 
 // Ritmul polling-ului (perf-guest-11): 5 s cât comanda se mișcă prin bucătărie
 // (new → ready), 20 s pe `served` — după servire mai urmează doar închiderea
@@ -237,7 +238,22 @@ function OrderTracker({
         overflowY: 'auto',
       }}
     >
-      <div style={{ fontSize: 40, marginBottom: 8 }}>✅</div>
+      <div
+        style={{
+          width: 52,
+          height: 52,
+          flexShrink: 0,
+          borderRadius: '50%',
+          background: accent,
+          color: onAccent,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: 12,
+        }}
+      >
+        <Icon name="check" size={28} strokeWidth={2.4} />
+      </div>
       <div
         style={{
           fontFamily: 'Fraunces, Georgia, serif',
@@ -555,7 +571,7 @@ function ActiveOrdersBanner({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 16 }}>🧾</span>
+          <Icon name="receipt" size={20} strokeWidth={1.5} color={PUB.muted} />
           <div>
             <span
               style={{

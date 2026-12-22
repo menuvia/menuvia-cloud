@@ -535,7 +535,7 @@ function ProductSheet({
                         title: T(lang, 'add_extras'),
                         items: product.extras.map((e) => ({
                           id: e.id,
-                          label: e.emoji ? `${e.emoji} ${e.name}` : e.name,
+                          label: e.name,
                           delta: Number(e.price),
                         })),
                       },
@@ -851,7 +851,6 @@ function ProductSheet({
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {extra.emoji && <span style={{ marginRight: 6 }}>{extra.emoji}</span>}
                             {extra.name}
                           </span>
                         </div>
