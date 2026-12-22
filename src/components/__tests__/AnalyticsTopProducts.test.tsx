@@ -5,8 +5,8 @@
 //          perioadei (30 de zile implicit), sortat pe venit; `v_product_
 //          performance` (tot istoricul, comenzi deschise incluse) NU se mai
 //          citește; subtitlul arată perioada. „Bon mediu” = `avg_ticket` din
-//          `get_average_ticket` (51.60), NU venit / toate comenzile create
-//          (200 / 4 = 50.00 — formula veche, care număra și comenzile
+//          `get_average_ticket` (51,60), NU venit / toate comenzile create
+//          (200 / 4 = 50,00 — formula veche, care număra și comenzile
 //          deschise). Mutațiile care pică: formula veche readusă; topul lăsat
 //          pe view.
 //   C6CA2  bază fără mig 338 (PGRST202 pe ambele): rezerva pe view (cu
@@ -14,7 +14,7 @@
 //          comenzile plătite — fără ecran de eroare. Mutația care pică:
 //          rezerva ștearsă (eroarea urcă).
 //   C6CA3  un produs fără bani pe rând (`revenue` NULL) se afișează „—”, nu
-//          „0 lei”. Mutația care pică: `Number(p.revenue)`.
+//          „0,00 lei”. Mutația care pică: `Number(p.revenue)`.
 //   C6CA4  o eroare reală pe RPC-ul topului → ecranul de eroare. Mutația care
 //          pică: `catch → null` pe orice eroare.
 //   C6CA5  zilele (v_daily_orders, pe created_at) GOALE, dar topul și bonul
@@ -89,7 +89,7 @@ const tab = () => (
 beforeEach(() => {
   h.calls.length = 0
   h.reply = {
-    // 4 comenzi create (2 deschise), 200 lei încasați: formula veche dădea 50.00.
+    // 4 comenzi create (2 deschise), 200 lei încasați: formula veche dădea 50,00.
     v_daily_orders: {
       data: [{ day: '2026-11-15', total_orders: 4, revenue: 200, qr_orders: 1, cash_revenue: 200 }],
       error: null,
@@ -141,8 +141,8 @@ describe('Statistici — top produse și bon mediu din sursa unică', () => {
 
     const avg = h.calls.filter((c) => c.kind === 'rpc' && c.name === 'get_average_ticket')
     expect(avg[0]?.args).toMatchObject({ p_from: '2026-10-17', p_to: '2026-11-15' })
-    expect(screen.getByText('51.60 lei')).toBeInTheDocument()
-    expect(screen.queryByText('50.00 lei')).toBeNull()
+    expect(screen.getByText('51,60 lei')).toBeInTheDocument()
+    expect(screen.queryByText('50,00 lei')).toBeNull()
   })
 
   it('C6CA2: bază fără mig 338 — rezerva pe view și pe comenzile plătite', async () => {
@@ -153,15 +153,15 @@ describe('Statistici — top produse și bon mediu din sursa unică', () => {
     expect(screen.queryByRole('button', { name: /Reîncearcă/ })).toBeNull()
     expect(container.textContent).toContain('Top produse · total istoric')
     // Aceeași definiție, calculată din comenzile plătite: 103,20 / 2.
-    expect(screen.getByText('51.60 lei')).toBeInTheDocument()
+    expect(screen.getByText('51,60 lei')).toBeInTheDocument()
     expect(h.calls.some((c) => c.kind === 'from' && c.name === 'orders')).toBe(true)
   })
 
-  it('C6CA3: un rând fără bani se afișează „—”, nu „0 lei”', async () => {
+  it('C6CA3: un rând fără bani se afișează „—”, nu „0,00 lei”', async () => {
     render(tab())
     expect(await screen.findByText('Vin pahar')).toBeInTheDocument()
-    expect(screen.getByText('64 lei')).toBeInTheDocument()
-    expect(screen.queryByText('0 lei')).toBeNull()
+    expect(screen.getByText('64,20 lei')).toBeInTheDocument()
+    expect(screen.queryByText('0,00 lei')).toBeNull()
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1)
   })
 
@@ -176,7 +176,7 @@ describe('Statistici — top produse și bon mediu din sursa unică', () => {
     h.reply.v_daily_orders = { data: [], error: null }
     render(tab())
     expect(await screen.findByText('Pizza')).toBeInTheDocument()
-    expect(screen.getByText('51.60 lei')).toBeInTheDocument()
+    expect(screen.getByText('51,60 lei')).toBeInTheDocument()
     expect(screen.queryByText('Nicio comandă în perioada selectată')).toBeNull()
   })
 

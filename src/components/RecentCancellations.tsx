@@ -36,7 +36,7 @@ interface Props {
 
 /** Panoul „Anulate recent”: cine a anulat, când și de ce; nimic cât lista e necunoscută. */
 export default function RecentCancellations({ restaurantId, refreshKey = '', timeZone, style }: Props) {
-  const { t } = useT(ordersNs)
+  const { t, fmt } = useT(ordersNs)
   const [rows, setRows] = useState<RecentCancellation[] | null>(null)
   const [open, setOpen] = useState(false)
 
@@ -134,7 +134,7 @@ export default function RecentCancellations({ restaurantId, refreshKey = '', tim
                   {t('recentCancel_head', {
                     id: r.order_id.slice(-6).toUpperCase(),
                     table: r.table_name ? t('tableLabel', { table: r.table_name }) : t('noTable'),
-                    amount: r.total.toFixed(2),
+                    amount: fmt.amount(r.total),
                     time: formatTimeInZone(r.cancelled_at, timeZone),
                   })}
                 </div>

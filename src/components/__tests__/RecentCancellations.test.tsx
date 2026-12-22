@@ -134,8 +134,8 @@ describe('RecentCancellations', () => {
       'Anulată (autor necunoscut) · greșeală de introducere',
     ])
     // Antetul: id scurt, masa, suma și ora în fusul localului (10:30Z = 12:30).
-    expect(screen.getByText('#00ABC1 · Masa 4 · 45.00 lei · 12:30')).toBeInTheDocument()
-    expect(screen.getByText(/#00ABC2 · Fără masă · 12\.50 lei/)).toBeInTheDocument()
+    expect(screen.getByText('#00ABC1 · Masa 4 · 45,00 lei · 12:30')).toBeInTheDocument()
+    expect(screen.getByText(/#00ABC2 · Fără masă · 12,50 lei/)).toBeInTheDocument()
     expect(screen.queryByText(/null/)).toBeNull()
   })
 

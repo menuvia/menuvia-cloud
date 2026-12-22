@@ -294,7 +294,7 @@ describe('QrCartSheet — nota Happy Hour din coș (lotul C8b)', () => {
   it('HHN1 regulă pe categoria liniei → nota apare, totalul rămâne prețul întreg', () => {
     renderSheet({ cart, categories, happyHour: [rule({})] })
     expect(screen.getByTestId('qc-hh-note')).toHaveTextContent(/Happy Hour se aplică automat/i)
-    expect(screen.getByRole('button', { name: /trimite comanda · 10\.00 lei/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /trimite comanda · 10,00 lei/i })).toBeEnabled()
   })
 
   it('HHN2 regulă pe altă categorie → fără notă', () => {
