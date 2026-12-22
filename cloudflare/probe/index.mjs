@@ -20,10 +20,7 @@ const worker = dispatch.createWorker({ registry })
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
-    if (!url.pathname.startsWith(PREFIX)) {
-      // Controlul probei de deconectare: ce s-ar întâmpla fără `waitUntil`.
-      return worker.fetch(request, env, request.headers.has('x-probe-no-wait') ? undefined : ctx)
-    }
+    if (!url.pathname.startsWith(PREFIX)) return worker.fetch(request, env, ctx)
 
     const name = url.pathname.slice(PREFIX.length)
     if (!Object.hasOwn(checks, name)) return Response.json({ error: 'verificare necunoscută' }, { status: 404 })

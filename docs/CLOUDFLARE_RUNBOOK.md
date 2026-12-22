@@ -219,6 +219,33 @@ trimiterile duble.
 Workflow-ul **Cloudflare Worker** pornește Worker-ul în runtime-ul Cloudflare local, la
 orice schimbare a funcțiilor, și îl verifică prin `cloudflare/probe/run.mjs`.
 
+**Dovedit acolo:** toate cele 23 de funcții se încarcă; `/health` complet, cu baza;
+semnătura webhook-ului Stripe (bună și stricată); apelurile Stripe pe contul conectat;
+citirea cheilor AI criptate de pe Netlify; protecția adreselor AI ale clienților;
+datele și orele în toate limbile, identice cu Node; construirea notificărilor push;
+fiecare cron pornește funcția lui și numai pe ea; corpurile peste 6 MB primesc 413. Nu
+a apărut niciun blocaj pentru comutare.
+
+**Nedovedit, fiindcă cere contul real.** De verificat la pasul 8 sau în primele zile:
+
+- cron-urile chiar pornesc singure la minutele lor (local se declanșează de mână);
+- o funcție merge până la capăt și când apelantul închide conexiunea (Supabase
+  renunță după câteva secunde). E prevăzut în cod, dar serverul local nu transmite
+  închiderea mai departe, deci proba n-ar dovedi nimic;
+- Resend, Oblio, SMSO, Slack, furnizorii AI și Supabase Storage acceptă cereri de pe
+  adresele Cloudflare;
+- o notificare push ajunge pe un telefon (local e doar construită, nu și trimisă);
+- o generare de imagine de 60 de secunde, din browser;
+- un corp mult peste 6 MB primește 413 și pe rețeaua reală (local, proxy-ul de test
+  pierde răspunsul; la limită merge);
+- revenirea automată din workflow-ul de publicare.
+
+**Capcană cunoscută, neblocantă:** un fișier din `/assets/` care nu mai există
+răspunde cu pagina aplicației și cu permisiunea de a fi păstrată un an. După o
+revenire la o versiune veche, un browser care ceruse între timp un fișier de atunci
+poate rămâne cu răspunsul greșit până își golește memoria. Se poate închide trecând
+`/assets/*` prin Worker, cu prețul unei rulări la fiecare fișier.
+
 
 ## 14. Diferențe față de Netlify
 
