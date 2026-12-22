@@ -7,7 +7,9 @@
 //   1. Claim până la 5 facturi din coadă (skip-locked atomic via RPC)
 //   2. Pentru fiecare: autentificare Oblio → POST /api/docs/invoice
 //   3. Pe succes: mark_issued cu series + number + link PDF
-//   4. Pe eșec: mark_failed, retry până la 3 ori cu backoff
+//   4. Pe eșec înainte de POST sau pe un refuz explicit al Oblio: mark_failed,
+//      retry până la 3 ori cu backoff. Pe ORICE alt eșec de la POST încolo:
+//      mark_ambiguous (terminal, fără retry automat) — vezi provesNotCreated
 //
 // Oblio API docs: https://www.oblio.eu/api
 //   Auth: POST /api/authorize/token cu {client_id: api_email, client_secret: api_secret}
@@ -40,6 +42,51 @@ async function fetchWithTimeout(url, options) {
   }
 }
 
+// ── Ce DOVEDEȘTE că factura nu s-a creat ──────────────────────
+// Un POST reluat automat peste o factură deja creată = DUPLICAT fiscal real (Oblio
+// nu deduplică pe internalNote). De aceea, de la POST încolo, singurul eșec care se
+// reia singur e un RĂSPUNS de la Oblio care dovedește refuzul; restul e ambiguu.
+// Regula nu se uită la TEXTUL erorii: mesajele de rețea diferă între runtime-uri
+// (undici/Node, workerd), iar unul necunoscut era luat drept eșec clar și reluat.
+
+// Eroarea unui răspuns HTTP primit ÎNTREG de la Oblio. `refused` = răspunsul
+// dovedește că factura nu s-a creat. Orice altă eroare (abort, timeout, conexiune
+// căzută, corp necitit) nu e de tipul ăsta, deci nu poate trece drept refuz.
+class OblioResponseError extends Error {
+  constructor(message, { httpStatus, refused }) {
+    super(message)
+    this.name = 'OblioResponseError'
+    this.httpStatus = httpStatus
+    this.refused = refused
+  }
+}
+
+// 4xx = cererea a fost respinsă, nu executată (validare, credențiale, limită de rată).
+// 408 e excepția: spune că serverul a renunțat să aștepte, nu că n-a făcut nimic.
+const isRefusalCode = (code) => code >= 400 && code < 500 && code !== 408
+
+/**
+ * Decide dacă un răspuns nereușit al Oblio dovedește că factura NU s-a creat.
+ *   - 4xx → da (refuz), fie ca status HTTP, fie ca `status` în JSON-ul unui 2xx;
+ *   - 5xx → NU: serverul a căzut în timpul lucrului sau un proxy a renunțat să
+ *     aștepte (502/504), iar documentul putea fi deja salvat;
+ *   - 2xx fără număr de factură (corp gol, HTML, JSON trunchiat, „Success" fără
+ *     date) → NU: cererea a fost acceptată, doar confirmarea lipsește;
+ *   - răspuns care se contrazice (număr de factură prezent, HTTP și JSON cu
+ *     verdicte diferite) sau venit după o redirectare (statusul e al altei cereri,
+ *     nu al POST-ului) → NU.
+ * @param {{ok: boolean, status: number, redirected?: boolean}} res răspunsul HTTP
+ * @param {unknown} data corpul interpretat ca JSON
+ * @param {boolean} hasNumber corpul poartă un număr de factură
+ * @returns {boolean}
+ */
+function provesNotCreated(res, data, hasNumber) {
+  if (hasNumber || res.redirected) return false
+  const inBody = data?.status == null ? NaN : Number(data.status)
+  if (res.ok) return isRefusalCode(inBody)
+  return isRefusalCode(res.status) && (!Number.isFinite(inBody) || isRefusalCode(inBody))
+}
+
 exports.handler = async () => {
   const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -64,7 +111,7 @@ exports.handler = async () => {
 
   for (const inv of queued) {
     // Faza contează pentru clasificarea eșecului: DOAR erorile de la POST încolo
-    // (factura POATE fi creată la Oblio) sunt „ambigue"/terminale. Erorile de
+    // (factura POATE fi creată la Oblio) pot fi „ambigue"/terminale. Erorile de
     // dinainte de POST (auth token, fetch order/linii) NU pot lăsa o factură la
     // Oblio → sunt SIGUR retryabile (nu bloca facturi legitime pe un blip de rețea).
     let postAttempted = false
@@ -114,21 +161,15 @@ exports.handler = async () => {
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err)
       // Rezultat AMBIGUU: factura POATE fi deja creată la Oblio, iar un retry
-      // automat ar produce un DUPLICAT fiscal. Ambiguu DOAR când:
+      // automat ar produce un DUPLICAT fiscal. Se decide pe STRUCTURĂ, nu pe text:
       //   (a) factura a fost emisă dar înregistrarea a eșuat (err.oblioIssued), SAU
-      //   (b) POST-ul a fost atins ȘI eroarea e de tip abort/rețea/socket (inclusiv
-      //       undici „terminated"/UND_ERR mid-response, care ratau regex-ul vechi
-      //       → erau tratate ca eșec clar → requeue → DUPLICAT).
-      // O eroare 4xx de la Oblio (factura sigur NU s-a creat) NU prinde regex-ul →
-      // rămâne retry auto sigur. Erorile DINAINTE de POST (postAttempted=false) nu
-      // sunt niciodată ambigue → retry sigur.
-      const ambiguous =
-        err?.oblioIssued === true ||
-        (postAttempted &&
-          (err?.name === 'AbortError' ||
-            /aborted|timeout|terminated|socket|other side closed|network|fetch failed|ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR/i.test(
-              errMsg,
-            )))
+      //   (b) POST-ul a fost atins ȘI eroarea nu e un refuz dovedit al Oblio
+      //       (OblioResponseError cu refused=true, vezi provesNotCreated). O eroare
+      //       necunoscută cade deci pe partea sigură: verificare manuală.
+      // Erorile DINAINTE de POST (postAttempted=false) nu sunt niciodată ambigue →
+      // retry sigur.
+      const refused = err instanceof OblioResponseError && err.refused === true
+      const ambiguous = err?.oblioIssued === true || (postAttempted && !refused)
       const storedErr = ambiguous
         ? `POSIBIL DUPLICAT — verifică în Oblio (order:${inv.order_id}) înainte de retry. Cauză: ${errMsg}`
         : errMsg
@@ -514,11 +555,14 @@ async function postOblioInvoice(payload, token, testMode) {
   // (care marca greșit mesaje gen „No errors"). Cerem: HTTP ok + status 200 (dacă
   // e prezent) + un NUMĂR de factură real în data.data — altfel un răspuns ambiguu
   // putea fi marcat `issued` cu number gol.
-  const httpOk = res.ok && (data.status == null || Number(data.status) === 200)
+  const httpOk = res.ok && (data?.status == null || Number(data.status) === 200)
   const invoiceNumber = data?.data?.number
   const hasNumber = invoiceNumber != null && String(invoiceNumber).trim().length > 0
   if (!httpOk || !hasNumber) {
-    throw new Error(`Oblio invoice ${res.status}: ${data.statusMessage || text.slice(0, 200)}`)
+    throw new OblioResponseError(
+      `Oblio invoice ${res.status}: ${data?.statusMessage || text.slice(0, 200)}`,
+      { httpStatus: res.status, refused: provesNotCreated(res, data, hasNumber) },
+    )
   }
 
   // Successful response: { status: 200, statusMessage: 'Success', data: { seriesName, number, link, ... } }
