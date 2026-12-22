@@ -94,6 +94,26 @@ const ro = {
   ing_min: '/ min {amount}',
   ing_costPerUnit: '{amount} lei / {unit}',
   ing_adjust: 'Ajustează stoc',
+  // ── Căutare / filtru / sortare în lista de ingrediente (lotul C4f) ──
+  ing_searchPh: 'Caută după nume sau categorie…',
+  ing_searchAria: 'Caută în ingrediente',
+  ing_filterAria: 'Ce ingrediente se arată',
+  ing_filterAll: 'Toate',
+  ing_filterLow: 'Sub minim ({n})',
+  ing_sortAria: 'Ordinea ingredientelor',
+  ing_sortName: 'Nume (A–Z)',
+  ing_sortStock: 'Stoc (crescător)',
+  ing_sortUrgent: 'Cele mai urgente',
+  // {shown} = câte se văd după căutare/filtru; {n} = total.
+  ing_countFiltered: {
+    one: '{shown} din {n} ingredient',
+    few: '{shown} din {n} ingrediente',
+    other: '{shown} din {n} de ingrediente',
+  },
+  ing_noMatchTitle: 'Niciun ingredient găsit',
+  ing_noMatchDesc: 'Schimbă căutarea sau filtrul.',
+  ing_showAll: 'Arată toate',
+  ing_lowShowOnly: 'Arată doar acestea',
 
   // ── Fișa ingredientului ──
   ingm_titleEdit: 'Editează ingredient',
