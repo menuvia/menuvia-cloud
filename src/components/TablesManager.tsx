@@ -857,6 +857,20 @@ export default function TablesManager({
 
   const handleDelete = async () => {
     if (!delId) return
+    // Dialogul a numărat deja comenzi deschise sau plăți online pe masă și spune
+    // „nu poate fi ștearsă”: nu mai trimitem ștergerea, oferim dezactivarea. Pe
+    // o bază fără mig 336 serverul NU refuză, deci DELETE-ul ar fi șters în
+    // cascadă exact plățile despre care textul spune că rămân în registru.
+    // Necunoscut (`null`) sau zero → decide serverul.
+    const known: TableDeleteBlocker[] = []
+    if (typeof delOpenOrders === 'number' && delOpenOrders > 0) known.push('open_orders')
+    if (typeof delPayments === 'number' && delPayments > 0) known.push('online_payments')
+    if (known.length > 0) {
+      const id = delId
+      setDelId(null)
+      await offerDeactivation(id, known)
+      return
+    }
     try {
       // `.select('id')`: un DELETE refuzat de RLS întoarce 0 rânduri FĂRĂ
       // eroare — fără numărare, „Masă ștearsă" apărea pe o masă care rămânea.
