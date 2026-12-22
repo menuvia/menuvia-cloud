@@ -23,6 +23,8 @@ const en: Translation<typeof ro> = {
   stat_qrRate: 'QR rate',
   chart_revenue: 'Revenue per day',
   chart_orders: 'Orders per day',
+  chart_revenueWeekly: 'Revenue per week',
+  chart_ordersWeekly: 'Orders per week',
   series_revenue: 'Revenue',
   series_orders: 'Orders',
   pie_source: 'Order source',

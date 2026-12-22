@@ -24,6 +24,8 @@ const de: Translation<typeof ro> = {
   stat_qrRate: 'QR-Anteil',
   chart_revenue: 'Umsatz pro Tag',
   chart_orders: 'Bestellungen pro Tag',
+  chart_revenueWeekly: 'Umsatz pro Woche',
+  chart_ordersWeekly: 'Bestellungen pro Woche',
   series_revenue: 'Umsatz',
   series_orders: 'Bestellungen',
   pie_source: 'Herkunft der Bestellungen',

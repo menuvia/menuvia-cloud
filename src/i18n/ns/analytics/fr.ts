@@ -25,6 +25,8 @@ const fr: Translation<typeof ro> = {
   stat_qrRate: 'Taux QR',
   chart_revenue: 'Chiffre d’affaires par jour',
   chart_orders: 'Commandes par jour',
+  chart_revenueWeekly: 'Chiffre d’affaires par semaine',
+  chart_ordersWeekly: 'Commandes par semaine',
   series_revenue: 'Chiffre d’affaires',
   series_orders: 'Commandes',
   pie_source: 'Origine des commandes',

@@ -39,6 +39,10 @@ const ro = {
   stat_qrRate: 'Rata QR',
   chart_revenue: 'Venit pe zi',
   chart_orders: 'Comenzi pe zi',
+  // Un interval ales peste 62 de zile: o bară pe săptămână (`chartSeries`),
+  // deci titlul nu mai poate spune „pe zi”. Aceleași cuvinte ca în Vânzări.
+  chart_revenueWeekly: 'Venit pe săptămână',
+  chart_ordersWeekly: 'Comenzi pe săptămână',
   // Numele seriei din tooltip-ul graficelor.
   series_revenue: 'Venit',
   series_orders: 'Comenzi',

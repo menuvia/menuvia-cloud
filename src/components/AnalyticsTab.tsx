@@ -467,7 +467,8 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   // `v_daily_orders` are rânduri doar pentru zilele cu comenzi, deci o zi
   // închisă dispărea, iar linia „Venit pe zi” trecea peste ea; acum e un 0.
   // Un interval ales mai lung de 62 de zile trece pe săptămâni, ca în Vânzări
-  // (eticheta e prima zi, cu anul când intervalul trece peste un an).
+  // (eticheta e prima zi, cu anul când intervalul trece peste un an), iar
+  // titlurile o spun (C6BP13).
   // Cheile seriilor (`day`/`orders`) sunt interne recharts, nu text.
   const dayLocale = staffLocale(uiLang)
   const series = dailyRange
@@ -634,7 +635,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
               marginTop: 4,
             }}
           >
-            {ta.t('chart_revenue')}
+            {ta.t(weekly ? 'chart_revenueWeekly' : 'chart_revenue')}
           </div>
           <div
             style={{
@@ -672,7 +673,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
 
           {/* Orders chart */}
           <div style={{ fontSize: '0.875rem', fontWeight: 600, color: D.t1, marginBottom: 10 }}>
-            {ta.t('chart_orders')}
+            {ta.t(weekly ? 'chart_ordersWeekly' : 'chart_orders')}
           </div>
           <div
             style={{

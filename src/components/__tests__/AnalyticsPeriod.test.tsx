@@ -34,6 +34,10 @@
 //          pe el. Control: cu `sessionStorage` golit, fila pornește pe 30 de
 //          zile. Mutația care pică: doar perioada păstrată (intervalul revine
 //          pe ziua de azi) sau `useState` în locul `useSessionChoice`.
+//   C6BP13 un interval peste 62 de zile are o bară pe SĂPTĂMÂNĂ (`chartSeries`,
+//          lotul C6a), iar titlurile o spun. Control: pe 30 de zile rămân „pe
+//          zi”. Mutația care pică: titlul fix „Venit pe zi” (bare săptămânale
+//          prezentate drept zile).
 // `sessionStorage` se golește înaintea fiecărui test: alegerea se păstrează pe
 // sesiune, deci „Alt interval” dintr-un test ar porni următorul pe el.
 import { Suspense } from 'react'
@@ -294,5 +298,20 @@ describe('Statistici — perioada aleasă', () => {
     render(tab(nextId()))
     await screen.findByText('Venit pe zi')
     expect(screen.getByRole('button', { name: '30 zile' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('C6BP13: peste 62 de zile graficele sunt pe săptămâni, iar titlurile o spun', async () => {
+    vi.setSystemTime(new Date('2026-11-15T08:00:00Z'))
+    render(tab(nextId()))
+    await screen.findByText('Venit pe zi')
+    expect(screen.getByText('Comenzi pe zi')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Alt interval' }))
+    await screen.findByText('Venit pe zi')
+    // 1 iulie – 15 noiembrie = 138 de zile.
+    fireEvent.change(screen.getByLabelText('De la data'), { target: { value: '2026-07-01' } })
+    expect(await screen.findByText('Venit pe săptămână')).toBeInTheDocument()
+    expect(screen.getByText('Comenzi pe săptămână')).toBeInTheDocument()
+    expect(screen.queryByText('Venit pe zi')).toBeNull()
+    expect(screen.queryByText('Comenzi pe zi')).toBeNull()
   })
 })
