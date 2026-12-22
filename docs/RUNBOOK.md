@@ -159,6 +159,11 @@ Facturile eșuează după 3 retry-uri (`bridge_oblio_mark_failed`). Cauze frecve
 credențiale Oblio expirate/greșite (per-restaurant, stocate criptat în DB — **nu** în env),
 sau `test_mode` greșit.
 
+Un `last_error` care începe cu **`POSIBIL DUPLICAT`** e altceva: cererea a plecat spre Oblio
+și niciun răspuns nu dovedește că factura nu s-a creat (conexiune căzută, 5xx, răspuns gol).
+Factura se oprește de la prima încercare. Caută-o întâi în Oblio (după `order:<id>` din nota
+internă) și retrimite-o din `/founder` doar dacă nu există. **Nu o repune în coadă la grămadă.**
+
 ```sql
 -- 1. Vezi ce e blocat și motivul
 select id, order_id, status, retry_count, last_error, updated_at
@@ -178,6 +183,8 @@ limit 50;
 update public.invoices
 set status = 'queued', retry_count = 0, last_error = null
 where status = 'failed'
+  and last_error not like 'POSIBIL DUPLICAT%'   -- se verifică una câte una în Oblio
+  and last_error not like 'STUCK_GENERATING%'   -- la fel (mig 239)
   and last_error ilike '%401%';   -- filtrează la cazul confirmat
 ```
 
