@@ -166,10 +166,10 @@ internă) și retrimite-o din `/founder` doar dacă nu există. **Nu o repune î
 
 ```sql
 -- 1. Vezi ce e blocat și motivul
-select id, order_id, status, retry_count, last_error, updated_at
+select id, order_id, status, failed_attempts, last_error, created_at
 from public.invoices
 where status = 'failed'
-order by updated_at desc
+order by created_at desc
 limit 50;
 ```
 
@@ -181,15 +181,15 @@ limit 50;
 ```sql
 -- Re-declanșează procesarea (oblio-generator rulează la */15 min în regimul de avarie din netlify.toml și le va prelua)
 update public.invoices
-set status = 'queued', retry_count = 0, last_error = null
+set status = 'queued', failed_attempts = 0, last_error = null, next_attempt_at = null
 where status = 'failed'
   and last_error not like 'POSIBIL DUPLICAT%'   -- se verifică una câte una în Oblio
   and last_error not like 'STUCK_GENERATING%'   -- la fel (mig 239)
   and last_error ilike '%401%';   -- filtrează la cazul confirmat
 ```
 
-> 🔲 **De confirmat:** numele exact al coloanelor `retry_count` / `updated_at` din tabela
-> `invoices` (verifică `migration_041_oblio_invoices.sql` înainte de UPDATE în prod).
+Aceleași câmpuri le resetează și butonul de retry din `/founder` (`admin_retry_invoice`,
+mig 186); coloanele vin din mig 041 și 181.
 
 ### 3.5 Health scores învechite
 

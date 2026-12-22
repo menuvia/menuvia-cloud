@@ -725,6 +725,36 @@ describe('oblio-generator: după POST, doar un refuz DOVEDIT se reia (orice runt
     assert.equal(rpcCallsFor('bridge_oblio_mark_issued').length, 1)
     assertAmbiguous('mark_issued a aruncat')
   })
+
+  it('OBA9: verdictul e PER factură — POST-ul uneia nu contaminează restul lotului', async () => {
+    // Trei conturi diferite, deci trei autentificări: A pică necunoscut în POST,
+    // B pică la autentificare (POST-ul lui n-a plecat), C primește un refuz clar.
+    const [a, b, c] = [makeInvoice(), makeInvoice(), makeInvoice()]
+    queued(a, b, c)
+    scriptOrderData()
+    let auths = 0
+    let posts = 0
+    scriptFetch({
+      auth: () => {
+        auths++
+        if (auths === 2) throw new Error('internal error; reference = 3')
+        return jsonRes(200, { access_token: `tok_${auths}`, expires_in: 3600 })
+      },
+      invoice: () => {
+        posts++
+        if (posts === 1) throw new Error('internal error; reference = 4')
+        return jsonRes(400, { status: 400, statusMessage: 'CIF invalid' })
+      },
+    })
+    state.rpcHandlers.bridge_oblio_mark_ambiguous = () => ({ data: null, error: null })
+    state.rpcHandlers.bridge_oblio_mark_failed = () => ({ data: null, error: null })
+
+    await handler()
+    assert.equal(posts, 2, 'B nu trebuia să ajungă la POST')
+    const ids = (name) => rpcCallsFor(name).map((call) => call.args.p_invoice_id)
+    assert.deepEqual(ids('bridge_oblio_mark_ambiguous'), [a.invoice_id])
+    assert.deepEqual(ids('bridge_oblio_mark_failed'), [b.invoice_id, c.invoice_id])
+  })
 })
 
 describe('oblio-generator: batch + cache de token', () => {
