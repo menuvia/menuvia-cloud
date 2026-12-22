@@ -73,12 +73,13 @@ const PLANNED_IDENTIFIERS = {
     'tabelă proiectată în docs/RESTAURANT_SUBSCRIPTIONS.md, încă necreată (ARCHITECTURE: datorii)',
 }
 // Unde se caută identificatorii (fără .md: documentația nu dovedește codul).
-const CODE_DIRS = ['supabase', 'src', 'netlify', 'tests', 'bridge', 'scripts', '.github', 'deploy']
+const CODE_DIRS = ['supabase', 'src', 'netlify', 'cloudflare', 'tests', 'bridge', 'scripts', '.github', 'deploy']
 const SELF = path.relative(ROOT, __filename).split(path.sep).join('/')
 
 const REPO_DIRS = [
   '.github',
   'bridge',
+  'cloudflare',
   'deploy',
   'docs',
   'e2e',

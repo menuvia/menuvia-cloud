@@ -1,0 +1,234 @@
+# Mutarea pe Cloudflare: ghid pas cu pas
+
+**Starea de azi:** Netlify e gazda de producție. Codul pentru Cloudflare e în repo
+(directorul `cloudflare/`), dar nu e publicat nicăieri și nu primește trafic.
+Nimic din ghidul ăsta nu se întâmplă singur: publicarea se pornește de mână, iar
+cron-urile sunt oprite până la pasul 9.
+
+**Ce se mută:** pagina, cele 23 de funcții și cele 6 cron-uri, într-un singur
+Worker. Funcțiile rulează neschimbate, aceleași fișiere ca pe Netlify. Baza de date
+rămâne în Supabase și nu se atinge.
+
+**Cine face ce:** pașii 1–4 și 7–9 sunt ai tăi (conturi, chei, panouri). La pasul 5
+îmi dai adresa, iar eu fac PR-ul.
+
+---
+
+## 1. Contul Cloudflare (~10 min)
+
+1. Cont nou pe https://dash.cloudflare.com/sign-up, cu autentificare în doi pași
+   (My Profile, Authentication).
+2. **Workers & Pages**, apoi **Plans**: treci pe **Workers Paid** (5 $ pe lună).
+   Planul gratuit nu ajunge: dă 10 ms de procesor per cerere, 50 de cereri externe
+   per rulare și cel mult 5 cron-uri; noi avem 6.
+3. La prima intrare în Workers alegi **subdomeniul** contului. Adresa va fi
+   `https://menuvia.<subdomeniul>.workers.dev`. E publică și greu de schimbat.
+
+## 2. Adresa: workers.dev sau domeniul tău
+
+`workers.dev` e bună pentru verificare, nu pentru clienți. Adresa ajunge în codurile
+QR tipărite, în linkurile din emailuri și în Stripe, iar o mutare ulterioară lasă
+QR-urile vechi pe adresa veche.
+
+**Regula: niciun QR tipărit și niciun client plătitor pe o adresă workers.dev.**
+Domeniul `.ro` nu se poate cumpăra de la Cloudflare: îl iei de la un registrar
+românesc și îi muți nameserverele la Cloudflare (Add a site). Apoi Worker, Settings,
+Domains & Routes, Add, Custom domain.
+
+## 3. Cheia de publicare (~3 min)
+
+My Profile, API Tokens, Create Token, **Create Custom Token**:
+
+- Permissions: **Account, Workers Scripts, Edit**. Atât. Când legi un domeniu
+  propriu adaugi și **Zone, Workers Routes, Edit**, doar pentru zona aceea.
+- Account Resources: doar contul tău.
+
+Id-ul contului e în **Workers & Pages**, în dreapta (Account ID).
+
+## 4. Secretele din GitHub (~3 min)
+
+Repo, Settings, Environments, **production**, Environment secrets:
+
+| Secret | Valoare |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | cheia de la pasul 3 |
+| `CLOUDFLARE_ACCOUNT_ID` | id-ul contului |
+| `VITE_SUPABASE_URL` | URL-ul proiectului Supabase de producție |
+| `VITE_SUPABASE_ANON_KEY` | cheia anon |
+| `VITE_SENTRY_DSN`, `VITE_VAPID_PUBLIC_KEY`, `VITE_WHATSAPP_NUMBER` | opționale, aceleași valori ca în Netlify |
+
+Tot acolo, la **Deployment branches**, lasă doar `main`.
+
+Fără primele două, workflow-ul de publicare se oprește singur, curat. Repo-ul și
+jurnalele lui sunt publice: nicio cheie nu se scrie în fișiere, în descrieri de PR
+sau în comentarii.
+
+## 5. Adresa în cod (PR, îl fac eu)
+
+În `cloudflare/wrangler.json` cele trei adrese (`APP_URL`, `VITE_APP_URL`, `URL`) au
+acum un substituent, `https://PLACEHOLDER.invalid`. Până nu punem adresa reală,
+publicarea e refuzată. Toate trei sunt mereu egale: le citesc funcții diferite.
+
+Aceeași adresă intră și în pagină, la build. Nu există alt loc în care se scrie.
+
+## 6. Prima publicare, cu cron-urile oprite
+
+GitHub, **Actions**, **Deploy Cloudflare**, **Run workflow**, de pe `main`.
+
+Workflow-ul construiește pagina, publică și verifică `/health`. Verificarea cere ca
+Worker-ul să răspundă cu forma corectă, nu cu „200": fără chei, răspunsul normal e
+503 cu `"db":"down"`. Dacă verificarea pică, workflow-ul revine singur la versiunea
+dinainte. La prima publicare nu are la ce reveni, deci doar rămâne roșu.
+
+## 7. Cheile funcțiilor (~15 min)
+
+Cloudflare, Workers & Pages, **menuvia**, Settings, **Variables and Secrets**, Add.
+
+**Tipul e mereu Secret, și pentru valorile care nu sunt secrete.** O variabilă de tip
+Text pusă din panou se șterge la următoarea publicare; un Secret rămâne.
+
+Obligatorii înainte de comutare:
+
+| Cheia | De unde o iei |
+|---|---|
+| `SUPABASE_URL` | Supabase, Settings, API: Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase, Settings, API: service_role |
+| `SUPABASE_ANON_KEY` | Supabase, Settings, API: anon |
+| `RESEND_API_KEY` | Resend, API Keys |
+| `WEBHOOK_SECRET` | același șir ca în webhook-urile de bază din Supabase. NU e secretul Stripe |
+| `HEALTH_DIAG_TOKEN` | același șir ca secretul cu același nume din GitHub |
+| `CRON_TRIGGER_KEY` | un șir aleator nou (`openssl rand -hex 32`) |
+| `AI_CONFIG_SECRET` | valoarea VECHE, dacă există clienți cu cheie AI proprie; altfel un șir aleator nou |
+| `PLATFORM_OPENAI_KEY` | OpenAI, API keys |
+
+Opționale. Fără ele, partea respectivă e pur și simplu oprită sau folosește valoarea
+implicită:
+
+| Cheia | La ce folosește |
+|---|---|
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_STARTER_PRICE_ID`, `STRIPE_GROWTH_PRICE_ID`, `STRIPE_PRO_PRICE_ID`, `STRIPE_ENTERPRISE_PRICE_ID` | abonamentele. Se pun toate șase odată, **doar valorile LIVE** |
+| `STRIPE_TRIAL_DAYS` | zilele de probă; lipsă înseamnă 30 |
+| `STRIPE_PUBLISHABLE_KEY`, `STRIPE_CONNECT_WEBHOOK_SECRET` | plata online la masă |
+| `SMSO_API_KEY`, `SMSO_SENDER` | SMS-urile |
+| `SLACK_WEBHOOK_URL` | alertele în Slack |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_EMAIL` | notificările push ale personalului |
+| `EMAIL_FROM`, `EMAIL_REPLY_TO`, `RECRUTARE_NOTIFY_EMAIL` | adresele de email; au valori implicite |
+| `DB_SIZE_LIMIT_BYTES` | plafonul bazei, în octeți; lipsă înseamnă 500 MB |
+| `CODVIA_ORDERS_OPEN` | comenzile Codvia; închise fără valoarea exactă `true` |
+| `PLATFORM_ANTHROPIC_KEY`, `PLATFORM_GEMINI_KEY` | alți furnizori AI |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | rezerve pentru cheile de mai sus; nu sunt necesare |
+
+`PLATFORM_CUSTOM_KEY` nu se pune niciodată: ar pleca la serverul AI ales de client.
+
+**Pe Worker-ul de producție stau doar chei Stripe LIVE sau niciuna.** Cu o cheie de
+test, cardul de probă ar activa abonamente fără bani.
+
+Lista e aceeași cu `cloudflare/env-inventory.json`; un test cere ca orice variabilă
+nouă citită de cod să apară și aici.
+
+## 8. Verificarea dinaintea comutării
+
+Pe adresa Worker-ului, cu cron-urile încă oprite:
+
+- [ ] `/health` arată `"db":"ok"` și `"schema":"ok"`. `cron` sau `queues` pot fi
+      `stale`: încă nu rulează niciun planificator.
+- [ ] `/health` cu antetul `x-health-diag: <HEALTH_DIAG_TOKEN>` arată `config` cu
+      valorile la care te aștepți.
+- [ ] Pagina de start, un meniu public (`/m/...`) și un link adânc
+      (`/dashboard`) se încarcă; `/preturi?x=1` duce la `/pricing?x=1`.
+- [ ] Autentificarea merge (cere pasul 9.4 pentru adresa nouă).
+- [ ] O invitație de echipă ajunge pe email, cu linkul pe adresa nouă.
+- [ ] `/.netlify/functions/automation-cron` răspunde 404.
+- [ ] O funcție chemată fără cont (de exemplu `stripe-portal`) răspunde cu o eroare
+      JSON, nu cu pagina aplicației.
+
+## 9. Comutarea, într-o singură ședință
+
+Ordinea contează. Între pași nu trebuie să aștepți.
+
+1. **Cozile.** Rulează inventarul de la secțiunea 12 și hotărăște ce se mai trimite.
+2. **Un singur planificator.** În Netlify, `SUPABASE_SERVICE_ROLE_KEY` trebuie să
+   lipsească din variabile: fără ea cron-urile de acolo nu fac nimic. Pe VPS,
+   serviciul `menuvia-functions` trebuie să fie oprit.
+3. **Webhook-urile de bază din Supabase** (Database, Webhooks): la cele două,
+   pentru `send-push` și `welcome-email`, SCHIMBI adresa. Nu crea altele: `welcome-email`
+   n-are protecție la dubluri, deci două webhook-uri înseamnă două emailuri. Păstrează
+   antetul `x-webhook-secret` și ridică timpul de așteptare la maximul permis.
+4. **Supabase, Authentication, URL Configuration:** Site URL devine adresa nouă, iar
+   la Redirect URLs adaugi `<adresa>/**`, păstrând-o și pe cea veche.
+5. **PR-ul de comutare** (îl fac eu): `CRON_ENABLED` devine `"true"`, `HEALTH_URL`
+   din health-watch arată spre adresa nouă, cheia PostHog intră în build. Îl unești,
+   apoi Run workflow la Deploy Cloudflare.
+6. **După 45 de minute**, `/health` trebuie să arate `cron` și `queues` pe `ok`, iar
+   în Cloudflare, la **Cron Events**, toate cele șase să apară reușite.
+7. **Stripe**, doar când deschizi plățile: vezi secțiunea 10 și pasul 5 din
+   `docs/GHID_FONDATOR.md`.
+8. Spune-le celor care au deja cont adresa nouă: sesiunile și aplicațiile instalate
+   pe telefon nu se mută.
+
+## 10. Ce NU are voie să ruleze pe două gazde deodată
+
+| Ce | De ce |
+|---|---|
+| **Endpoint-urile Stripe:** exact unul activ per funcție | Două endpoint-uri primesc același eveniment în aceeași clipă și îl procesează amândouă; emailurile de abonament nu au protecție la dubluri. Dacă există deja unul, îi schimbi adresa; creezi unul nou doar dacă nu există |
+| **Planificatorul de cron:** o singură gazdă | Cozile suportă două rulări, dar `compute_health_scores` e chiar semnalul că planificatorul trăiește: cu doi, moartea unuia nu se mai vede. În plus, emailurile ar pleca cu linkuri spre gazda care a apucat rândul |
+| **Webhook-urile de bază din Supabase:** câte unul per funcție | `welcome-email` ar pleca de două ori |
+
+**Nu șterge și nu redenumi niciodată site-ul Netlify**, nici după mutare. Adresa lui e
+în emailuri trimise, pe meniuri publice și în lista de redirecturi Supabase; un nume
+eliberat poate fi luat de oricine.
+
+## 11. Revenirea
+
+| Problema | Ce faci |
+|---|---|
+| O publicare a stricat ceva | Cloudflare, menuvia, **Deployments**, versiunea dinainte, Rollback. Revin și codul, și `vars` (deci și `CRON_ENABLED`). NU revin programările cron și nici cheile |
+| Cron-urile fac pagube | PR cu `CRON_ENABLED` înapoi pe `"false"`, apoi Run workflow. Urgent: Settings, Trigger Events, ștergi cron-urile (revin la următoarea publicare) |
+| Vrei înapoi pe Netlify | Pagina merge imediat, dar funcțiile de acolo nu au chei: refaci variabilele în Netlify, muți înapoi webhook-urile și adresele din Supabase, oprești cron-urile din Cloudflare |
+
+Revenirea reală e deci **versiunea anterioară a Worker-ului**, nu Netlify.
+
+## 12. Triajul cozilor, înainte de cron-uri
+
+Cât timp n-a rulat niciun planificator, baza a continuat să pună emailuri și SMS-uri
+în coadă. Primul tick le ia pe toate. Codul închide singur emailurile care nu mai au
+sens (o rezervare trecută, „ieri ai vândut…") și SMS-urile expirate, dar nu poate ști
+ce nu mai vrei tu să trimiți.
+
+În Supabase, SQL Editor. Interogările doar citesc:
+
+```sql
+select 'email' as coada, template_kind::text as tip, count(*) as cate,
+       min(scheduled_for) as cel_mai_vechi, max(scheduled_for) as cel_mai_nou
+from public.email_queue where status in ('queued', 'sending') group by template_kind
+union all
+select 'sms', template_kind::text, count(*), min(scheduled_for), max(scheduled_for)
+from public.sms_queue where status in ('queued', 'sending') group by template_kind
+order by coada, cate desc;
+
+select status, count(*), min(created_at) from public.invoices
+where status in ('queued', 'generating') group by status;
+```
+
+Pentru fiecare rând hotărăști: pleacă sau se anulează. Îmi spui, iar eu pregătesc
+anularea ca migrație; nu șterge rânduri de mână, sunt și mecanismul care oprește
+trimiterile duble.
+
+## 13. Ce e dovedit și ce nu
+
+Workflow-ul **Cloudflare Worker** pornește Worker-ul în runtime-ul Cloudflare local, la
+orice schimbare a funcțiilor, și îl verifică prin `cloudflare/probe/run.mjs`.
+
+
+## 14. Diferențe față de Netlify
+
+- **Corpul unei cereri** peste 6 MB e refuzat cu 413.
+- **Alertele Slack despre funcții căzute** nu există aici (le trimitea doar serverul
+  de VPS). Erorile se văd în Cloudflare, menuvia, **Logs**, iar cron-urile căzute la
+  **Cron Events**; semnalul din afară rămâne `/health`.
+- **Minutele cron-urilor:** facturile Oblio rulează la :07, :22, :37, :52, iar SMS-urile
+  la :03, :18, :33, :48, nu odată cu automation-cron. Pe Cloudflare, joburile pornite
+  împreună ar împărți aceleași conexiuni. Frecvența e aceeași.
+- **Pornirea manuală a unui cron** (`x-cron-key`) merge și cu `CRON_ENABLED` pe
+  `"false"`: e o comandă explicită, nu planificatorul.
+- **Analytics** (PostHog) e oprit pe Worker până la PR-ul de comutare.

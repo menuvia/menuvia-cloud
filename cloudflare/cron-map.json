@@ -1,0 +1,8 @@
+{
+  "*/5 * * * *": "process-email-queue",
+  "*/15 * * * *": "automation-cron",
+  "7,22,37,52 * * * *": "oblio-generator",
+  "*/30 * * * *": "send-reservation-reminders",
+  "5,35 * * * *": "send-health-slack-alerts",
+  "3,18,33,48 * * * *": "process-sms-queue"
+}

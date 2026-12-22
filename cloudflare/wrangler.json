@@ -1,0 +1,41 @@
+{
+  "name": "menuvia",
+  "main": "index.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/.netlify/functions/*", "/health", "/health/", "/sitemap.xml"]
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *",
+      "*/15 * * * *",
+      "7,22,37,52 * * * *",
+      "*/30 * * * *",
+      "5,35 * * * *",
+      "3,18,33,48 * * * *"
+    ]
+  },
+  "limits": {
+    "cpu_ms": 60000
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
+  },
+  "vars": {
+    "CRON_ENABLED": "false",
+    "APP_URL": "https://PLACEHOLDER.invalid",
+    "VITE_APP_URL": "https://PLACEHOLDER.invalid",
+    "URL": "https://PLACEHOLDER.invalid"
+  }
+}

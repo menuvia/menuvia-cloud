@@ -1,0 +1,8 @@
+# Redirecturile din stratul de assets, fără să pornească Worker-ul. Ajunge în
+# dist/ doar la build-ul pentru Cloudflare (vezi _headers).
+#
+# Aici stă DOAR /preturi. /health și /sitemap.xml sunt rutate în Worker, iar
+# „orice altceva → index.html" e `not_found_handling` din wrangler.json.
+# A doua linie: Netlify potrivește și varianta cu slash final, Cloudflare nu.
+/preturi /pricing 301
+/preturi/ /pricing 301

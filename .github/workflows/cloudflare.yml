@@ -1,0 +1,78 @@
+# Worker-ul Cloudflare: împachetare + EXECUȚIE sub workerd-ul local.
+#
+# Testele din tests/functions rulează funcțiile pe Node 22, cu biblioteci false,
+# iar `wrangler deploy --dry-run` doar împachetează. Fără pasul de probă, prima
+# rulare reală a funcțiilor sub runtime-ul Cloudflare ar fi în producție.
+#
+# Nu are nevoie de cont Cloudflare și nu publică nimic: publicarea e în
+# deploy-cloudflare.yml. Nicio cheie reală: Worker-ul de probă are valori
+# inventate și un Supabase fals (cloudflare/probe/).
+name: Cloudflare Worker
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/**'
+      - 'netlify/functions/**'
+      - 'public/**'
+      # Un bump de stripe, supabase-js sau web-push schimbă ce rulează în Worker.
+      - 'package-lock.json'
+      - '.github/workflows/cloudflare.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/**'
+      - 'netlify/functions/**'
+      - 'public/**'
+      - 'package-lock.json'
+      - '.github/workflows/cloudflare.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker:
+    name: Worker (împachetare + workerd)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci --no-audit --no-fund
+
+      - name: Build
+        env:
+          VITE_SUPABASE_URL: 'https://placeholder.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'placeholder'
+          VITE_APP_URL: 'https://placeholder.netlify.app'
+        run: |
+          npm run build
+          cp cloudflare/_headers cloudflare/_redirects dist/
+
+      - name: Împachetare (fără publicare)
+        run: npx --yes wrangler@4.171.0 deploy --dry-run --config cloudflare/wrangler.json --outdir "$RUNNER_TEMP/bundle"
+
+      - name: Execuție sub workerd
+        run: |
+          npx --yes wrangler@4.171.0 dev --config cloudflare/wrangler.json \
+            --ip 127.0.0.1 --port 8787 --inspector-port 9230 \
+            --show-interactive-dev-session=false > "$RUNNER_TEMP/worker.log" 2>&1 &
+          npx --yes wrangler@4.171.0 dev --config cloudflare/probe/wrangler.json \
+            --ip 127.0.0.1 --port 8788 --inspector-port 9231 \
+            --show-interactive-dev-session=false > "$RUNNER_TEMP/probe.log" 2>&1 &
+          node cloudflare/probe/run.mjs "$RUNNER_TEMP/worker.log"
+
+      - name: Jurnalele celor două Worker-e
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/worker.log" "$RUNNER_TEMP/probe.log"
