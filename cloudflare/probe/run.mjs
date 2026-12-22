@@ -34,7 +34,9 @@ const functions = readdirSync(join(ROOT, 'netlify/functions'))
 
 // node:http, nu fetch(): fetch adaugă singur sec-fetch-mode și n-ar lăsa cererea
 // să arate ca o navigare din browser.
-function call(port, path, { method = 'GET', headers = {}, body, chunks } = {}) {
+// `chunks`: corp trimis pe bucăți, fără Content-Length. `headersOnly`: doar antetele,
+// fără să trimită corpul anunțat. `hangUpAfter`: apelantul închide după atâtea ms.
+function call(port, path, { method = 'GET', headers = {}, body, chunks, headersOnly, hangUpAfter } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
       const parts = []
@@ -43,9 +45,17 @@ function call(port, path, { method = 'GET', headers = {}, body, chunks } = {}) {
       res.on('end', () =>
         resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts).toString('utf8') }),
       )
+      res.on('end', () => headersOnly && req.destroy())
     })
     req.setTimeout(60_000, () => req.destroy(new Error(`${method} ${path}: fără răspuns în 60 s`)))
     req.on('error', reject)
+    if (hangUpAfter) {
+      setTimeout(() => {
+        resolve(null)
+        req.destroy()
+      }, hangUpAfter)
+    }
+    if (headersOnly) return req.flushHeaders()
     if (chunks) for (const c of chunks) req.write(c)
     req.end(body)
   })
@@ -84,8 +94,12 @@ const fakeSupabase = http.createServer((req, res) => {
       status = 406
       payload = { code: 'PGRST116', message: 'zero rows' }
     }
-    res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(payload))
+    // Un răspuns lent al bazei: lasă timp apelantului să închidă conexiunea.
+    const delay = req.method === 'POST' && seen.at(-1).body.includes('evt_lent') ? 1500 : 0
+    setTimeout(() => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(payload))
+    }, delay)
   })
 })
 
@@ -269,21 +283,17 @@ async function productionChecks() {
     }
   })
   await check('corp peste 6 MB → 413, cu și fără Content-Length', async () => {
-    const tooBig = 6 * 1024 * 1024 + 1
+    const limit = 6 * 1024 * 1024
     const path = '/.netlify/functions/stripe-webhook'
-    const declared = await call(PROD, path, {
-      method: 'POST',
-      headers: { 'content-length': tooBig },
-      body: Buffer.alloc(tooBig, 97),
-    })
+    // Corpurile trec de plafon la limită, nu cu mult: proxy-ul lui `wrangler dev`
+    // pierde răspunsul dacă Worker-ul se oprește din citit cu mult înaintea
+    // clientului. Că un corp uriaș nu se citește până la capăt o arată WA3.
+    const declared = await call(PROD, path, { method: 'POST', headers: { 'content-length': limit + 1 }, headersOnly: true })
     assert.equal(declared.status, 413)
-    const chunked = await call(PROD, path, {
-      method: 'POST',
-      chunks: Array.from({ length: 7 }, () => Buffer.alloc(1024 * 1024, 97)),
-    })
+    const chunked = await call(PROD, path, { method: 'POST', chunks: [Buffer.alloc(limit, 97), Buffer.from('a')] })
     assert.equal(chunked.status, 413)
     // Control: exact 6 MB trece de plafon și ajunge la funcție (500: fără chei).
-    const allowed = await call(PROD, path, { method: 'POST', body: Buffer.alloc(tooBig - 1, 97) })
+    const allowed = await call(PROD, path, { method: 'POST', body: Buffer.alloc(limit, 97) })
     assert.equal(allowed.status, 500)
     assert.deepEqual(JSON.parse(allowed.body), { error: 'Server config error' })
   })
@@ -324,26 +334,48 @@ async function runtimeChecks() {
     assert.equal(assertHealth(res).checks.db, 'ok')
     assert.equal(res.status, 200)
   })
-  await check('webhook Stripe: semnătura bună trece, cea stricată nu', async () => {
-    const payload = JSON.stringify(
-      { id: 'evt_probe', object: 'event', type: 'probe.necunoscut', livemode: false, data: { object: { nume: 'Șaorma „mică" €😀' } } },
+  const stripeEvent = (id) =>
+    JSON.stringify(
+      { id, object: 'event', type: 'probe.necunoscut', livemode: false, data: { object: { nume: 'Șaorma „mică" €😀' } } },
       null,
       2,
     )
+  const signStripe = (payload) => {
     const t = Math.floor(Date.now() / 1000)
-    const v1 = crypto.createHmac('sha256', 'whsec_probe').update(`${t}.${payload}`).digest('hex')
-    const send = (signature, body = payload) =>
-      call(PROBE, '/.netlify/functions/stripe-webhook', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'stripe-signature': signature },
-        body,
-      })
-    const good = await send(`t=${t},v1=${v1}`)
+    return { t, v1: crypto.createHmac('sha256', 'whsec_probe').update(`${t}.${payload}`).digest('hex') }
+  }
+  const sendStripe = (signature, body, opts = {}) =>
+    call(PROBE, '/.netlify/functions/stripe-webhook', {
+      method: 'POST',
+      ...opts,
+      headers: { 'content-type': 'application/json', 'stripe-signature': signature, ...opts.headers },
+      body,
+    })
+  await check('webhook Stripe: semnătura bună trece, cea stricată nu', async () => {
+    const payload = stripeEvent('evt_probe')
+    const { t, v1 } = signStripe(payload)
+    const good = await sendStripe(`t=${t},v1=${v1}`, payload)
     assert.equal(good.status, 200, good.body)
     assert.equal(JSON.parse(good.body).received, true)
     const flipped = v1.replace(/^./, (c) => (c === '0' ? '1' : '0'))
-    assert.equal((await send(`t=${t},v1=${flipped}`)).status, 400)
-    assert.equal((await send(`t=${t},v1=${v1}`, `${payload} `)).status, 400)
+    assert.equal((await sendStripe(`t=${t},v1=${flipped}`, payload)).status, 400)
+    assert.equal((await sendStripe(`t=${t},v1=${v1}`, `${payload} `)).status, 400)
+  })
+  await check('apelantul închide după 300 ms, funcția merge până la capăt', async () => {
+    const payload = stripeEvent('evt_lent')
+    const { t, v1 } = signStripe(payload)
+    // Baza răspunde la prima scriere după 1,5 s; ultima scriere a funcției
+    // (evenimentul marcat ca procesat) vine abia după.
+    const finishes = async (headers) => {
+      seen.length = 0
+      await sendStripe(`t=${t},v1=${v1}`, payload, { headers, hangUpAfter: 300 })
+      await new Promise((r) => setTimeout(r, 4000))
+      assert.ok(seen.some((r) => r.method === 'POST' && r.path === '/rest/v1/stripe_events'), 'cererea nu a pornit funcția')
+      return seen.some((r) => r.method === 'PATCH' && r.path === '/rest/v1/stripe_events')
+    }
+    assert.equal(await finishes({}), true)
+    // Control: fără `waitUntil`, aceeași cerere se oprește la mijloc.
+    assert.equal(await finishes({ 'x-probe-no-wait': '1' }), false, 'proba nu distinge: și fără waitUntil funcția termină')
   })
   await check('SDK-ul Stripe pe fetch: versiunea fixată și contul conectat', async () => {
     await probeOk('stripeOutbound', { port: FAKE })
