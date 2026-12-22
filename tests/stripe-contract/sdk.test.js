@@ -7,7 +7,9 @@
 //
 //   SDK1  cele 9 construcții `new Stripe(` folosesc pin-ul; pin-urile sunt egale;
 //         clientul REAL trimite pin-ul (implicitul diferă: v22 dahlia, v23 endive)
-//   SDK2  semnătura webhook-ului: dus-întors real + secret greșit + payload alterat
+//   SDK2  semnătura webhook-ului prin `constructEventAsync` (forma din handler-e; pe
+//         build-ul de Worker al SDK-ului cea sincronă aruncă): dus-întors real +
+//         secret greșit + payload alterat + timestamp vechi → promisiune respinsă
 //   SDK3  payload „thin" (v2) → Error simplu, NU eroare de semnătură
 //   SDK4  clichet de descoperire: fiecare apel `stripe*.x.y(` din funcții există
 //         pe clientul real, iar setul e înghețat
@@ -96,33 +98,34 @@ describe('SDK2–SDK3: verificarea semnăturii webhook-ului', () => {
     id: 'evt_1', object: 'event', api_version: PIN, type: 'invoice.paid', data: { object: {} },
   })
 
-  it('SDK2: semnat corect → evenimentul, SINCRON', () => {
+  it('SDK2: semnat corect → evenimentul, prin promisiune (forma ASINCRONĂ din handler-e)', async () => {
     const header = stripe.webhooks.generateTestHeaderString({ payload, secret })
-    const ev = stripe.webhooks.constructEvent(payload, header, secret)
-    assert.equal(typeof ev.then, 'undefined', 'constructEvent trebuie să rămână sincron (handler-ele nu-l așteaptă)')
+    const pending = stripe.webhooks.constructEventAsync(payload, header, secret)
+    assert.equal(typeof pending.then, 'function', 'constructEventAsync întoarce o promisiune (handler-ele o așteaptă cu await)')
+    const ev = await pending
     assert.equal(ev.id, 'evt_1')
     assert.equal(ev.api_version, PIN)
   })
 
-  it('SDK2: secret greșit / payload alterat / timestamp vechi → StripeSignatureVerificationError', () => {
+  it('SDK2: secret greșit / payload alterat / timestamp vechi → StripeSignatureVerificationError', async () => {
     const header = stripe.webhooks.generateTestHeaderString({ payload, secret })
     const cases = [
-      () => stripe.webhooks.constructEvent(payload, header, 'whsec_altul'),
-      () => stripe.webhooks.constructEvent(payload.replace('evt_1', 'evt_2'), header, secret),
-      () => stripe.webhooks.constructEvent(payload,
+      () => stripe.webhooks.constructEventAsync(payload, header, 'whsec_altul'),
+      () => stripe.webhooks.constructEventAsync(payload.replace('evt_1', 'evt_2'), header, secret),
+      () => stripe.webhooks.constructEventAsync(payload,
         stripe.webhooks.generateTestHeaderString({ payload, secret, timestamp: Math.floor(Date.now() / 1000) - 600 }),
         secret),
     ]
     for (const c of cases) {
-      assert.throws(c, (e) => e instanceof stripe.errors.StripeSignatureVerificationError &&
+      await assert.rejects(c, (e) => e instanceof stripe.errors.StripeSignatureVerificationError &&
         e.type === 'StripeSignatureVerificationError')
     }
   })
 
-  it('SDK3: payload „thin" (v2.core.event) → Error simplu, fără `type` de semnătură', () => {
+  it('SDK3: payload „thin" (v2.core.event) → Error simplu, fără `type` de semnătură', async () => {
     const thin = JSON.stringify({ id: 'evt_t', object: 'v2.core.event', type: 'x' })
     const header = stripe.webhooks.generateTestHeaderString({ payload: thin, secret })
-    assert.throws(() => stripe.webhooks.constructEvent(thin, header, secret),
+    await assert.rejects(() => stripe.webhooks.constructEventAsync(thin, header, secret),
       (e) => !(e instanceof stripe.errors.StripeSignatureVerificationError))
   })
 })
@@ -135,7 +138,7 @@ describe('SDK4: clichet de descoperire pe apelurile din netlify/functions', () =
     // SDK8c); `retrieve` = recitirea sesiunii întoarse de un REPLAY al cheii.
     'checkout.sessions.expire', 'checkout.sessions.list', 'checkout.sessions.retrieve',
     'customers.create', 'customers.del', 'paymentIntents.cancel', 'paymentIntents.create',
-    'refunds.list', 'subscriptions.list', 'subscriptions.retrieve', 'webhooks.constructEvent',
+    'refunds.list', 'subscriptions.list', 'subscriptions.retrieve', 'webhooks.constructEventAsync',
     // Abonament unic la finalizare (stripe-webhook; pe fir: SDK11, SDK12).
     'invoices.retrieve', 'refunds.create', 'subscriptions.cancel',
     // Runda 2 CodeRabbit pe #386: facturile deschise ale celui PĂSTRAT după
