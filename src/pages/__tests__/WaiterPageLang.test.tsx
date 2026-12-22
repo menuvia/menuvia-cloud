@@ -35,7 +35,9 @@
 //   −12 h / +2 h, pentru panoul „Stadiu mese”), iar „Rezervări azi” filtrează
 //   CLIENT-SIDE pe ziua localului (`startsWithin`). Mock-ul hook-ului ignoră
 //   intervalul, deci: (a) LW8/LW9 fixează ceasul în ziua rezervării (fără ceas,
-//   fixtura din iulie nu mai e „azi” și lista ar fi goală pe orice dată reală);
+//   fixtura din iulie nu mai e „azi” și lista ar fi goală pe orice dată reală),
+//   la o oră înaintea ei: secțiunea e pliată pe următoarele 2 ore (lotul C2b);
+//   WZ2/WZ3, la 05:00, o deschid cu „Toate (1)”;
 //   (b) WZ1–WZ3 întorc în plus rezervarea de IERI, la ACEEAȘI oră pe ceasul
 //   localului, pe care intervalul lărgit chiar o aduce din bază — `getByText`
 //   pe oră pică dacă filtrul pe zi dispare (ar apărea de două ori), iar
@@ -45,7 +47,7 @@
 // Hook-urile de date sunt mock-uite, ca în WaiterPage.quickActions.test.tsx.
 import { Suspense, type ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Order, WaiterCall } from '../../lib/orders'
 
@@ -248,11 +250,12 @@ function busyRestaurant(): Order[] {
 }
 
 describe('pagina ospătarului în limba personalului', () => {
-  // Ceasul în ziua fixturii (15:00 la București pe 20 iulie): lista „Rezervări
-  // azi” filtrează pe ziua localului (lotul C2c), iar rezervarea e la 21:00.
+  // Ceasul în ziua fixturii (20:00 la București pe 20 iulie): lista „Rezervări
+  // azi” filtrează pe ziua localului (lotul C2c), iar rezervarea e la 21:00 —
+  // în fereastra de 2 ore pe care secțiunea o arată implicit (lotul C2b).
   const fixtureDay = () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-07-20T12:00:00Z'))
+    vi.setSystemTime(new Date('2026-07-20T17:00:00Z'))
   }
   afterEach(() => {
     vi.useRealTimers()
@@ -472,6 +475,8 @@ describe('pagina ospătarului pe fusul localului (G2c)', () => {
     withYesterday(TODAY_RO)
     const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('12:10')).toBeInTheDocument()
+    // 21:00 e la 16 ore distanță, deci sub „Toate” (lotul C2b).
+    fireEvent.click(screen.getByRole('button', { name: 'Toate (1)' }))
     expect(screen.getByText('21:00')).toBeInTheDocument()
     expect(container).toHaveTextContent('Rezervări azi (1)')
     expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()
@@ -487,6 +492,8 @@ describe('pagina ospătarului pe fusul localului (G2c)', () => {
     )
     const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('12:10')).toBeInTheDocument()
+    // 21:00 e la 16 ore distanță, deci sub „Toate” (lotul C2b).
+    fireEvent.click(screen.getByRole('button', { name: 'Toate (1)' }))
     expect(screen.getByText('21:00')).toBeInTheDocument()
     expect(container).toHaveTextContent('Rezervări azi (1)')
     expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()

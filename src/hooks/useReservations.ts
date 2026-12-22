@@ -150,13 +150,15 @@ export function reconcileFetchedReservations(
  *     un rând) primește la pornire un număr din `clockRef`; `touchedRef` ține,
  *     pe rând, momentul ultimei atingeri (eveniment, scriere locală — pornită
  *     ȘI încheiată —, re-citire aplicată). Un rând atins după pornirea citirii
- *     nu se ia din ea (USR7/USR9/USR11).
+ *     nu se ia din ea (USR7/USR9/USR11/USR15), iar o re-citire mai veche decât
+ *     lista de pe ecran se aruncă (USR16).
  *  3. Un refuz readuce DOAR rândul scrierii, la ultima valoare AUTORITARĂ din
- *     registru, și doar dacă scrierea e încă proprietara rândului (UW5–UW9).
- *     Valoarea de la server APLICATĂ pe rând îi ia proprietatea (UW8/UW15).
+ *     registru, și doar dacă scrierea e încă proprietara rândului (UW5–UW9,
+ *     USR13). Valoarea de la server APLICATĂ pe rând îi ia proprietatea
+ *     (UW8/UW15).
  *  4. Când nu se poate ști cine a scris ultimul (rollback peste alte scrieri,
  *     succese suprapuse, citire sosită cu o scriere în zbor), rândul se
- *     RE-CITEȘTE după ultima scriere — serverul e arbitrul (UW10/UW16/USR13).
+ *     RE-CITEȘTE după ultima scriere — serverul e arbitrul (UW10/UW16/USR14).
  *  5. Nimic nu trece dintr-un restaurant în altul: generația
  *     (`restaurantGenRef`) și `restaurant_id` (UW12/UW13).
  */
