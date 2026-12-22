@@ -65,6 +65,9 @@ const en: Translation<typeof ro> = {
   edit_orphanTitle: 'Item deleted from the menu',
   edit_orphanHint: 'Item deleted from the menu — remove only',
   edit_addProduct: '+ Add item',
+  edit_servedNotice:
+    'This order has been served: here you can only reduce or remove items. New items go to the kitchen as a new round.',
+  edit_newRound: '+ New round for the table',
   edit_newSubtotal: 'New subtotal',
   edit_discountRecalc: '(the {amount} lei discount will be recalculated)',
   edit_saveChanges: 'Save changes',
@@ -90,6 +93,8 @@ const en: Translation<typeof ro> = {
   edit_errKeepOnly: 'You can only keep the quantity already ordered.',
   edit_errPartialPayments: 'The order has payments recorded and can no longer be edited.',
   edit_errTerminal: 'The order is already completed and can no longer be edited.',
+  edit_errServedNewRound:
+    'The order has already been served. New items are sent as a new round: “+ New round for the table”.',
   edit_errRole: 'Your role doesn’t allow editing the order.',
   edit_errNotFound: 'The order no longer exists.',
   edit_errProductGone:

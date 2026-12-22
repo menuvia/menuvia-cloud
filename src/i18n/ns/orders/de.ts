@@ -67,6 +67,9 @@ const de: Translation<typeof ro> = {
   edit_orphanTitle: 'Aus der Speisekarte gelöscht',
   edit_orphanHint: 'Aus der Speisekarte gelöscht — nur entfernen',
   edit_addProduct: '+ Produkt hinzufügen',
+  edit_servedNotice:
+    'Diese Bestellung wurde serviert: Hier können Sie Produkte nur reduzieren oder entfernen. Neue Produkte gehen als neue Runde an die Küche.',
+  edit_newRound: '+ Neue Runde für den Tisch',
   edit_newSubtotal: 'Neue Zwischensumme',
   edit_discountRecalc: '(der Rabatt von {amount} lei wird neu berechnet)',
   edit_saveChanges: 'Änderungen speichern',
@@ -93,6 +96,8 @@ const de: Translation<typeof ro> = {
   edit_errPartialPayments:
     'Für die Bestellung sind Zahlungen erfasst; sie kann nicht mehr bearbeitet werden.',
   edit_errTerminal: 'Die Bestellung ist bereits abgeschlossen und kann nicht mehr bearbeitet werden.',
+  edit_errServedNewRound:
+    'Die Bestellung wurde bereits serviert. Neue Produkte werden als neue Runde gesendet: „+ Neue Runde für den Tisch“.',
   edit_errRole: 'Ihre Rolle erlaubt das Bearbeiten der Bestellung nicht.',
   edit_errNotFound: 'Die Bestellung existiert nicht mehr.',
   edit_errProductGone:

@@ -15,6 +15,7 @@ import {
   describeStaffActionError,
   describeWaiterOrderSent,
   staffActionFailure,
+  isServedNewRoundError,
 } from '../orders'
 import { makeTranslator } from '../../i18n/core'
 import ordersRo from '../../i18n/ns/orders/ro'
@@ -269,5 +270,37 @@ describe('describeWaiterOrderSent — ospătarul află unde a ajuns comanda', ()
     const m = describeWaiterOrderSent({ short_id: 'A1B2C3' }, roWaiter)
     expect(m.kind).toBe('success')
     expect(m.text).toBe('Comanda #A1B2C3 a fost trimisă la bucătărie.')
+  })
+})
+
+// Recenzia CodeRabbit pe #435: detecția refuzului „comandă servită” (mig 341)
+// făcea potrivire pe subșirul „rundă nouă” din mesaj, deci refuzul
+// `product_sold_out` al unui produs NUMIT „Rundă nouă” (mig 320) declanșa
+// modul servit pe o comandă ne-servită. Mutația care pică SRN1:
+// `hint === 'served_order_new_round' || /rundă nouă/i.test(message)`.
+// Control pozitiv: SRN2 (hint-ul și fraza exactă fără hint sunt recunoscute).
+describe('isServedNewRoundError — contractul e HINT-ul (mig 341)', () => {
+  it('SRN1 un alt hint cu „Rundă nouă” în numele produsului NU e refuzul de comandă servită', () => {
+    const soldOut = {
+      message:
+        'update_order_items: produsul "Rundă nouă" este epuizat — poți păstra cel mult cantitatea deja comandată (1)',
+      hint: 'product_sold_out',
+      code: 'P0001',
+    }
+    expect(isServedNewRoundError(soldOut)).toBe(false)
+    // Fără hint (cale veche), tot fals: plasa cere fraza EXACTĂ a refuzului.
+    expect(isServedNewRoundError({ message: soldOut.message })).toBe(false)
+    expect(isServedNewRoundError({ message: 'Produsul "Rundă nouă" este epuizat' })).toBe(false)
+    // Textul afișat rămâne cel de produs epuizat, nu „deja servită”.
+    expect(describeEditOrderError(soldOut, ro)).toMatch(/epuizat/i)
+  })
+
+  it('SRN2 hint-ul dedicat și fraza exactă fără hint sunt recunoscute', () => {
+    const message =
+      'update_order_items: comanda e servită — produsele noi se trimit ca rundă nouă la masă'
+    expect(isServedNewRoundError({ message, hint: 'served_order_new_round' })).toBe(true)
+    expect(isServedNewRoundError(new Error(message))).toBe(true)
+    // Hint-ul bate textul: un hint diferit pe aceeași frază nu e refuzul 341.
+    expect(isServedNewRoundError({ message, hint: 'invalid_quantity' })).toBe(false)
   })
 })
