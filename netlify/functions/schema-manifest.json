@@ -335,6 +335,12 @@
     "migration_334_fiscal_menu_currency_ron",
     "migration_335_category_schedule",
     "migration_336_table_delete_guard",
-    "migration_337_loyalty_phone_e164"
+    "migration_337_loyalty_phone_e164",
+    "migration_338_top_products_average_ticket",
+    "migration_339_table_sessions_member_funnel",
+    "migration_340_staff_reservation",
+    "migration_341_served_order_new_round",
+    "migration_342_order_cancelled_by",
+    "migration_343_waiter_seat_reservation"
   ]
 }

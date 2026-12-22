@@ -35,7 +35,9 @@
 //   −12 h / +2 h, pentru panoul „Stadiu mese”), iar „Rezervări azi” filtrează
 //   CLIENT-SIDE pe ziua localului (`startsWithin`). Mock-ul hook-ului ignoră
 //   intervalul, deci: (a) LW8/LW9 fixează ceasul în ziua rezervării (fără ceas,
-//   fixtura din iulie nu mai e „azi” și lista ar fi goală pe orice dată reală);
+//   fixtura din iulie nu mai e „azi” și lista ar fi goală pe orice dată reală),
+//   la o oră înaintea ei: secțiunea e pliată pe următoarele 2 ore (lotul C2b);
+//   WZ2/WZ3, la 05:00, o deschid cu „Toate (1)”;
 //   (b) WZ1–WZ3 întorc în plus rezervarea de IERI, la ACEEAȘI oră pe ceasul
 //   localului, pe care intervalul lărgit chiar o aduce din bază — `getByText`
 //   pe oră pică dacă filtrul pe zi dispare (ar apărea de două ori), iar
@@ -45,7 +47,7 @@
 // Hook-urile de date sunt mock-uite, ca în WaiterPage.quickActions.test.tsx.
 import { Suspense, type ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Order, WaiterCall } from '../../lib/orders'
 
@@ -56,6 +58,7 @@ const h = vi.hoisted(() => ({
   useFeatures: vi.fn(),
   useBridgeConnected: vi.fn(),
   useReservations: vi.fn(),
+  useRestaurantModules: vi.fn(),
   useOfflineOrderQueue: vi.fn(),
   useAudioUnlock: vi.fn(),
   redeem: vi.fn(),
@@ -70,7 +73,14 @@ vi.mock('../../contexts/RestaurantContext', () => ({ useRestaurantCtx: h.useRest
 vi.mock('../../hooks/useOrders', () => ({ useOrders: h.useOrders }))
 vi.mock('../../hooks/useFeatures', () => ({ useFeatures: h.useFeatures }))
 vi.mock('../../hooks/useBridgeConnected', () => ({ useBridgeConnected: h.useBridgeConnected }))
-vi.mock('../../hooks/useReservations', () => ({ useReservations: h.useReservations }))
+// `useSeatConflictRows` (harta de conflicte peste miezul nopții): fără rânduri
+// suplimentare, aceeași referință la fiecare randare.
+vi.mock('../../hooks/useReservations', () => {
+  const none: never[] = []
+  return { useReservations: h.useReservations, useSeatConflictRows: () => none }
+})
+// Fidelizarea apare doar cu feature-ul de plan + modulul `loyalty` (lotul C2b).
+vi.mock('../../hooks/useRestaurantModules', () => ({ useRestaurantModules: h.useRestaurantModules }))
 vi.mock('../../hooks/useOfflineOrderQueue', () => ({ useOfflineOrderQueue: h.useOfflineOrderQueue }))
 vi.mock('../../hooks/useAudioUnlock', () => ({ useAudioUnlock: h.useAudioUnlock }))
 vi.mock('../../components/ui/useToast', () => ({ useToast: () => h.toast }))
@@ -207,6 +217,7 @@ beforeEach(() => {
   h.useFeatures.mockReturnValue({ features: featuresFor('pro'), loading: false, reload: vi.fn() })
   h.useBridgeConnected.mockReturnValue({ status: null, loading: false })
   h.useReservations.mockReturnValue({ reservations: [RESERVATION], updateStatus: vi.fn(), seat: vi.fn() })
+  h.useRestaurantModules.mockReturnValue({ isEnabled: (k: string) => k === 'loyalty', loadError: false, loading: false })
   h.useOfflineOrderQueue.mockReturnValue({
     isOffline: true,
     pendingCount: 2,
@@ -239,11 +250,12 @@ function busyRestaurant(): Order[] {
 }
 
 describe('pagina ospătarului în limba personalului', () => {
-  // Ceasul în ziua fixturii (15:00 la București pe 20 iulie): lista „Rezervări
-  // azi” filtrează pe ziua localului (lotul C2c), iar rezervarea e la 21:00.
+  // Ceasul în ziua fixturii (20:00 la București pe 20 iulie): lista „Rezervări
+  // azi” filtrează pe ziua localului (lotul C2c), iar rezervarea e la 21:00 —
+  // în fereastra de 2 ore pe care secțiunea o arată implicit (lotul C2b).
   const fixtureDay = () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-07-20T12:00:00Z'))
+    vi.setSystemTime(new Date('2026-07-20T17:00:00Z'))
   }
   afterEach(() => {
     vi.useRealTimers()
@@ -273,7 +285,9 @@ describe('pagina ospătarului în limba personalului', () => {
     expect(screen.getByRole('button', { name: 'Preiau' })).toBeInTheDocument()
     expect(screen.getByText('Apeluri ospătar')).toBeInTheDocument()
     expect(screen.getByText('Toate comenzile deschise')).toBeInTheDocument()
-    expect(screen.getByText('2 comenzi')).toBeInTheDocument()
+    // Lotul C2b: comanda `ready` stă doar în „Gata de servit”, deci grupul mesei
+    // 7 o numără doar pe cea servită.
+    expect(screen.getByText('1 comandă')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Fidelizare — cod client' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Stadiu mese' })).toBeInTheDocument()
   })
@@ -298,7 +312,7 @@ describe('pagina ospătarului în limba personalului', () => {
     expect(screen.getByRole('button', { name: 'On it' })).toBeInTheDocument()
     expect(screen.getByText('Waiter calls')).toBeInTheDocument()
     expect(screen.getByText('All open orders')).toBeInTheDocument()
-    expect(screen.getByText('2 orders')).toBeInTheDocument()
+    expect(screen.getByText('1 order')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Table status' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Choose a table…' })).toBeInTheDocument()
     expect(romanianLeftovers(container.textContent ?? '', waiterEn)).toEqual([])
@@ -461,6 +475,8 @@ describe('pagina ospătarului pe fusul localului (G2c)', () => {
     withYesterday(TODAY_RO)
     const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('12:10')).toBeInTheDocument()
+    // 21:00 e la 16 ore distanță, deci sub „Toate” (lotul C2b).
+    fireEvent.click(screen.getByRole('button', { name: 'Toate (1)' }))
     expect(screen.getByText('21:00')).toBeInTheDocument()
     expect(container).toHaveTextContent('Rezervări azi (1)')
     expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()
@@ -476,6 +492,8 @@ describe('pagina ospătarului pe fusul localului (G2c)', () => {
     )
     const { container } = inLang(null, <WaiterPage />)
     expect(await screen.findByText('12:10')).toBeInTheDocument()
+    // 21:00 e la 16 ore distanță, deci sub „Toate” (lotul C2b).
+    fireEvent.click(screen.getByRole('button', { name: 'Toate (1)' }))
     expect(screen.getByText('21:00')).toBeInTheDocument()
     expect(container).toHaveTextContent('Rezervări azi (1)')
     expect(screen.queryByText('Ieri Ieri')).not.toBeInTheDocument()

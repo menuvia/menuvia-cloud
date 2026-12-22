@@ -50,8 +50,8 @@
 --        RETIPĂRIRE după ready — (b); o MODIFICARE tipărită ÎNAINTE de ready —
 --        (f)), pe o MODIFICARE de după servire rămasă netipărită (g), pe o
 --        comandă fără tichet ajuns la bridge (c). ANULAT pe: originalul în
---        `error` (d), pe o comandă SERVITĂ la care s-a adăugat ulterior un
---        produs, cu tichetul de MODIFICARE tipărit (e — recenzia C3c: altfel
+--        `error` (d), pe o comandă SERVITĂ (din sesiunea mesei — altfel 341
+--        refuză adăugarea) la care s-a adăugat ulterior un produs, cu tichetul de MODIFICARE tipărit (e — recenzia C3c: altfel
 --        bucătăria gătea tiramisu-ul unei comenzi anulate) și pe o MODIFICARE
 --        tipărită între ready și servire (h).
 --        [PICĂ: gate-ul pe `auth.uid()` scos → (a); gate-ul pe old.status scos
@@ -236,6 +236,24 @@ begin
     end if;
     perform public.bridge_confirm_ticket('kc333_secret_1', v_id, true);
   end loop;
+end $f$;
+
+-- Leagă comanda de sesiunea deschisă a mesei (creată la nevoie). Din mig 341 o
+-- comandă SERVITĂ primește produse DOAR dacă e în sesiunea de masă (QR); fără
+-- sesiune, adăugarea e refuzată (`served_order_new_round`) și niciun tichet de
+-- MODIFICARE nu mai pornește de pe ea.
+create function pg_temp.kc_session(p_order uuid) returns void
+language plpgsql as $f$
+declare v_o public.orders%rowtype; v_s uuid;
+begin
+  select * into v_o from public.orders where id = p_order;
+  select id into v_s from public.table_sessions
+   where table_id = v_o.table_id and status = 'open' limit 1;
+  if v_s is null then
+    insert into public.table_sessions (restaurant_id, table_id, status)
+      values (v_o.restaurant_id, v_o.table_id, 'open') returning id into v_s;
+  end if;
+  update public.orders set session_id = v_s where id = p_order;
 end $f$;
 
 create function pg_temp.kc_count(p_order uuid) returns int
@@ -650,11 +668,13 @@ begin
     raise exception 'KC7 FAIL (d): tichetul în error (posibil tipărit) nu a primit ANULAT';
   end if;
 
-  -- (e) recenzia C3c: masa SERVITĂ mai cere un desert. update_order_items
-  --     acceptă ready/served, deci „+1x Cola” iese la bucătărie DUPĂ ce ea a
-  --     terminat comanda; anularea (clienții au plecat) TREBUIE să tipărească
-  --     ANULAT, altfel bucătăria îl pregătește pentru o comandă anulată.
+  -- (e) recenzia C3c: masa SERVITĂ mai cere un desert. Pe o comandă din
+  --     sesiunea mesei update_order_items îl acceptă (341, SR10), deci „+1x
+  --     Cola” iese la bucătărie DUPĂ ce ea a terminat comanda; anularea
+  --     (clienții au plecat) TREBUIE să tipărească ANULAT, altfel bucătăria îl
+  --     pregătește pentru o comandă anulată.
   v_oid := pg_temp.kc_order();
+  perform pg_temp.kc_session(v_oid);
   perform pg_temp.kc_print(v_oid);
   perform public.advance_order(v_oid, 'start_preparing');
   perform public.advance_order(v_oid, 'mark_ready');
@@ -702,8 +722,9 @@ begin
 
   -- (g) MODIFICARE de după servire încă `pending` (bridge offline) → la
   --     anulare devine `cancelled` și nu mai pleacă; bucătăria n-a văzut-o
-  --     niciodată, deci niciun ANULAT.
+  --     niciodată, deci niciun ANULAT. (Comandă din sesiune, ca la (e).)
   v_oid := pg_temp.kc_order();
+  perform pg_temp.kc_session(v_oid);
   perform pg_temp.kc_print(v_oid);
   perform public.advance_order(v_oid, 'start_preparing');
   perform public.advance_order(v_oid, 'mark_ready');

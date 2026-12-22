@@ -40,6 +40,11 @@ vi.mock('../../lib/supabase', () => {
     ],
     order_items: [{ product_name_snapshot: 'Supă de roșii', quantity: 2, unit_price_snapshot: 15, product_id: 'p1' }],
     products: [{ id: 'p1', emoji: '🍅' }],
+    // Top produse + bon mediu din sursa unică (mig 338, lotul C6c).
+    get_top_products: [
+      { product_id: 'p1', product_name: 'Supă de roșii', emoji: '🍅', quantity: 2, order_count: 1, revenue: 30 },
+    ],
+    get_average_ticket: [{ paid_orders: 1, revenue: 30, avg_ticket: 30 }],
     get_daily_payments_by_method: [
       { day: '2026-11-15', cash_revenue: 30, card_revenue: 0, voucher_revenue: 0, online_revenue: 0, other_revenue: 0, total_revenue: 30 },
     ],

@@ -1,8 +1,8 @@
 // Namespace `orders` — dialogurile de comandă COMUNE ecranelor de personal
 // (lotul L4a): anularea (CancelOrderDialog), editarea (EditOrderSheet +
 // `describeEditOrderError`), foaia de opțiuni (ModifierSheet), istoricul
-// (OrderAuditSheet + `describeAuditEntry`), cardul „Gata de servit”
-// (ReadyOrderCard), detaliile de ridicare (PickupDetails), cardul de comandă al
+// (OrderAuditSheet + `describeAuditEntry`), „Servit” din „Gata de servit”
+// (OrderCard cu `onServe`, lotul C2b), detaliile de ridicare (PickupDetails), cardul de comandă al
 // ospătarului (OrderCard din WaiterOrderCard + pasul din `lib/waiterSteps`) și
 // comanda manuală (WaiterEntry); din lotul L4c și refuzul acțiunilor rapide
 // (`describeStaffActionError`, `actionErr_*`) și panoul „Epuizate”
@@ -54,6 +54,18 @@ const ro = {
   cancel_voiding: 'Se stornează…',
   cancel_voidAndCancel: 'Stornează plățile și anulează',
   cancel_cancelling: 'Se anulează…',
+  // Ospătarul (mig 342) anulează, dar NU stornează: storno-ul e al adminului.
+  cancel_voidAdminOnly:
+    'Doar proprietarul sau managerul pot storna plățile. Cere-le lor stornarea, apoi comanda se poate anula.',
+
+  // ── „Anulate recent” (RecentCancellations, mig 342): cine a anulat ──
+  recentCancel_title: 'Anulate recent · {count}',
+  recentCancel_head: '#{id} · {table} · {amount} lei · {time}',
+  recentCancel_by: 'Anulată de {name}',
+  recentCancel_byAuto: 'Anulată automat',
+  recentCancel_byUnnamed: 'Anulată de un coleg',
+  recentCancel_byUnknown: 'Anulată (autor necunoscut)',
+  recentCancel_byReason: '{by} · {reason}',
 
   // ── Refuzul anulării (describeCancelRejection, lib/orders.ts — lotul L4b) ──
   // În română mesajul serverului primează (are suma, mig 270); în altă limbă
@@ -63,7 +75,7 @@ const ro = {
   cancelRej_reasonRequired: 'Motivul e obligatoriu pentru anularea unei comenzi servite.',
   cancelRej_voidReasonRequired: 'Motivul e obligatoriu pentru stornarea unei plăți.',
   cancelRej_role:
-    'Rolul tău nu permite această acțiune (doar proprietarul sau managerul pot storna plăți sau anula).',
+    'Rolul tău nu permite această acțiune (doar proprietarul sau managerul pot storna plăți; bucătăria nu poate anula comenzi).',
   cancelRej_terminal: 'Comanda e deja finalizată și nu mai poate fi anulată.',
   // Doar în alte limbi (în română rămâne mesajul serverului, ca înainte).
   cancelRej_network: 'Fără conexiune — anularea nu a fost trimisă. Reîncearcă.',
@@ -96,6 +108,10 @@ const ro = {
   edit_orphanTitle: 'Produs șters din meniu',
   edit_orphanHint: 'Produs șters din meniu — doar elimină',
   edit_addProduct: '+ Adaugă produs',
+  // mig 341: pe o comandă servită nu se mai adaugă produse — rundă nouă.
+  edit_servedNotice:
+    'Comanda a fost servită: aici poți doar scădea sau scoate produse. Produsele noi pleacă la bucătărie ca rundă nouă.',
+  edit_newRound: '+ Rundă nouă la masă',
   edit_newSubtotal: 'Subtotal nou',
   edit_discountRecalc: '(reducerea de {amount} lei va fi recalculată)',
   edit_saveChanges: 'Salvează modificările',
@@ -124,6 +140,8 @@ const ro = {
   edit_errKeepOnly: 'Poți păstra doar cantitatea deja comandată.',
   edit_errPartialPayments: 'Comanda are plăți înregistrate și nu mai poate fi editată.',
   edit_errTerminal: 'Comanda e deja finalizată și nu mai poate fi editată.',
+  edit_errServedNewRound:
+    'Comanda a fost deja servită. Produsele noi se trimit ca rundă nouă: „+ Rundă nouă la masă”.',
   edit_errRole: 'Rolul tău nu permite editarea comenzii.',
   edit_errNotFound: 'Comanda nu mai există.',
   edit_errProductGone:
@@ -178,7 +196,7 @@ const ro = {
   audit_productFallback: 'produs',
   audit_ev_itemModified: 'A modificat un produs',
 
-  // ── „Gata de servit” (ReadyOrderCard) ──
+  // ── „Gata de servit” (OrderCard cu `onServe`, lotul C2b) ──
   ready_serve: 'Servit',
 
   // ── Ridicarea (PickupDetails) — {time} e un element (ora, cifre tabulare) ──

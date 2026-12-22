@@ -154,6 +154,40 @@ describe('CancelOrderDialog', () => {
   })
 })
 
+describe('CancelOrderDialog — ospătarul (mig 342)', () => {
+  // CD-W1: ospătarul ANULEAZĂ, dar storno-ul e al adminului. Fără
+  // `onVoidAndCancel`, butonul de storno rămâne dezactivat CHIAR cu motiv, iar
+  // dialogul spune cui să ceară. Mutația care pică: indicația scoasă (butonul
+  // mort fără explicație) sau butonul activ fără callback.
+  it('CD-W1 fără onVoidAndCancel + bani încasați → indicație, storno dezactivat', async () => {
+    render(
+      <CancelOrderDialog
+        order={makeOrder({ status: 'served', total: 100 })}
+        payments={PAYMENTS}
+        onConfirm={vi.fn()}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.getByTestId('cancel-void-admin-only')).toHaveTextContent(/doar proprietarul sau managerul/i)
+    await userEvent.type(screen.getByPlaceholderText(/clientul a anulat/i), 'banii returnați')
+    expect(screen.getByRole('button', { name: /stornează plățile și anulează/i })).toBeDisabled()
+  })
+
+  // CD-W2 control pozitiv: cu callback (owner/manager) indicația lipsește.
+  it('CD-W2 cu onVoidAndCancel → fără indicație', () => {
+    render(
+      <CancelOrderDialog
+        order={makeOrder({ status: 'served', total: 100 })}
+        payments={PAYMENTS}
+        onConfirm={vi.fn()}
+        onVoidAndCancel={vi.fn()}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.queryByTestId('cancel-void-admin-only')).toBeNull()
+  })
+})
+
 describe('describeCancelRejection', () => {
   it('mapează hint-urile serverului pe texte RO; păstrează mesajul cu suma pe cancel_over_payments', () => {
     const over = Object.assign(new Error('Comanda are plăți înregistrate (60 lei) și nu poate fi anulată'), {

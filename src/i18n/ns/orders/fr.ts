@@ -32,13 +32,23 @@ const fr: Translation<typeof ro> = {
   cancel_voiding: 'Annulation des paiements…',
   cancel_voidAndCancel: 'Annuler paiements et commande',
   cancel_cancelling: 'Annulation…',
+  cancel_voidAdminOnly:
+    'Seuls le propriétaire ou un manager peuvent annuler les paiements. Demandez-leur de le faire, puis la commande pourra être annulée.',
+
+  recentCancel_title: 'Annulées récemment · {count}',
+  recentCancel_head: '#{id} · {table} · {amount} lei · {time}',
+  recentCancel_by: 'Annulée par {name}',
+  recentCancel_byAuto: 'Annulée automatiquement',
+  recentCancel_byUnnamed: 'Annulée par un collègue',
+  recentCancel_byUnknown: 'Annulée (auteur inconnu)',
+  recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments:
     'La commande a des paiements encaissés et ne peut pas être annulée. Finalisez-la par un paiement.',
   cancelRej_reasonRequired: 'Le motif est obligatoire pour annuler une commande servie.',
   cancelRej_voidReasonRequired: 'Le motif est obligatoire pour annuler un paiement.',
   cancelRej_role:
-    'Votre rôle ne permet pas cette action (seuls le propriétaire ou un manager peuvent annuler les paiements ou la commande).',
+    'Votre rôle ne permet pas cette action (seuls le propriétaire ou un manager peuvent annuler les paiements ; la cuisine ne peut pas annuler de commande).',
   cancelRej_terminal: 'La commande est déjà finalisée et ne peut plus être annulée.',
   cancelRej_network: 'Pas de connexion — l’annulation n’a pas été envoyée. Réessayez.',
 
@@ -66,6 +76,9 @@ const fr: Translation<typeof ro> = {
   edit_orphanTitle: 'Produit supprimé du menu',
   edit_orphanHint: 'Produit supprimé du menu — à retirer uniquement',
   edit_addProduct: '+ Ajouter un produit',
+  edit_servedNotice:
+    'Cette commande a été servie : ici, vous pouvez seulement réduire ou retirer des produits. Les nouveaux produits partent en cuisine comme une nouvelle tournée.',
+  edit_newRound: '+ Nouvelle tournée pour la table',
   edit_newSubtotal: 'Nouveau sous-total',
   edit_discountRecalc: '(la remise de {amount} lei sera recalculée)',
   edit_saveChanges: 'Enregistrer les modifications',
@@ -91,6 +104,8 @@ const fr: Translation<typeof ro> = {
   edit_errKeepOnly: 'Vous pouvez seulement garder la quantité déjà commandée.',
   edit_errPartialPayments: 'La commande a des paiements enregistrés et ne peut plus être modifiée.',
   edit_errTerminal: 'La commande est déjà finalisée et ne peut plus être modifiée.',
+  edit_errServedNewRound:
+    'La commande a déjà été servie. Les nouveaux produits sont envoyés comme une nouvelle tournée : « + Nouvelle tournée pour la table ».',
   edit_errRole: 'Votre rôle ne permet pas de modifier la commande.',
   edit_errNotFound: 'La commande n’existe plus.',
   edit_errProductGone:

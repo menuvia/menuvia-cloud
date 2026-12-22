@@ -32,13 +32,23 @@ const de: Translation<typeof ro> = {
   cancel_voiding: 'Zahlungen werden storniert…',
   cancel_voidAndCancel: 'Zahlungen und Bestellung stornieren',
   cancel_cancelling: 'Wird storniert…',
+  cancel_voidAdminOnly:
+    'Nur Inhaber oder Manager können Zahlungen stornieren. Bitten Sie sie darum, danach kann die Bestellung storniert werden.',
+
+  recentCancel_title: 'Kürzlich storniert · {count}',
+  recentCancel_head: '#{id} · {table} · {amount} lei · {time}',
+  recentCancel_by: 'Storniert von {name}',
+  recentCancel_byAuto: 'Automatisch storniert',
+  recentCancel_byUnnamed: 'Von einem Kollegen storniert',
+  recentCancel_byUnknown: 'Storniert (Urheber unbekannt)',
+  recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments:
     'Die Bestellung hat bereits kassierte Zahlungen und kann nicht storniert werden. Schließen Sie sie mit einer Zahlung ab.',
   cancelRej_reasonRequired: 'Für das Stornieren einer servierten Bestellung ist ein Grund erforderlich.',
   cancelRej_voidReasonRequired: 'Für das Stornieren einer Zahlung ist ein Grund erforderlich.',
   cancelRej_role:
-    'Ihre Rolle erlaubt diese Aktion nicht (nur Inhaber oder Manager können Zahlungen oder Bestellungen stornieren).',
+    'Ihre Rolle erlaubt diese Aktion nicht (nur Inhaber oder Manager können Zahlungen stornieren; die Küche kann keine Bestellungen stornieren).',
   cancelRej_terminal: 'Die Bestellung ist bereits abgeschlossen und kann nicht mehr storniert werden.',
   cancelRej_network: 'Keine Verbindung — die Stornierung wurde nicht gesendet. Bitte erneut versuchen.',
 
@@ -67,6 +77,9 @@ const de: Translation<typeof ro> = {
   edit_orphanTitle: 'Aus der Speisekarte gelöscht',
   edit_orphanHint: 'Aus der Speisekarte gelöscht — nur entfernen',
   edit_addProduct: '+ Produkt hinzufügen',
+  edit_servedNotice:
+    'Diese Bestellung wurde serviert: Hier können Sie Produkte nur reduzieren oder entfernen. Neue Produkte gehen als neue Runde an die Küche.',
+  edit_newRound: '+ Neue Runde für den Tisch',
   edit_newSubtotal: 'Neue Zwischensumme',
   edit_discountRecalc: '(der Rabatt von {amount} lei wird neu berechnet)',
   edit_saveChanges: 'Änderungen speichern',
@@ -93,6 +106,8 @@ const de: Translation<typeof ro> = {
   edit_errPartialPayments:
     'Für die Bestellung sind Zahlungen erfasst; sie kann nicht mehr bearbeitet werden.',
   edit_errTerminal: 'Die Bestellung ist bereits abgeschlossen und kann nicht mehr bearbeitet werden.',
+  edit_errServedNewRound:
+    'Die Bestellung wurde bereits serviert. Neue Produkte werden als neue Runde gesendet: „+ Neue Runde für den Tisch“.',
   edit_errRole: 'Ihre Rolle erlaubt das Bearbeiten der Bestellung nicht.',
   edit_errNotFound: 'Die Bestellung existiert nicht mehr.',
   edit_errProductGone:

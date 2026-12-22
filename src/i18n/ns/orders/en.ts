@@ -33,12 +33,22 @@ const en: Translation<typeof ro> = {
   cancel_voiding: 'Voiding…',
   cancel_voidAndCancel: 'Void payments and cancel',
   cancel_cancelling: 'Cancelling…',
+  cancel_voidAdminOnly:
+    'Only the owner or a manager can void payments. Ask them to void them, then the order can be cancelled.',
+
+  recentCancel_title: 'Recently cancelled · {count}',
+  recentCancel_head: '#{id} · {table} · {amount} lei · {time}',
+  recentCancel_by: 'Cancelled by {name}',
+  recentCancel_byAuto: 'Cancelled automatically',
+  recentCancel_byUnnamed: 'Cancelled by a teammate',
+  recentCancel_byUnknown: 'Cancelled (author unknown)',
+  recentCancel_byReason: '{by} · {reason}',
 
   cancelRej_overPayments: 'The order has payments collected and can’t be cancelled. Complete it with a payment.',
   cancelRej_reasonRequired: 'A reason is required to cancel an order that has been served.',
   cancelRej_voidReasonRequired: 'A reason is required to void a payment.',
   cancelRej_role:
-    'Your role doesn’t allow this action (only the owner or a manager can void payments or cancel orders).',
+    'Your role doesn’t allow this action (only the owner or a manager can void payments; the kitchen can’t cancel orders).',
   cancelRej_terminal: 'The order is already completed and can no longer be cancelled.',
   cancelRej_network: 'No connection — the cancellation wasn’t sent. Try again.',
 
@@ -65,6 +75,9 @@ const en: Translation<typeof ro> = {
   edit_orphanTitle: 'Item deleted from the menu',
   edit_orphanHint: 'Item deleted from the menu — remove only',
   edit_addProduct: '+ Add item',
+  edit_servedNotice:
+    'This order has been served: here you can only reduce or remove items. New items go to the kitchen as a new round.',
+  edit_newRound: '+ New round for the table',
   edit_newSubtotal: 'New subtotal',
   edit_discountRecalc: '(the {amount} lei discount will be recalculated)',
   edit_saveChanges: 'Save changes',
@@ -90,6 +103,8 @@ const en: Translation<typeof ro> = {
   edit_errKeepOnly: 'You can only keep the quantity already ordered.',
   edit_errPartialPayments: 'The order has payments recorded and can no longer be edited.',
   edit_errTerminal: 'The order is already completed and can no longer be edited.',
+  edit_errServedNewRound:
+    'The order has already been served. New items are sent as a new round: “+ New round for the table”.',
   edit_errRole: 'Your role doesn’t allow editing the order.',
   edit_errNotFound: 'The order no longer exists.',
   edit_errProductGone:

@@ -41,6 +41,7 @@ import { REPORTS_CHOICE_KEY, defaultReportsChoice, parseReportsChoice } from '..
 import { useSessionChoice } from '../hooks/useSessionChoice'
 import { patchPdfDiacritics } from '../lib/pdf'
 import { fetchDailyPaymentsByMethod } from '../lib/dailyPayments'
+import { averageTicket, fetchAverageTicket, fetchTopProducts } from '../lib/salesReports'
 import {
   fetchWaiterSales,
   fetchHourlySales,
@@ -232,6 +233,9 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
   // Aggregated metrics
   const [metrics, setMetrics] = useState({
     totalOrders: 0,
+    // Comenzile PLĂTITE în perioadă (pe paid_at) — un NUMĂR, nu venitul: o
+    // comandă plătită de 0 lei e tot activitate (predicatul stării goale).
+    paidCount: 0,
     revenue: 0,
     cashRev: 0,
     cardRev: 0,
@@ -377,10 +381,21 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           // 47 cash / 41 card drept 88 lei „Alte metode", TĂCUT.
           fetchDailyPaymentsByMethod(restaurantId, range.from, range.to)
         : Promise.resolve([])
-      const [ordersRaw, paidRaw, breakdownRows] = await Promise.all([
+      // „Top produse” și „Bon mediu” din sursa unică din bază (mig 338, lotul
+      // C6c): VÂNZĂRILE (plătite; pe Planurile 1/2 și cele închise), cu
+      // opțiuni/extra și reducerea de comandă; bonul mediu = venit încasat /
+      // comenzi plătite, ACEEAȘI definiție ca în Statistici. Topul se cere pe
+      // orice plan (cantitățile sunt evidență operațională; venitul vine NULL
+      // fără bon), bonul mediu doar pe planul cu bani. `null` pe top = bază
+      // fără 338 → calea veche, mai jos.
+      const topP = fetchTopProducts(restaurantId, startISO, endISO, { limit: 10, sort: 'quantity' })
+      const avgP = fiscalReports ? fetchAverageTicket(restaurantId, range.from, range.to) : Promise.resolve(null)
+      const [ordersRaw, paidRaw, breakdownRows, topRows, avgRow] = await Promise.all([
         ordersP,
         paidP,
         breakdownP,
+        topP,
+        avgP,
       ])
 
       // `as unknown as` — select-ul condiționat (ternar) face ca tipul rândului dedus de
@@ -433,12 +448,15 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
         : bucketLegacy('other')
       const qrOrders = allOrders.filter((o) => o.source === 'qr').length
       const waiterOrders = totalOrders - qrOrders
-      // Bon mediu = venit încasat / număr comenzi plătite (nu împărți la comenzi deschise).
-      const avgTicket = paidOrders.length > 0 ? revenue / paidOrders.length : 0
+      // Bon mediu = venit încasat / comenzi plătite — definiția UNICĂ din bază
+      // (`get_average_ticket`, mig 338; rezerva fără migrație calculează
+      // aceeași formulă). Pe Planurile 1/2 nu există (nicio sumă).
+      const avgTicket = avgRow ? (avgRow.avgTicket ?? 0) : (averageTicket(revenue, paidOrders.length) ?? 0)
 
       if (seq !== loadSeqRef.current) return
       setMetrics({
         totalOrders,
+        paidCount: paidOrders.length,
         revenue,
         cashRev,
         cardRev,
@@ -459,10 +477,23 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
       // barelor nu mai depinde de ordinea în care apar zilele aici.
       setDayTotals({ from: range.from, to: range.to, totals: reportDayTotals(allOrders, paidOrders, timeZone) })
 
-      // ── Top products — same orders, consistent data ──
-      const orderIds = allOrders.map((o) => o.id as string)
+      // ── Top produse ──
+      // Calea principală: `get_top_products` (mig 338). Mai jos, calea VECHE,
+      // păstrată DOAR pentru o bază fără migrație (PGRST202): toate comenzile
+      // ne-anulate, `quantity × unit_price_snapshot` — cifrele de dinainte.
+      const orderIds = topRows ? [] : allOrders.map((o) => o.id as string)
 
-      if (orderIds.length > 0) {
+      if (topRows) {
+        if (seq !== loadSeqRef.current) return
+        setTopProducts(
+          topRows.map((p) => ({
+            name: p.name,
+            qty: p.qty,
+            revenue: p.revenue ?? 0,
+            emoji: p.emoji ?? '🍽️',
+          })),
+        )
+      } else if (orderIds.length > 0) {
         // Step B: get order_items for those orders.
         // OPT-R2: order_id-urile se trimit în LOTURI — un singur `.in()` cu mii de
         // UUID-uri construia un URL de sute de KB care depășea limita de lungime
@@ -684,6 +715,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
 
   const {
     totalOrders,
+    paidCount,
     revenue,
     cashRev,
     cardRev,
@@ -694,6 +726,11 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
     waiterOrders,
     avgTicket,
   } = metrics
+  // Aceeași condiție pentru ecranul gol ȘI pentru export: o perioadă cu doar
+  // comenzi PLĂTITE (create în altă zi) are încasări de exportat, chiar dacă
+  // `totalOrders` (comenzi create) e 0 — altfel raportul se vedea, dar CSV/PDF
+  // rămâneau blocate (C6CR7).
+  const noReportData = totalOrders === 0 && paidCount === 0 && topProducts.length === 0
   const qrPct = totalOrders > 0 ? Math.round((qrOrders / totalOrders) * 100) : 0
   const waiterPct = 100 - qrPct
   // Punctele graficului: eticheta e ziua (formatul limbii utilizatorului); pe
@@ -739,7 +776,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
         <div style={{ display: fiscalReports ? 'flex' : 'none', gap: 8 }}>
           <button
             onClick={() => exportCsv()}
-            disabled={loading || totalOrders === 0}
+            disabled={loading || noReportData}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -754,7 +791,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
               fontFamily: 'DM Sans,sans-serif',
               background: D.s2,
               color: D.t1,
-              opacity: totalOrders === 0 ? 0.5 : 1,
+              opacity: noReportData ? 0.5 : 1,
               whiteSpace: 'nowrap',
             }}
           >
@@ -763,7 +800,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           </button>
           <button
             onClick={() => void exportPdf()}
-            disabled={exporting || loading || totalOrders === 0}
+            disabled={exporting || loading || noReportData}
             title={tr.t('export_pdfTitle')}
             style={{
               display: 'inline-flex',
@@ -779,7 +816,7 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
               fontFamily: 'DM Sans,sans-serif',
               background: D.gold,
               color: '#000',
-              opacity: exporting || totalOrders === 0 ? 0.5 : 1,
+              opacity: exporting || noReportData ? 0.5 : 1,
               whiteSpace: 'nowrap',
             }}
           >
@@ -882,7 +919,13 @@ export default function ReportsTab({ restaurantId, fiscalReports = true, timeZon
           </div>
           <Skeleton variant="card" />
         </div>
-      ) : totalOrders === 0 ? (
+      ) : noReportData ? (
+        // Gol DOAR fără comenzi create, fără comenzi plătite ȘI fără vânzări în
+        // top: numărătoarea e pe created_at, încasările și topul pe paid_at — o
+        // comandă creată ieri și plătită azi lasă „azi” cu 0 comenzi create,
+        // dar cu bani de arătat. Încasările contează separat de top (recenzie
+        // CodeRabbit pe #430): pe o bază fără mig 338, topul vine din calea
+        // veche, construită din comenzile CREATE, deci e gol tocmai atunci.
         <EmptyState
           icon="chart"
           title={tr.t('empty_title')}
