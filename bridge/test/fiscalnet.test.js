@@ -26,6 +26,16 @@ function apiCfg(port) {
   };
 }
 
+// Răspunsul se publică ATOMIC (tmp → rename), ca driver-ul real: altfel
+// cititorul care face poll poate prinde fișierul gol sau pe jumătate
+// (recenziile CodeRabbit pe #341 și #440). Numele temporar nu e `<id>.txt`,
+// deci bridge-ul nu-l vede până la rename.
+async function publishResponse(raspunsDir, id, content) {
+  const tmp = path.join(raspunsDir, `.${id}.txt.tmp`);
+  await fs.writeFile(tmp, content);
+  await fs.rename(tmp, path.join(raspunsDir, `${id}.txt`));
+}
+
 async function withServer(fn) {
   const server = createServer();
   await new Promise((resolve) => server.listen(0, resolve));
@@ -99,7 +109,7 @@ test('File: scrie Bonuri/<id>.txt + citește Raspuns/<id>.txt', async () => {
   const pending = sendReceipt(cfg, { id, payload: 'S^X^100^1000^buc^1^1\nP^1^100' });
   // Simulează FiscalNet: după ce apare bonul, scrie răspunsul de succes.
   const nudge = setTimeout(() => {
-    fs.writeFile(path.join(raspunsDir, `${id}.txt`), 'BONOK=1\nNRBON=777').catch(() => {});
+    publishResponse(raspunsDir, id, 'BONOK=1\nNRBON=777').catch(() => {});
   }, 150);
 
   const res = await pending;
@@ -131,7 +141,7 @@ test('File: răspuns GOL (fișier creat, conținut încă nescris) nu e consumat
   const pending = sendReceipt(cfg, { id, payload: 'S^X^100^1000^buc^1^1\nP^1^100' });
   // Mai multe poll-uri văd fișierul gol; abia apoi apare conținutul.
   const fill = setTimeout(() => {
-    fs.writeFile(respPath, 'BONOK=1\nNRBON=778').catch(() => {});
+    publishResponse(raspunsDir, id, 'BONOK=1\nNRBON=778').catch(() => {});
   }, 150);
 
   const res = await pending;
@@ -328,14 +338,8 @@ async function writeViaFile(encoding, payload) {
   };
   const id = `enc-${encoding}`;
   const pending = sendReceipt(cfg, { id, payload });
-  // Răspunsul se publică ATOMIC (tmp → rename), ca driver-ul real: altfel
-  // cititorul care face poll poate prinde fișierul gol sau pe jumătate
-  // (recenzie CodeRabbit pe #341).
   const nudge = setTimeout(() => {
-    const tmp = path.join(raspunsDir, `.${id}.txt.tmp`);
-    fs.writeFile(tmp, 'BONOK=1\nNRBON=1')
-      .then(() => fs.rename(tmp, path.join(raspunsDir, `${id}.txt`)))
-      .catch(() => {});
+    publishResponse(raspunsDir, id, 'BONOK=1\nNRBON=1').catch(() => {});
   }, 80);
   const res = await pending;
   clearTimeout(nudge);
