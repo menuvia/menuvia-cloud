@@ -32,6 +32,7 @@ import { useInView, revealStyle } from '../lib/motion'
 import type { ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useToast } from '../components/ui/useToast'
+import RecentCancellations from '../components/RecentCancellations'
 // OPT-10: sheet-urile/modalele condiționale sunt lazy (pattern QrMenuPage) —
 // ~2.000+ LOC amânate din chunk-ul inițial al paginii de ospătar. WaiterEntry
 // rămâne static (partajează ModifierSheet, folosit imediat la comanda nouă).
@@ -395,6 +396,8 @@ export default function WaiterPage() {
     actionErrors,
     dismissActionError,
   } = useOrders(restaurantId, 'waiter')
+  // Mig 342: o anulare scoate comanda din listă → „Anulate recent” se reîncarcă.
+  const openOrdersKey = useMemo(() => allOrders.map((o) => o.id).join(','), [allOrders])
   // Anti dublu-tap între carduri: „Servit" / „Închide comanda" scot cardul din
   // listă pe loc, iar cardul de dedesubt urcă sub deget (lib/tapGuard.ts).
   const tapGuard = useMemo(() => createTapGuard(), [])
@@ -1200,6 +1203,11 @@ export default function WaiterPage() {
             butonul e mereu vizibil, răspunsul spune clar dacă nu e cazul. */}
         {restaurantId != null && <LoyaltyRedeem restaurantId={restaurantId} />}
 
+        {/* Mig 342: cine a anulat (și de ce) — vizibil întregului personal. */}
+        {restaurantId != null && (
+          <RecentCancellations restaurantId={restaurantId} refreshKey={openOrdersKey} timeZone={localTz} />
+        )}
+
         {/* Section 0 — Rezervări azi (+ adăugare la telefon / walk-in, lotul C2e) */}
         {addReservationSource && restaurantId != null && (
           <Suspense fallback={null}>
@@ -1784,7 +1792,10 @@ export default function WaiterPage() {
           order={cancelOrder}
           payments={cancelPayments}
           onClose={() => setCancelOrder(null)}
-          onVoidAndCancel={async (reason) => {
+          // Mig 342: ospătarul ANULEAZĂ, dar storno-ul plăților rămâne al
+          // proprietarului / managerului (serverul respinge restul cu
+          // role_insufficient) — fără callback, dialogul spune cui să ceară.
+          onVoidAndCancel={!isAdminRole ? undefined : async (reason) => {
             // Storno pe TOATE plățile + anulare într-un singur RPC (o singură
             // tranzacție): nu există „stornat parțial și comanda încă deschisă".
             // Banii au fost returnați (online = refund manual în Stripe); fiecare

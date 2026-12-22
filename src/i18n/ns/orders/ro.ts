@@ -54,6 +54,18 @@ const ro = {
   cancel_voiding: 'Se stornează…',
   cancel_voidAndCancel: 'Stornează plățile și anulează',
   cancel_cancelling: 'Se anulează…',
+  // Ospătarul (mig 342) anulează, dar NU stornează: storno-ul e al adminului.
+  cancel_voidAdminOnly:
+    'Doar proprietarul sau managerul pot storna plățile. Cere-le lor stornarea, apoi comanda se poate anula.',
+
+  // ── „Anulate recent” (RecentCancellations, mig 342): cine a anulat ──
+  recentCancel_title: 'Anulate recent · {count}',
+  recentCancel_head: '#{id} · {table} · {amount} lei · {time}',
+  recentCancel_by: 'Anulată de {name}',
+  recentCancel_byAuto: 'Anulată automat',
+  recentCancel_byUnnamed: 'Anulată de un coleg',
+  recentCancel_byUnknown: 'Anulată (autor necunoscut)',
+  recentCancel_byReason: '{by} · {reason}',
 
   // ── Refuzul anulării (describeCancelRejection, lib/orders.ts — lotul L4b) ──
   // În română mesajul serverului primează (are suma, mig 270); în altă limbă
@@ -63,7 +75,7 @@ const ro = {
   cancelRej_reasonRequired: 'Motivul e obligatoriu pentru anularea unei comenzi servite.',
   cancelRej_voidReasonRequired: 'Motivul e obligatoriu pentru stornarea unei plăți.',
   cancelRej_role:
-    'Rolul tău nu permite această acțiune (doar proprietarul sau managerul pot storna plăți sau anula).',
+    'Rolul tău nu permite această acțiune (doar proprietarul sau managerul pot storna plăți; bucătăria nu poate anula comenzi).',
   cancelRej_terminal: 'Comanda e deja finalizată și nu mai poate fi anulată.',
   // Doar în alte limbi (în română rămâne mesajul serverului, ca înainte).
   cancelRej_network: 'Fără conexiune — anularea nu a fost trimisă. Reîncearcă.',
