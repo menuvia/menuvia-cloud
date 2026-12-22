@@ -105,11 +105,11 @@ async function check(name, fn) {
   }
 }
 
-async function waitFor(port) {
+async function waitFor(port, path) {
   const deadline = Date.now() + 120_000
   for (;;) {
     try {
-      return await call(port, '/health')
+      return await call(port, path)
     } catch (err) {
       if (Date.now() > deadline) throw new Error(`Worker-ul de pe :${port} nu a pornit: ${err.message}`)
       await new Promise((r) => setTimeout(r, 500))
@@ -308,11 +308,11 @@ const FIRST_RPC = {
   'process-sms-queue': 'claim_sms_batch',
 }
 
-async function runtimeChecks() {
-  await check('process.env e populat de platformă', async () => {
-    const out = await probeOk('env')
-    assert.equal(out.inRequest, 'string')
-    return `la pornire: ${out.atStartup}`
+// `firstProbe`: răspunsul la /__probe/env, prima cerere primită de Worker-ul de probă.
+async function runtimeChecks(firstProbe) {
+  await check('process.env e populat de platformă, nu de copia din dispecer', async () => {
+    const { result } = JSON.parse(firstProbe.body)
+    assert.deepEqual(result, { atStartup: 'string', inRequest: 'string' })
   })
   for (const name of functions) {
     await check(`se încarcă: ${name}`, async () => {
@@ -428,9 +428,11 @@ async function runtimeChecks() {
 }
 
 await new Promise((resolve) => fakeSupabase.listen(FAKE, '127.0.0.1', resolve))
-await Promise.all([waitFor(PROD), waitFor(PROBE)])
+// Pe probă, prima cerere e /__probe/env: orice altă cale trece prin dispecer, care
+// copiază variabilele în `process.env` și ar ascunde un mediu nepopulat de platformă.
+const [, firstProbe] = await Promise.all([waitFor(PROD, '/health'), waitFor(PROBE, '/__probe/env')])
 await productionChecks()
-await runtimeChecks()
+await runtimeChecks(firstProbe)
 fakeSupabase.close()
 fakeSupabase.closeAllConnections()
 

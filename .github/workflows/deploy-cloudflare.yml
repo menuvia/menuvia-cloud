@@ -83,6 +83,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           cp cloudflare/_headers cloudflare/_redirects dist/
+          echo "$GITHUB_SHA" > dist/cf-release.txt
 
       - name: Publicare
         id: deploy
@@ -97,10 +98,12 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         env:
           ORIGIN: ${{ steps.preflight.outputs.origin }}
-        run: node cloudflare/scripts/smoke-health.mjs "$ORIGIN"
+        run: node cloudflare/scripts/smoke-health.mjs "$ORIGIN" "$GITHUB_SHA"
 
       # Doar dacă publicarea a reușit și verificarea nu. La PRIMA publicare nu
       # există versiune anterioară, deci pasul pică: Worker-ul nu e încă gazda.
+      # Versiunea anterioară revine cu tot cu CRON_ENABLED-ul ei: după o publicare
+      # care voia să OPREASCĂ cron-urile, ele pornesc la loc (runbook, secțiunea 11).
       - name: Revenire la versiunea anterioară
         if: failure() && steps.deploy.outcome == 'success'
         env:
@@ -109,4 +112,5 @@ jobs:
           WRANGLER_SEND_METRICS: 'false'
         run: |
           npx --yes wrangler@4.171.0 rollback --config cloudflare/wrangler.json --yes \
-            --message "revenire automata, verificarea /health a picat"
+            --message "revenire automata, verificarea dupa publicare a picat"
+          echo "::warning::A revenit versiunea anterioară, cu CRON_ENABLED-ul ei. Dacă voiai să oprești cron-urile, șterge-le din Cloudflare (docs/CLOUDFLARE_RUNBOOK.md, secțiunea 11)."

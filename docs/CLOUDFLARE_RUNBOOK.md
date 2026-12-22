@@ -78,10 +78,11 @@ Aceeași adresă intră și în pagină, la build. Nu există alt loc în care s
 
 GitHub, **Actions**, **Deploy Cloudflare**, **Run workflow**, de pe `main`.
 
-Workflow-ul construiește pagina, publică și verifică `/health`. Verificarea cere ca
-Worker-ul să răspundă cu forma corectă, nu cu „200": fără chei, răspunsul normal e
-503 cu `"db":"down"`. Dacă verificarea pică, workflow-ul revine singur la versiunea
-dinainte. La prima publicare nu are la ce reveni, deci doar rămâne roșu.
+Workflow-ul construiește pagina, publică și verifică adresa: întâi că servește exact
+versiunea tocmai publicată, apoi că `/health` răspunde cu forma corectă. Nu cere „200":
+fără chei, răspunsul normal e 503 cu `"db":"down"`. Dacă verificarea pică, workflow-ul
+revine singur la versiunea dinainte. La prima publicare nu are la ce reveni, deci doar
+rămâne roșu.
 
 ## 7. Cheile funcțiilor (~15 min)
 
@@ -150,9 +151,15 @@ Pe adresa Worker-ului, cu cron-urile încă oprite:
 Ordinea contează. Între pași nu trebuie să aștepți.
 
 1. **Cozile.** Rulează inventarul de la secțiunea 12 și hotărăște ce se mai trimite.
-2. **Un singur planificator.** În Netlify, `SUPABASE_SERVICE_ROLE_KEY` trebuie să
-   lipsească din variabile: fără ea cron-urile de acolo nu fac nimic. Pe VPS,
-   serviciul `menuvia-functions` trebuie să fie oprit.
+2. **Un singur planificator.** Cron-urile din Netlify nu fac nimic cât timp de acolo
+   lipsește `SUPABASE_SERVICE_ROLE_KEY`, cum lipsea la scrierea ghidului. Verifică. Dacă
+   a fost pusă între timp:
+   - întâi mută Stripe (punctul 7): fără cheia asta, webhook-urile Stripe care ajung
+     încă la Netlify primesc eroare;
+   - apoi șterge cheia și republică Netlify. O variabilă schimbată ajunge la funcții
+     abia la următoarea publicare.
+
+   Pe VPS, serviciul `menuvia-functions` trebuie să fie oprit.
 3. **Webhook-urile de bază din Supabase** (Database, Webhooks): la cele două,
    pentru `send-push` și `welcome-email`, SCHIMBI adresa. Nu crea altele: `welcome-email`
    n-are protecție la dubluri, deci două webhook-uri înseamnă două emailuri. Păstrează
@@ -163,8 +170,12 @@ Ordinea contează. Între pași nu trebuie să aștepți.
    din health-watch arată spre adresa nouă, cheia PostHog intră în build. Îl unești,
    apoi Run workflow la Deploy Cloudflare.
 6. **După 45 de minute**, `/health` trebuie să arate `cron` și `queues` pe `ok`, iar
-   în Cloudflare, la **Cron Events**, toate cele șase să apară reușite.
-7. **Stripe**, doar când deschizi plățile: vezi secțiunea 10 și pasul 5 din
+   în Cloudflare, la **Cron Events**, toate cele șase să apară reușite. Nu e de ajuns:
+   `automation-cron` apare reușit și când o parte a lui a căzut. Caută `FAILED` în
+   **Logs**, a doua zi inclusiv după 03:30, când rulează ștergerile de conturi.
+7. **Stripe.** Dacă există deja endpoint-uri LIVE pe Netlify, le schimbi adresa (nu
+   creezi altele) și retrimiți din Stripe livrările eșuate în ziua mutării. Dacă nu
+   există, le creezi când deschizi plățile: secțiunea 10 și pasul 5 din
    `docs/GHID_FONDATOR.md`.
 8. Spune-le celor care au deja cont adresa nouă: sesiunile și aplicațiile instalate
    pe telefon nu se mută.
@@ -186,8 +197,18 @@ eliberat poate fi luat de oricine.
 | Problema | Ce faci |
 |---|---|
 | O publicare a stricat ceva | Cloudflare, menuvia, **Deployments**, versiunea dinainte, Rollback. Revin codul, pagina și `vars` (deci și `CRON_ENABLED`). Programările cron nu revin, iar cheile rămân cele de acum; verifică `/health` după aceea |
-| Cron-urile fac pagube | PR cu `CRON_ENABLED` înapoi pe `"false"`, apoi Run workflow. Urgent: Settings, la **Triggers**, trei puncte, Delete pe fiecare cron (revin la următoarea publicare) |
-| Vrei înapoi pe Netlify | Pagina merge imediat, dar funcțiile de acolo nu au chei: refaci variabilele în Netlify, muți înapoi webhook-urile și adresele din Supabase, oprești cron-urile din Cloudflare |
+| Cron-urile fac pagube | **Întâi**, pe loc: Settings, la **Triggers**, trei puncte, Delete pe fiecare cron. **Apoi** PR cu `CRON_ENABLED` înapoi pe `"false"` și Run workflow, fiindcă orice publicare pune cron-urile la loc. Dacă workflow-ul iese roșu, a revenit versiunea veche, cu cron-urile pornite: șterge-le din nou |
+| Vrei înapoi pe Netlify | Vezi mai jos; ordinea contează |
+
+**Înapoi pe Netlify**, în ordinea asta, ca să nu ruleze niciodată două planificatoare:
+
+1. Oprești cron-urile din Cloudflare, ca mai sus, și aștepți 5 minute să se termine ce
+   era pornit.
+2. Refaci variabilele în Netlify (azi funcțiile de acolo nu au chei) și republici.
+3. Muți înapoi adresele: webhook-urile de bază și Authentication din Supabase,
+   endpoint-urile Stripe, dacă există.
+4. `HEALTH_URL` din health-watch revine pe Netlify (PR). Altfel alarma urmărește gazda
+   pe care ai părăsit-o.
 
 Revenirea reală e deci **versiunea anterioară a Worker-ului**, nu Netlify.
 
@@ -259,6 +280,9 @@ poate rămâne cu răspunsul greșit până își golește memoria. Se poate în
 - **Minutele cron-urilor:** facturile Oblio rulează la :07, :22, :37, :52, iar SMS-urile
   la :03, :18, :33, :48, nu odată cu automation-cron. Pe Cloudflare, joburile pornite
   împreună ar împărți aceleași conexiuni. Frecvența e aceeași.
+- **O cerere abandonată de client** mai are cel mult 30 de secunde să se termine. O
+  generare de imagine de un minut, cu pagina închisă la început, se poate opri după ce
+  furnizorul AI a facturat.
 - **Pornirea manuală a unui cron** (`x-cron-key`) merge și cu `CRON_ENABLED` pe
   `"false"`: e o comandă explicită, nu planificatorul.
 - **Analytics** (PostHog) e oprit pe Worker până la PR-ul de comutare.

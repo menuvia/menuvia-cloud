@@ -112,9 +112,12 @@ function createWorker({
   }
 
   /**
-   * Pornește funcția și o ține în viață și după ce apelantul pleacă: fără
+   * Pornește funcția și îi lasă timp să termine și după ce apelantul pleacă: fără
    * `waitUntil`, platforma oprește lucrul la deconectarea clientului (Supabase și
    * Stripe renunță după câteva secunde, iar pe Netlify funcția mergea până la capăt).
+   * Prelungirea e de cel mult 30 s, deci NU acoperă o generare de imagine de 60 s
+   * abandonată de client la început: aceea se poate opri după ce furnizorul a
+   * facturat. Reziduu asumat, trecut în docs/CLOUDFLARE_RUNBOOK.md, secțiunea 14.
    */
   function start(name, event, ctx) {
     const work = (async () => runHandler(name, event))()

@@ -59,6 +59,7 @@ jobs:
         run: |
           npm run build
           cp cloudflare/_headers cloudflare/_redirects dist/
+          echo "$GITHUB_SHA" > dist/cf-release.txt
 
       - name: Împachetare (fără publicare)
         run: npx --yes wrangler@4.171.0 deploy --dry-run --config cloudflare/wrangler.json --outdir "$RUNNER_TEMP/bundle"
@@ -72,6 +73,8 @@ jobs:
             --ip 127.0.0.1 --port 8788 --inspector-port 9231 \
             --show-interactive-dev-session=false > "$RUNNER_TEMP/probe.log" 2>&1 &
           node cloudflare/probe/run.mjs "$RUNNER_TEMP/worker.log"
+          # Verificarea de după publicare, pe același Worker.
+          node cloudflare/scripts/smoke-health.mjs http://127.0.0.1:8787 "$GITHUB_SHA" 1
 
       - name: Jurnalele celor două Worker-e
         if: failure()

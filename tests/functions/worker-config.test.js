@@ -22,7 +22,8 @@
 //   WC8  publicarea: doar manuală, doar de pe main, doar configurația de producție;
 //        cheia Cloudflare ajunge doar în pașii care o folosesc.
 //   WC9  preflight.mjs refuză substituentul și orice adresă care nu e o origine https.
-//   WC10 smoke-health.mjs judecă forma răspunsului, nu codul HTTP.
+//   WC10 smoke-health.mjs cere commit-ul publicat (altfel Netlify, cu același
+//        /health, ar trece) și judecă forma răspunsului, nu codul HTTP.
 //
 // Rulează în jobul „Bridge tests" (node --test, fără dependențe).
 'use strict'
@@ -266,6 +267,9 @@ describe('workflow-urile', () => {
     assert.ok(order.every((i) => i >= 0), `pași lipsă: ${order}`)
     assert.deepEqual(order, [...order].sort((a, b) => a - b), 'ordinea pașilor')
     assert.match(steps[order[5]], /if: failure\(\) && steps\.deploy\.outcome == 'success'/)
+    // Marcajul versiunii: scris la build, cerut la verificare.
+    assert.match(steps[order[2]], /echo "\$GITHUB_SHA" > dist\/cf-release\.txt/)
+    assert.match(steps[order[4]], /smoke-health\.mjs "\$ORIGIN" "\$GITHUB_SHA"/)
     // Fără secrete, tot ce e după poartă se sare.
     for (const [i, step] of steps.entries()) {
       if (i > order[0] && i !== order[5]) assert.match(step, /if: steps\.gate\.outputs\.ready == 'true'/, step.split('\n')[0])
@@ -319,41 +323,55 @@ describe('scripturile de publicare', () => {
     let respond
     const server = http.createServer((req, res) => respond(req, res))
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const run = (attempts) =>
+    const run = (attempts, release = 'abc123') =>
       new Promise((resolve) => {
-        const child = spawn(process.execPath, [script, `http://127.0.0.1:${server.address().port}`, String(attempts), '1'])
+        const origin = `http://127.0.0.1:${server.address().port}`
+        const child = spawn(process.execPath, [script, origin, release, String(attempts), '1'])
         child.on('close', resolve)
       })
-    const json = (status, body) => (req, res) => {
-      res.writeHead(req.url === '/health' ? status : 404, { 'content-type': 'application/json' })
+    const serve = (health, marker = 'abc123\n') => (req, res) => {
+      if (req.url === '/cf-release.txt') return res.end(marker)
+      if (req.url === '/health') return health(req, res)
+      res.writeHead(404)
+      res.end()
+    }
+    const json = (status, body) => (_req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(body))
     }
+    const healthy = json(200, { status: 'ok', checks: { db: 'ok' }, ts })
     try {
       // 503 cu forma corectă = Worker sănătos, bază sau cron încă nepuse.
-      respond = json(503, { status: 'degraded', checks: { db: 'down' }, ts })
+      respond = serve(json(503, { status: 'degraded', checks: { db: 'down' }, ts }))
       assert.equal(await run(1), 0)
-      respond = json(200, { status: 'ok', checks: { db: 'ok' }, ts })
+      respond = serve(healthy)
       assert.equal(await run(1), 0)
       // Se încearcă din nou: propagarea durează câteva secunde.
       let hits = 0
-      const later = respond
-      respond = (req, res) => (++hits < 3 ? json(500, {})(req, res) : later(req, res))
+      respond = serve((req, res) => (++hits < 3 ? json(500, {})(req, res) : healthy(req, res)))
       assert.equal(await run(3), 0)
 
+      const page = (_req, res) => res.end('<!doctype html>')
       const bad = {
-        'pagina aplicației': (_req, res) => res.end('<!doctype html>'),
-        'câmp în plus': json(200, { status: 'ok', checks: { db: 'ok' }, ts, config: {} }),
-        'fără db': json(200, { status: 'ok', checks: {}, ts }),
-        null: json(200, null),
-        redirect: (_req, res) => {
+        'altă versiune': serve(healthy, 'alt-commit\n'),
+        // Netlify: /health identic, dar fișierul de versiune e pagina aplicației.
+        'gazda veche': (req, res) => (req.url === '/health' ? healthy : page)(req, res),
+        'pagina aplicației la /health': serve(page),
+        'câmp în plus': serve(json(200, { status: 'ok', checks: { db: 'ok' }, ts, config: {} })),
+        'fără db': serve(json(200, { status: 'ok', checks: {}, ts })),
+        null: serve(json(200, null)),
+        redirect: serve((_req, res) => {
           res.writeHead(302, { location: 'https://exemplu.test' })
           res.end()
-        },
+        }),
       }
       for (const [label, handler] of Object.entries(bad)) {
         respond = handler
         assert.equal(await run(1), 1, label)
       }
+      // Fără commit de comparat, un marcaj gol nu trece.
+      respond = serve(healthy, '')
+      assert.equal(await run(1, ''), 1)
     } finally {
       server.close()
       server.closeAllConnections()
