@@ -3,7 +3,7 @@
 # =============================================================================
 # CONTRACTUL NETLIFY (inversat față de intuiție): exit 0 = build-ul se ANULEAZĂ,
 # exit 1 = build-ul RULEAZĂ. O greșeală aici poate opri deploy-urile de
-# producție, deci TOT ce e incert duce la exit 1 (build). Teste NI1–NI17:
+# producție, deci TOT ce e incert duce la exit 1 (build). Teste NI1–NI18:
 # tests/netlify-ignore/netlify-ignore.test.mjs (repo git de test, fără rețea).
 #
 # PRODUCȚIA SE PUBLICĂ LA CERERE (dec 2026). Planul Free are 300 de credite pe
@@ -19,7 +19,8 @@
 #   • deploy-preview → SKIP întotdeauna (CI-ul verifică PR-urile; previews
 #     consumau minute de build pe credite). Branch deploy-urile (ex. viitorul
 #     `stripe-test`) și producția NU sunt afectate de regula asta.
-#   • `[skip ignore]` în mesajul commit-ului → BUILD forțat (ocolire).
+#   • `[skip ignore]` → BUILD forțat (ocolire): pe producție doar în TITLU, pe
+#     branch deploy oriunde în mesaj.
 #   • fără bază (CACHED_COMMIT_REF lipsă / necunoscută în clona Netlify) →
 #     BUILD; aceeași bază ca acum (redeploy manual, „Clear cache and deploy”)
 #     → BUILD; git diff care pică → BUILD.
@@ -39,12 +40,15 @@ skip() { echo "netlify-ignore: SKIP — $*"; exit 0; }
 
 HEAD_REF="${COMMIT_REF:-HEAD}"
 msg="$(git log -1 --format=%B "$HEAD_REF" 2>/dev/null || true)"
-case "$msg" in *"[skip ignore]"*) build "commit cu [skip ignore]";; esac
 if [ "${CONTEXT:-}" = "production" ]; then
-  # Prima LINIE, nu `%s`: git lipește în `%s` toate rândurile primului paragraf.
+  # Pe producție orice marcaj contează DOAR în prima linie: corpul unui squash
+  # conține descrierea PR-ului. Prima linie, nu `%s`: git lipește în `%s` toate
+  # rândurile primului paragraf.
   title="${msg%%$'\n'*}"
-  case "$title" in *"[deploy]"*) build "publicare cerută prin [deploy] în titlu";; esac
+  case "$title" in *"[deploy]"*|*"[skip ignore]"*) build "publicare cerută în titlul commit-ului";; esac
   [ -n "${INCOMING_HOOK_TITLE:-}" ] && build "publicare cerută prin build hook"
+else
+  case "$msg" in *"[skip ignore]"*) build "commit cu [skip ignore]";; esac
 fi
 
 BASE="${CACHED_COMMIT_REF:-}"

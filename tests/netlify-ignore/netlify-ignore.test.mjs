@@ -1,9 +1,9 @@
 // tests/netlify-ignore/netlify-ignore.test.mjs
-// NI1–NI17: comanda `ignore` din netlify.toml (scripts/netlify-ignore.sh), pe un
+// NI1–NI18: comanda `ignore` din netlify.toml (scripts/netlify-ignore.sh), pe un
 // repo git de TEST construit aici (fără rețea). Contractul Netlify e inversat:
 // exit 0 = build ANULAT, exit 1 = build RULEAZĂ — o greșeală poate opri
 // producția, deci fiecare caz incert trebuie să ducă la BUILD. Producția se
-// publică la CERERE (NI12–NI17), deci regula „ce fișiere intră în build” se
+// publică la CERERE (NI12–NI18), deci regula „ce fișiere intră în build” se
 // verifică pe un branch deploy (NI4–NI6, NI9, NI11): acolo decide ea.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -148,4 +148,11 @@ test('NI17: cererea de publicare privește doar producția: pe branch deploy dec
   const env = { CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }
   assert.equal(run(env).code, SKIP)
   assert.equal(run({ ...env, INCOMING_HOOK_TITLE: 'publica' }).code, SKIP)
+})
+test('NI18: [skip ignore] doar în CORP → SKIP pe producție; pe branch deploy rămâne ocolire', () => {
+  const base = g('rev-parse', 'HEAD')
+  const head = commit({ 'docs/p7.md': '1' }, 'titlu\n\nOcolirea veche era [skip ignore].')
+  const env = { CACHED_COMMIT_REF: base, COMMIT_REF: head }
+  assert.equal(run({ ...env, CONTEXT: 'production' }).code, SKIP)
+  assert.equal(run({ ...env, CONTEXT: 'branch-deploy' }).code, BUILD)
 })
