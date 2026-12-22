@@ -21,6 +21,7 @@ import { fetchMenuForRestaurant, type Category, type Product } from '../lib/qr'
 import { createLatestGate } from '../lib/menuRefresh'
 import { D } from '../lib/constants'
 import ModifierSheet from './ModifierSheet'
+import { Button } from './ui/Button'
 import { OrderLineDetails } from './OrderLineDetails'
 import { useT } from '../i18n/useT'
 import { ordersNs } from '../i18n/ns/orders'
@@ -502,24 +503,14 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                 {t('edit_servedNotice')}
               </div>
               {onNewRound && (
-                <button
+                <Button
+                  variant="secondary"
+                  fullWidth
                   onClick={() => onNewRound(order)}
-                  style={{
-                    marginTop: 10,
-                    width: '100%',
-                    padding: '12px 0',
-                    background: 'transparent',
-                    border: `1px dashed ${D.gold}88`,
-                    borderRadius: 10,
-                    color: D.gold,
-                    fontFamily: 'DM Sans, sans-serif',
-                    fontSize: 14,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
+                  style={{ marginTop: 10 }}
                 >
                   {t('edit_newRound')}
-                </button>
+                </Button>
               )}
             </>
           ) : (
