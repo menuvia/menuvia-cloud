@@ -83,6 +83,8 @@ const CHAIN_METHODS = [
   'order',
   'is',
   'in',
+  // send-invite: invitațiile neexpirate (`gt expires_at`, locurile din echipă).
+  'gt',
   'gte',
   'lte',
   // automation-cron (scanarea stripe_events blocate, founder-alert.test.js).
@@ -96,6 +98,8 @@ const CHAIN_METHODS = [
   'maybeSingle',
   // stripe-webhook: UPDATE condiționat pe profil (abonament unic la finalizare).
   'or',
+  // sitemap: restaurantele cu slug (`.not('slug', 'is', null)`, sitemap.test.js).
+  'not',
 ]
 
 function makeBuilder(table) {

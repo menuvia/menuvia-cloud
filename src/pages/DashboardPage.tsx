@@ -16,7 +16,11 @@ import {
   retryPendingRegional,
   storePendingRegional,
 } from '../lib/pendingCountry'
-import { regionalPatchFrom } from '../lib/countries'
+import {
+  isFiscalCurrencyRefusal,
+  newLocationRegionalPatch,
+  regionalPatchWithoutCurrency,
+} from '../lib/fiscalCurrency'
 import { reportTimeZone, restaurantTimeZone } from '../lib/dates'
 import { getPlan as getCommercialPlan } from '../lib/plans'
 import { useRestaurantModules } from '../hooks/useRestaurantModules'
@@ -699,11 +703,28 @@ export default function DashboardPage({
     // (lib/pendingCountry, recenzia CodeRabbit pe #358): dacă UPDATE-ul pică,
     // efectul de mai jos îl reîncearcă la încărcarea locației, cu moneda, fusul
     // și limba sursei — nu doar cu țara și default-urile ei.
-    const regional = regionalPatchFrom(restaurant)
+    // Moneda (mig 334): o sursă românească pe Planul 3 cu altă monedă salvată
+    // dinaintea upgrade-ului NU și-o copiază — serverul ar refuza UPDATE-ul
+    // ÎNTREG (`fiscal_currency_ron_only`) și s-ar pierde și fusul, și limba.
+    // `surface` (declarat mai jos, citit doar la apel) e al sursei: doar
+    // owner-ul adaugă locații, deci planul e același.
+    const regional = newLocationRegionalPatch(restaurant, surface)
     if (regional) {
       storePendingRegional(restaurantId, regional)
       try {
-        const { error } = await update(restaurantId, regional)
+        let { error } = await update(restaurantId, regional)
+        // Planul văzut aici poate fi vechi (upgrade din alt tab): la refuzul
+        // monedei restul pleacă fără ea, iar intenția păstrată la fel — altfel
+        // reîncercarea ar retrimite moneda, refuzată, la fiecare încărcare.
+        if (error && regional.currency && isFiscalCurrencyRefusal(error)) {
+          const rest = regionalPatchWithoutCurrency(regional)
+          if (rest) {
+            storePendingRegional(restaurantId, rest)
+            error = (await update(restaurantId, rest)).error
+          } else {
+            error = null
+          }
+        }
         if (error) console.warn('[locații] setările regionale ale locației noi n-au fost copiate', error)
         else clearPendingRegional(restaurantId)
       } catch (e) {
@@ -1893,7 +1914,15 @@ export default function DashboardPage({
               )}
               {tab === 'mese' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_tables')} />}>
-                  <TablesManager restaurant={restaurant} canRotateQr={!isPartner} />
+                  <TablesManager
+                    // Alt local = altă selecție, alte filtre și altă notiță de
+                    // PDF (mesele lăsate pe dinafară erau ale localului vechi),
+                    // iar o reîncărcare în zbor a celui vechi nu mai scrie peste
+                    // lista celui nou (instanța veche e demontată).
+                    key={restaurant.id}
+                    restaurant={restaurant}
+                    canRotateQr={!isPartner}
+                  />
                 </Suspense>
               )}
               {tab === 'analytics' && (
@@ -1930,7 +1959,12 @@ export default function DashboardPage({
               )}
               {tab === 'echipa' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_team')} />}>
+                  {/* `key`: comutarea restaurantului REMONTEAZĂ fila — altfel un răspuns
+                      întârziat al restaurantului vechi îi suprascria membrii și
+                      invitațiile, iar locurile amestecau echipa lui cu planul celui
+                      nou (recenzie #399, TMK1). */}
                   <TeamManager
+                    key={restaurant.id}
                     restaurant={restaurant}
                     currentUserId={user?.id || ''}
                     canInvite={!inFounderView}
@@ -1969,7 +2003,15 @@ export default function DashboardPage({
               )}
               {tab === 'happy-hour' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_generic')} />}>
-                  <HappyHourTab restaurantId={restaurant.id} payAtTable={fiscalSurface} />
+                  {/* Cheia restaurantului (ca FloorPlanEditor): o schimbare de
+                      locație montează fila din nou, deci o încărcare întârziată a
+                      locației de dinainte nu mai poate lăsa fila pe spinner
+                      (recenzia CodeRabbit pe #393). */}
+                  <HappyHourTab
+                    key={restaurant.id}
+                    restaurantId={restaurant.id}
+                    payAtTable={fiscalSurface}
+                  />
                 </Suspense>
               )}
               {tab === 'invoices' && fiscalSurface && (
@@ -2016,8 +2058,10 @@ export default function DashboardPage({
                   adaugă secțiunile fiscale. Fila e minTier 2 în NAV_GROUPS. */}
               {tab === 'casa-marcat' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_generic')} />}>
-                  {/* Ecran fiscal: în română prin lege (lib/fiscalScreens.ts). */}
-                  <div lang="ro">
+                  {/* Pe planul cu bon: ecran fiscal, în română prin lege
+                      (lib/fiscalScreens.ts). Pe Planul 2 e doar imprimanta din
+                      bucătărie, nefiscală — în limba personalului (C7a). */}
+                  <div lang={fiscalSurface ? 'ro' : undefined}>
                     <BridgeTab restaurantId={restaurant.id} fiscalEnabled={fiscalSurface} />
                   </div>
                 </Suspense>
