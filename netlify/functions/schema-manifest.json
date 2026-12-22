@@ -332,6 +332,7 @@
     "migration_331_signup_ui_language",
     "migration_332_restore_signup_ui_language",
     "migration_333_kitchen_change_tickets",
-    "migration_334_fiscal_menu_currency_ron"
+    "migration_334_fiscal_menu_currency_ron",
+    "migration_336_table_delete_guard"
   ]
 }
