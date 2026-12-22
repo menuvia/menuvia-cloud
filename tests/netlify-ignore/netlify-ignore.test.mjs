@@ -1,9 +1,9 @@
 // tests/netlify-ignore/netlify-ignore.test.mjs
-// NI1–NI16: comanda `ignore` din netlify.toml (scripts/netlify-ignore.sh), pe un
+// NI1–NI17: comanda `ignore` din netlify.toml (scripts/netlify-ignore.sh), pe un
 // repo git de TEST construit aici (fără rețea). Contractul Netlify e inversat:
 // exit 0 = build ANULAT, exit 1 = build RULEAZĂ — o greșeală poate opri
 // producția, deci fiecare caz incert trebuie să ducă la BUILD. Producția se
-// publică la CERERE (NI12–NI16), deci regula „ce fișiere intră în build” se
+// publică la CERERE (NI12–NI17), deci regula „ce fișiere intră în build” se
 // verifică pe un branch deploy (NI4–NI6, NI9, NI11): acolo decide ea.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -123,9 +123,12 @@ test('NI13: [deploy] în TITLU → BUILD pe producție, cu tot ce s-a strâns de
   assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
 })
 test('NI14: [deploy] doar în CORP → SKIP (descrierea unui PR poate pomeni marcajul)', () => {
-  const base = g('rev-parse', 'HEAD')
-  const head = commit({ 'src/p3.ts': '1' }, 'titlu\n\nPublicarea se cere cu [deploy].')
-  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, SKIP)
+  // Și fără rând gol după titlu: `git log --format=%s` ar lipi rândul doi de titlu.
+  for (const msg of ['titlu\n\nPublicarea se cere cu [deploy].', 'titlu\nPublicarea se cere cu [deploy].']) {
+    const base = g('rev-parse', 'HEAD')
+    const head = commit({ 'src/p3.ts': String(Math.random()) }, msg)
+    assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, SKIP, msg)
+  }
 })
 test('NI15: build hook (INCOMING_HOOK_TITLE) → BUILD; pe deploy-preview tot SKIP', () => {
   const base = g('rev-parse', 'HEAD~1')
@@ -138,4 +141,11 @@ test('NI16: cererea nu se moștenește: commit-ul de după [deploy] nu mai publi
   const published = commit({ 'src/p4.ts': '1' }, 'publică [deploy]')
   const head = commit({ 'src/p5.ts': '1' }, 'următorul merge')
   assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: published, COMMIT_REF: head }).code, SKIP)
+})
+test('NI17: cererea de publicare privește doar producția: pe branch deploy decide tot regula pe căi', () => {
+  const base = g('rev-parse', 'HEAD')
+  const head = commit({ 'docs/p6.md': '1' }, 'docs [deploy]')
+  const env = { CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }
+  assert.equal(run(env).code, SKIP)
+  assert.equal(run({ ...env, INCOMING_HOOK_TITLE: 'publica' }).code, SKIP)
 })

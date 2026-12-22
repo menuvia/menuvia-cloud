@@ -3,7 +3,7 @@
 # =============================================================================
 # CONTRACTUL NETLIFY (inversat față de intuiție): exit 0 = build-ul se ANULEAZĂ,
 # exit 1 = build-ul RULEAZĂ. O greșeală aici poate opri deploy-urile de
-# producție, deci TOT ce e incert duce la exit 1 (build). Teste NI1–NI16:
+# producție, deci TOT ce e incert duce la exit 1 (build). Teste NI1–NI17:
 # tests/netlify-ignore/netlify-ignore.test.mjs (repo git de test, fără rețea).
 #
 # PRODUCȚIA SE PUBLICĂ LA CERERE (dec 2026). Planul Free are 300 de credite pe
@@ -40,9 +40,12 @@ skip() { echo "netlify-ignore: SKIP — $*"; exit 0; }
 HEAD_REF="${COMMIT_REF:-HEAD}"
 msg="$(git log -1 --format=%B "$HEAD_REF" 2>/dev/null || true)"
 case "$msg" in *"[skip ignore]"*) build "commit cu [skip ignore]";; esac
-subject="$(git log -1 --format=%s "$HEAD_REF" 2>/dev/null || true)"
-case "$subject" in *"[deploy]"*) build "publicare cerută prin [deploy] în titlu";; esac
-[ -n "${INCOMING_HOOK_TITLE:-}" ] && build "publicare cerută prin build hook"
+if [ "${CONTEXT:-}" = "production" ]; then
+  # Prima LINIE, nu `%s`: git lipește în `%s` toate rândurile primului paragraf.
+  title="${msg%%$'\n'*}"
+  case "$title" in *"[deploy]"*) build "publicare cerută prin [deploy] în titlu";; esac
+  [ -n "${INCOMING_HOOK_TITLE:-}" ] && build "publicare cerută prin build hook"
+fi
 
 BASE="${CACHED_COMMIT_REF:-}"
 [ -n "$BASE" ] || build "fără CACHED_COMMIT_REF (primul build?)"

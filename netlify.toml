@@ -8,7 +8,7 @@
   # `stripe-test`) sărite când s-au schimbat exclusiv docs/, tests/, e2e/,
   # .github/, supabase/, bridge/, deploy/, scripts/ sau *.md din rădăcină. Bază
   # lipsă sau necunoscută → build. Contract inversat: exit 0 = ANULAT. Teste
-  # NI1–NI16: tests/netlify-ignore/. Detalii: scripts/netlify-ignore.sh.
+  # NI1–NI17: tests/netlify-ignore/. Detalii: scripts/netlify-ignore.sh.
   ignore    = "bash scripts/netlify-ignore.sh"
 
 [build.environment]
