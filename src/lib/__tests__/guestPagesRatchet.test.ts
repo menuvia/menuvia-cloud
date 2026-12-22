@@ -261,7 +261,9 @@ describe('clichete pe sursa paginilor oaspetelui', () => {
     // Planul 1 și în „Lista mea”, unde nu pleacă nicio comandă. Mutația care
     // pică: `markUnorderableProducts(categories)` necondiționat.
     expect(src.qr).toMatch(/orderingAllowed \? markUnorderableProducts\(categories\) : categories/)
-    expect(src.pub).toMatch(/pickupEnabled \? markUnorderableProducts\(categories\) : categories/)
+    // /m localizează meniul ÎNTREG (pentru datele structurate, lotul C4b) și
+    // abia apoi îl filtrează pe program; condiția rămâne aceeași.
+    expect(src.pub).toMatch(/pickupEnabled \? markUnorderableProducts\(allCategories\) : allCategories/)
     for (const s of [src.qr, src.pub]) {
       expect(s.match(/markUnorderableProducts\(/g)?.length).toBe(1)
     }
