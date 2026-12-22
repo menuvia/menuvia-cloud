@@ -816,7 +816,7 @@ function IngredientModal({
   // Mesajul lângă câmpul greșit + legătura accesibilă (aria-describedby).
   const fieldError = (f: 'stock' | 'minAlert' | 'cost') =>
     badField !== f ? null : (
-      <div id={`ing-${f}-err`} role="alert" style={{ fontSize: '0.72rem', color: '#c0392b', marginTop: 4 }}>
+      <div id={`ing-${f}-err`} role="alert" style={{ fontSize: '0.72rem', color: D.red, marginTop: 4 }}>
         {stockFormErrorText({ kind: 'decimalInvalid' }, st, tc)}
       </div>
     )
@@ -2013,7 +2013,7 @@ function NirCreateModal({
                           aria-describedby={rowErr?.qty ? `nir-qty-${idx}-err` : undefined}
                         />
                         {rowErr?.qty && (
-                          <div id={`nir-qty-${idx}-err`} role="alert" style={{ fontSize: '0.7rem', color: '#c0392b', marginTop: 3 }}>
+                          <div id={`nir-qty-${idx}-err`} role="alert" style={{ fontSize: '0.7rem', color: D.red, marginTop: 3 }}>
                             {stockFormErrorText(rowErr.qty, st, tc)}
                           </div>
                         )}
@@ -2037,7 +2037,7 @@ function NirCreateModal({
                           aria-describedby={rowErr?.price ? `nir-price-${idx}-err` : undefined}
                         />
                         {rowErr?.price && (
-                          <div id={`nir-price-${idx}-err`} role="alert" style={{ fontSize: '0.7rem', color: '#c0392b', marginTop: 3 }}>
+                          <div id={`nir-price-${idx}-err`} role="alert" style={{ fontSize: '0.7rem', color: D.red, marginTop: 3 }}>
                             {stockFormErrorText(rowErr.price, st, tc)}
                           </div>
                         )}

@@ -1507,7 +1507,7 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
                       onClick={downloadConfig}
                       style={btn({
                         background: D.gold,
-                        color: '#0a0a0a',
+                        color: D.onGold,
                         alignSelf: 'flex-start',
                       })}
                     >
