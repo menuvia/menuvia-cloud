@@ -121,6 +121,18 @@ const fr: Translation<typeof ro> = {
     many: '{n} de tables désactivées',
     other: '{n} tables désactivées',
   },
+  sel_deactivateTitle: {
+    one: 'Désactiver {n} table ?',
+    many: 'Désactiver {n} de tables ?',
+    other: 'Désactiver {n} tables ?',
+  },
+  sel_deactivateOpenOrders: {
+    one: 'La sélection a {n} commande ouverte. Elle reste visible pour le serveur jusqu’à sa clôture.',
+    many: 'La sélection a {n} de commandes ouvertes. Elles restent visibles pour le serveur jusqu’à leur clôture.',
+    other: 'La sélection a {n} commandes ouvertes. Elles restent visibles pour le serveur jusqu’à leur clôture.',
+  },
+  sel_deactivateOpenUnknown:
+    'Impossible de vérifier si la sélection a des commandes ouvertes. Vérifiez la liste des commandes avant de désactiver.',
   sel_partial: 'Tables mises à jour : {done} sur {total}. La liste a été actualisée.',
   zoneBulk_title: {
     one: 'Zone pour {n} table',
@@ -218,12 +230,42 @@ const fr: Translation<typeof ro> = {
   toast_pngDownloaded: 'QR téléchargé pour {name}',
   toast_downloadFailed: 'Erreur lors du téléchargement',
   toast_copyFailed: 'Le lien n’a pas pu être copié',
+  inUse_title: 'La table « {name} » est utilisée',
+  inUse_desc: 'Elle ne peut pas être supprimée tant qu’elle a : {list}. Désactivez-la plutôt — son historique reste intact.',
+  inUse_descGeneric: 'Elle ne peut pas être supprimée tant qu’elle est utilisée. Désactivez-la plutôt — son historique reste intact.',
+  inUse_inactive: 'La table « {name} » est déjà désactivée et reste dans l’historique. Elle ne peut pas être supprimée tant qu’elle a : {list}.',
+  inUse_inactiveGeneric: 'La table « {name} » est déjà désactivée et reste dans l’historique. Elle ne peut pas être supprimée tant qu’elle est utilisée.',
+  inUse_openOrders: 'des commandes ouvertes',
+  inUse_openSession: 'une session QR ouverte',
+  inUse_reservations: 'des réservations à venir',
+  inUse_onlinePayments: 'des paiements en ligne (en cours ou encaissés)',
+  inUse_deactivate: 'Désactiver la table',
 
   rotate_aria: 'Régénérer le QR de {name}',
   rotate_title: 'Régénérer le QR — {name}',
   rotate_desc: 'L’ancien QR ne fonctionnera plus. Voulez-vous en générer un nouveau pour cette table ?',
   rotate_confirm: 'Régénérer',
-  delete_desc: 'Tous les codes QR associés seront supprimés. Les commandes existantes ne sont pas affectées.',
+  delete_desc: 'Tous les codes QR associés seront supprimés. Les commandes existantes restent dans l’historique, mais sans table.',
+  delete_openOrders: {
+    one: 'Attention : cette table a {n} commande ouverte. Elle ne peut pas être supprimée avant sa clôture. Désactivez-la au lieu de la supprimer.',
+    many: 'Attention : cette table a {n} de commandes ouvertes. Elle ne peut pas être supprimée avant leur clôture. Désactivez-la au lieu de la supprimer.',
+    other: 'Attention : cette table a {n} commandes ouvertes. Elle ne peut pas être supprimée avant leur clôture. Désactivez-la au lieu de la supprimer.',
+  },
+  delete_openUnknown: 'Impossible de vérifier si cette table a des commandes ouvertes.',
+  delete_checking: 'Vérification des commandes ouvertes…',
+  delete_onlinePayments: {
+    one: 'Cette table a {n} paiement en ligne enregistré, elle ne peut donc pas être supprimée : le paiement reste dans le registre. Désactivez la table au lieu de la supprimer.',
+    many: 'Cette table a {n} de paiements en ligne enregistrés, elle ne peut donc pas être supprimée : les paiements restent dans le registre. Désactivez la table au lieu de la supprimer.',
+    other: 'Cette table a {n} paiements en ligne enregistrés, elle ne peut donc pas être supprimée : les paiements restent dans le registre. Désactivez la table au lieu de la supprimer.',
+  },
+  delete_paymentsUnknown: 'Impossible de vérifier si cette table a des paiements en ligne. Une table avec des paiements en ligne ne peut pas être supprimée ; désactivez-la au lieu de la supprimer.',
+  deactivate_title: 'Désactiver {name} ?',
+  deactivate_openOrders: {
+    one: 'Cette table a {n} commande ouverte. Elle reste visible pour le serveur jusqu’à sa clôture.',
+    many: 'Cette table a {n} de commandes ouvertes. Elles restent visibles pour le serveur jusqu’à leur clôture.',
+    other: 'Cette table a {n} commandes ouvertes. Elles restent visibles pour le serveur jusqu’à leur clôture.',
+  },
+  deactivate_openUnknown: 'Impossible de vérifier si cette table a des commandes ouvertes. Vérifiez la liste des commandes avant de la désactiver.',
 }
 
 export default fr

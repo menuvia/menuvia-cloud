@@ -105,6 +105,13 @@ const de: Translation<typeof ro> = {
   sel_deactivateAria: 'Ausgewählte Tische deaktivieren',
   sel_activated: { one: '{n} Tisch aktiviert', other: '{n} Tische aktiviert' },
   sel_deactivated: { one: '{n} Tisch deaktiviert', other: '{n} Tische deaktiviert' },
+  sel_deactivateTitle: { one: '{n} Tisch deaktivieren?', other: '{n} Tische deaktivieren?' },
+  sel_deactivateOpenOrders: {
+    one: 'Die Auswahl hat {n} offene Bestellung. Sie bleibt für das Servicepersonal sichtbar, bis sie abgeschlossen ist.',
+    other: 'Die Auswahl hat {n} offene Bestellungen. Sie bleiben für das Servicepersonal sichtbar, bis sie abgeschlossen sind.',
+  },
+  sel_deactivateOpenUnknown:
+    'Wir konnten nicht prüfen, ob die Auswahl offene Bestellungen hat. Bitte prüfen Sie die Bestellliste, bevor Sie deaktivieren.',
   sel_partial: 'Aktualisierte Tische: {done} von {total}. Die Liste wurde neu geladen.',
   zoneBulk_title: { one: 'Bereich für {n} Tisch', other: 'Bereich für {n} Tische' },
   zoneBulk_label: 'Bereich',
@@ -189,13 +196,40 @@ const de: Translation<typeof ro> = {
   toast_pngDownloaded: 'QR-Code für {name} heruntergeladen',
   toast_downloadFailed: 'Fehler beim Herunterladen',
   toast_copyFailed: 'Der Link konnte nicht kopiert werden',
+  inUse_title: 'Tisch „{name}“ ist in Benutzung',
+  inUse_desc: 'Er kann nicht gelöscht werden, solange er Folgendes hat: {list}. Deaktivieren Sie ihn stattdessen – der Verlauf bleibt erhalten.',
+  inUse_descGeneric: 'Er kann nicht gelöscht werden, solange er in Benutzung ist. Deaktivieren Sie ihn stattdessen – der Verlauf bleibt erhalten.',
+  inUse_inactive: 'Tisch „{name}“ ist bereits deaktiviert und bleibt im Verlauf. Er kann nicht gelöscht werden, solange er Folgendes hat: {list}.',
+  inUse_inactiveGeneric: 'Tisch „{name}“ ist bereits deaktiviert und bleibt im Verlauf. Er kann nicht gelöscht werden, solange er in Benutzung ist.',
+  inUse_openOrders: 'offene Bestellungen',
+  inUse_openSession: 'eine offene QR-Sitzung',
+  inUse_reservations: 'bevorstehende Reservierungen',
+  inUse_onlinePayments: 'Online-Zahlungen (laufend oder eingezogen)',
+  inUse_deactivate: 'Tisch deaktivieren',
 
   rotate_aria: 'QR-Code für {name} neu erstellen',
   rotate_title: 'QR neu erstellen — {name}',
   rotate_desc:
     'Der alte QR-Code funktioniert dann nicht mehr. Möchten Sie einen neuen für diesen Tisch erstellen?',
   rotate_confirm: 'Neu erstellen',
-  delete_desc: 'Alle zugehörigen QR-Codes werden gelöscht. Bestehende Bestellungen sind nicht betroffen.',
+  delete_desc: 'Alle zugehörigen QR-Codes werden gelöscht. Bestehende Bestellungen bleiben im Verlauf, aber ohne Tisch.',
+  delete_openOrders: {
+    one: 'Achtung: Dieser Tisch hat {n} offene Bestellung. Er kann erst gelöscht werden, wenn sie abgeschlossen ist. Deaktivieren Sie ihn, statt ihn zu löschen.',
+    other: 'Achtung: Dieser Tisch hat {n} offene Bestellungen. Er kann erst gelöscht werden, wenn sie abgeschlossen sind. Deaktivieren Sie ihn, statt ihn zu löschen.',
+  },
+  delete_openUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch offene Bestellungen hat.',
+  delete_checking: 'Offene Bestellungen werden geprüft…',
+  delete_onlinePayments: {
+    one: 'Dieser Tisch hat {n} erfasste Online-Zahlung und kann daher nicht gelöscht werden: Die Zahlung bleibt in den Aufzeichnungen. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
+    other: 'Dieser Tisch hat {n} erfasste Online-Zahlungen und kann daher nicht gelöscht werden: Die Zahlungen bleiben in den Aufzeichnungen. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
+  },
+  delete_paymentsUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch Online-Zahlungen hat. Ein Tisch mit Online-Zahlungen kann nicht gelöscht werden; deaktivieren Sie ihn stattdessen.',
+  deactivate_title: '{name} deaktivieren?',
+  deactivate_openOrders: {
+    one: 'Dieser Tisch hat {n} offene Bestellung. Sie bleibt für das Servicepersonal sichtbar, bis sie abgeschlossen ist.',
+    other: 'Dieser Tisch hat {n} offene Bestellungen. Sie bleiben für das Servicepersonal sichtbar, bis sie abgeschlossen sind.',
+  },
+  deactivate_openUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch offene Bestellungen hat. Bitte prüfen Sie die Bestellliste, bevor Sie ihn deaktivieren.',
 }
 
 export default de

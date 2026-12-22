@@ -27,6 +27,15 @@
 //        pică: `zeroRowsAsDenied` scos (orice răspuns fără eroare = succes).
 //   QG10 „Dezactivează mesele selectate” → `{ is_active: false }` pe exact
 //        selecția, toast-ul la singular românesc („1 masă dezactivată”).
+//   QG14 unirea cu lotul C2c: dezactivarea în lot are aceeași gardă ca pe un
+//        rând — cu comenzi deschise pe selecție întreabă întâi (titlul numără
+//        mesele, textul comenzile), iar refuzul NU scrie nimic. Numărarea e pe
+//        restaurant, pe mesele ACTIVE din selecție și fără stările terminale.
+//        Mutația care pică: `updateSelected` chemat direct (fără numărare).
+//        Control POZITIV: QG10 (zero comenzi → fără întrebare).
+//   QG15 numărarea picată NU e „zero”: întreabă și spune că nu s-a putut
+//        verifica; confirmat, dezactivează. Mutația care pică: `null` tratat
+//        ca 0.
 //   QG11 „Card PDF” pe rând: un singur card (masa rândului), format pliabil,
 //        prefixul de fișier din slug; masa fără QR n-are butonul. Mutația care
 //        pică: cardul construit din toată lista.
@@ -80,6 +89,12 @@ const h = vi.hoisted(() => ({
   updateDeny: false,
   // Când e setat, UPDATE-ul rămâne în zbor până se rezolvă promisiunea (QG12).
   updateHold: null as Promise<void> | null,
+  // Comenzile deschise numărate înaintea dezactivării (`null` = eroare).
+  openCount: 0 as number | null,
+  orderFilters: [] as Array<[string, string, unknown]>,
+  confirm: vi.fn<(opts: { title: string; description?: string }) => Promise<boolean>>(() =>
+    Promise.resolve(false),
+  ),
   download: vi.fn<(input: Record<string, unknown>) => Promise<string>>(() =>
     Promise.resolve('qr.pdf'),
   ),
@@ -91,6 +106,7 @@ vi.mock('../../hooks/useFeatures', () => ({
 vi.mock('qrcode', () => ({
   default: { toDataURL: () => Promise.resolve('data:image/png;base64,x') },
 }))
+vi.mock('../ui/confirm', () => ({ confirm: h.confirm }))
 vi.mock('../../lib/qrPdf', () => ({
   downloadQrPdf: h.download,
   QR_PDF_NO_CARDS_HINT: 'qr_pdf_no_cards',
@@ -169,6 +185,37 @@ vi.mock('../../lib/supabase', () => {
               return ok({ error: null })
             },
           }
+        if (table === 'orders') {
+          // select('id', { count, head }) … .not('status', 'in', …) → numărul.
+          const c = {
+            select: () => c,
+            eq: (col: string, v: unknown) => {
+              h.orderFilters.push(['eq', col, v])
+              return c
+            },
+            in: (col: string, v: unknown) => {
+              h.orderFilters.push(['in', col, v])
+              return c
+            },
+            not: (col: string, op: string, v: string) => {
+              h.orderFilters.push(['not', col, `${op} ${v}`])
+              return ok({
+                count: h.openCount,
+                error: h.openCount === null ? { message: 'network' } : null,
+              })
+            },
+          }
+          return c
+        }
+        if (table === 'table_payments') {
+          // Plățile online numărate la deschiderea dialogului de ștergere.
+          const c = {
+            select: () => c,
+            eq: () => c,
+            in: () => ok({ count: 0, error: null }),
+          }
+          return c
+        }
         throw new Error('tabelă neașteptată: ' + table)
       },
       rpc: () => ok({ data: null, error: null }),
@@ -221,6 +268,10 @@ beforeEach(() => {
   h.updates = []
   h.updateDeny = false
   h.updateHold = null
+  h.openCount = 0
+  h.orderFilters = []
+  h.confirm.mockReset()
+  h.confirm.mockImplementation(() => Promise.resolve(false))
   h.download.mockReset()
   h.download.mockImplementation(() => Promise.resolve('qr.pdf'))
 })
@@ -349,6 +400,43 @@ describe('Mese & QR — ordine, selecție, PDF', () => {
       { patch: { is_active: false }, eqs: [['restaurant_id', 'r1']], ids: ['t1'] },
     ])
     expect(await screen.findByText('Inactiv')).toBeInTheDocument()
+    // Zero comenzi deschise → fără întrebare (controlul lui QG14).
+    expect(h.confirm).not.toHaveBeenCalled()
+  })
+
+  it('QG14: cu comenzi deschise dezactivarea în lot întreabă; refuzul nu scrie nimic', async () => {
+    h.openCount = 3
+    for (const r of h.rows) if (r.id === 't2') r.is_active = false
+    const user = userEvent.setup()
+    render(<TablesManager restaurant={restaurant} canRotateQr />)
+    await user.click(await screen.findByRole('checkbox', { name: 'Selectează Masa 1' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Selectează Masa 2' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Selectează Masa 10' }))
+    await user.click(screen.getByRole('button', { name: 'Dezactivează mesele selectate' }))
+    await waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+    const opts = h.confirm.mock.calls[0]![0]
+    expect(opts.title).toBe('Dezactivezi 3 mese?')
+    expect(opts.description).toMatch(/Pe selecție sunt 3 comenzi deschise/)
+    expect(h.updates).toEqual([])
+    expect(h.orderFilters).toEqual([
+      ['eq', 'restaurant_id', 'r1'],
+      ['in', 'table_id', ['t1', 't10']],
+      ['not', 'status', 'in (paid,cancelled,closed)'],
+    ])
+  })
+
+  it('QG15: numărarea picată nu e „zero” — întreabă, iar confirmarea dezactivează', async () => {
+    h.openCount = null
+    h.confirm.mockImplementation(() => Promise.resolve(true))
+    const user = userEvent.setup()
+    render(<TablesManager restaurant={restaurant} canRotateQr />)
+    await user.click(await screen.findByRole('checkbox', { name: 'Selectează Masa 1' }))
+    await user.click(screen.getByRole('button', { name: 'Dezactivează mesele selectate' }))
+    expect(await screen.findByText('1 masă dezactivată')).toBeInTheDocument()
+    const opts = h.confirm.mock.calls[0]![0]
+    expect(opts.title).toBe('Dezactivezi 1 masă?')
+    expect(opts.description).toMatch(/Nu am putut verifica/)
+    expect(h.updates.map((u: UpdateCall) => u.ids)).toEqual([['t1']])
   })
 
   it('QG11: cardul PDF al unei mese are doar masa rândului', async () => {
@@ -517,7 +605,10 @@ describe('Mese & QR — filtrele urmează lista după reîncărcare', () => {
 
     await user.click(screen.getByRole('button', { name: 'Șterge masă' }))
     const dialog = screen.getByRole('dialog', { name: 'Șterge masă' })
-    await user.click(within(dialog).getByRole('button', { name: 'Șterge' }))
+    // „Șterge” se activează după numărarea comenzilor și a plăților (lotul C2c).
+    const del = within(dialog).getByRole('button', { name: 'Șterge' })
+    await waitFor(() => expect(del).toBeEnabled())
+    await user.click(del)
 
     expect(await screen.findByText('Masă ștearsă')).toBeInTheDocument()
     await waitFor(() => expect(rowOrder()).toEqual(masa(2, 9)))

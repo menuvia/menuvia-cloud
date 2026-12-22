@@ -48,6 +48,19 @@ const fr: Translation<typeof ro> = {
     many: '+{n} attendent le serveur',
     other: '+{n} attendent le serveur',
   },
+
+  modified_badge: 'MODIFIÉE',
+  modified_hint: 'Les produits ont changé après l’arrivée de la commande en cuisine.',
+  change_added: 'ajouté',
+  change_removed: 'retiré',
+  change_qty: 'quantité',
+  modified_ack: 'Vu',
+  modified_ackAria: 'Confirmer que vous avez vu la modification de la commande',
+  cancelled_badge: 'ANNULÉE',
+  cancelled_hint: 'Ne préparez plus cette commande.',
+  cancelled_reason: 'Motif : {reason}',
+  cancelled_ack: 'Compris',
+  cancelled_ackAria: 'Retirer la commande annulée de l’écran',
 }
 
 export default fr

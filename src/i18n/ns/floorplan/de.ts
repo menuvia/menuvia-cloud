@@ -36,6 +36,7 @@ const de: Translation<typeof ro> = {
   undo_title: 'Rückgängig (Strg+Z)',
   saved: '✓ Gespeichert',
   saving: 'Wird gespeichert…',
+  unsaved: 'Ungespeicherte Änderungen',
   err_plan: 'Der Tischplan ist im Tarif Fiscalizare verfügbar.',
   err_tooLarge: 'Der Plan ist zu groß. Bitte vereinfachen und erneut versuchen.',
   err_generic: 'Beim Speichern ist ein Fehler aufgetreten. Bitte erneut versuchen.',

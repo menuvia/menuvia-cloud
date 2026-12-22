@@ -2,6 +2,7 @@
 // vat.ts — Cote TVA configurabile per restaurant
 // ─────────────────────────────────────────────────────────────
 import { supabase } from './supabase'
+import { zeroRowsAsDenied } from './userMessages'
 
 export interface VatRate {
   restaurant_id: string
@@ -23,17 +24,27 @@ export async function fetchVatRates(restaurantId: string): Promise<VatRate[]> {
   return (data ?? []) as VatRate[]
 }
 
+/**
+ * Scrie o grupă și întoarce rândul STOCAT (cota trece prin `numeric(5,2)`):
+ * editorul de cote își reface din el DOAR rândul salvat, fără o recitire
+ * completă care ar șterge modificările nesalvate din celelalte grupe (lotul
+ * C7c). 0 rânduri scrise = refuz de drepturi (RLS), nu succes — fără
+ * `.select`, un UPDATE refuzat răspundea „ok” cu zero rânduri.
+ */
 export async function updateVatRate(
   restaurantId: string,
   vatGroup: number,
   fields: Partial<Pick<VatRate, 'rate_percent' | 'label' | 'description' | 'is_active'>>,
-): Promise<void> {
-  const { error } = await supabase
+): Promise<VatRate> {
+  const res = await supabase
     .from('vat_rates')
     .update({ ...fields, updated_at: new Date().toISOString() })
     .eq('restaurant_id', restaurantId)
     .eq('vat_group', vatGroup)
-  if (error) throw error
+    .select('*')
+  const denied = zeroRowsAsDenied(res)
+  if (denied) throw Object.assign(new Error(denied.message), { code: denied.code })
+  return (res.data ?? [])[0] as VatRate
 }
 
 // Get readable label for vat_group from rates list

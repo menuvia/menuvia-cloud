@@ -156,6 +156,20 @@ const ro = {
     few: '{n} mese dezactivate',
     other: '{n} de mese dezactivate',
   },
+  // Aceeași regulă ca la o singură masă (`deactivate_*`, lotul C2c): cu comenzi
+  // deschise pe selecție (sau necunoscute), dezactivarea în lot întreabă întâi.
+  sel_deactivateTitle: {
+    one: 'Dezactivezi {n} masă?',
+    few: 'Dezactivezi {n} mese?',
+    other: 'Dezactivezi {n} de mese?',
+  },
+  sel_deactivateOpenOrders: {
+    one: 'Pe selecție e {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',
+    few: 'Pe selecție sunt {n} comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+    other: 'Pe selecție sunt {n} de comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+  },
+  sel_deactivateOpenUnknown:
+    'Nu am putut verifica dacă pe selecție sunt comenzi deschise. Verifică lista de comenzi înainte să dezactivezi.',
   sel_partial: 'Mese actualizate: {done} din {total}. Lista a fost reîmprospătată.',
   zoneBulk_title: {
     one: 'Zona pentru {n} masă',
@@ -253,13 +267,52 @@ const ro = {
   toast_pngDownloaded: 'QR descărcat pentru {name}',
   toast_downloadFailed: 'Eroare la descărcare',
   toast_copyFailed: 'Nu s-a putut copia linkul',
+  // ── Lotul C5c: refuzul serverului la ștergerea unei mese folosite (mig
+  // 336, hint `table_in_use`; codurile blocanților vin în DETAIL) ──
+  inUse_title: 'Masa „{name}” e folosită acum',
+  inUse_desc: 'Nu poate fi ștearsă cât timp are: {list}. Dezactiveaz-o în loc s-o ștergi — istoricul rămâne intact.',
+  inUse_descGeneric: 'Nu poate fi ștearsă cât timp e folosită. Dezactiveaz-o în loc s-o ștergi — istoricul rămâne intact.',
+  inUse_inactive: 'Masa „{name}” e deja dezactivată și rămâne în istoric. Nu poate fi ștearsă cât timp are: {list}.',
+  inUse_inactiveGeneric: 'Masa „{name}” e deja dezactivată și rămâne în istoric. Nu poate fi ștearsă cât timp e folosită.',
+  inUse_openOrders: 'comenzi deschise',
+  inUse_openSession: 'o sesiune QR deschisă',
+  inUse_reservations: 'rezervări viitoare',
+  inUse_onlinePayments: 'plăți online (în curs sau încasate)',
+  inUse_deactivate: 'Dezactivează masa',
 
   // ── Confirmările (regenerare, ștergere) ──
   rotate_aria: 'Regenerează QR pentru {name}',
   rotate_title: 'Regenerează QR — {name}',
   rotate_desc: 'QR-ul vechi nu va mai funcționa. Vrei să generezi unul nou pentru această masă?',
   rotate_confirm: 'Regenerează',
-  delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente nu sunt afectate.',
+  // Lotul C2c: ștergerea pune `orders.table_id` pe NULL (mig 003) — „nu sunt
+  // afectate” era fals.
+  delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente rămân în istoric, dar fără masă.',
+  // ── Lotul C2c: avertismentul pentru comenzile deschise ale mesei. Serverul
+  // refuză ștergerea unei mese folosite (mig 336, lotul C5c), deci textele spun
+  // asta, nu ce s-ar pierde ──
+  delete_openOrders: {
+    one: 'Atenție: masa are {n} comandă deschisă. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+    few: 'Atenție: masa are {n} comenzi deschise. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+    other: 'Atenție: masa are {n} de comenzi deschise. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+  },
+  delete_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise.',
+  delete_checking: 'Se verifică comenzile deschise…',
+  // Ștergerea ar fi șters în cascadă sesiunile QR și plățile online ale
+  // acestora (mig 084 → 203); din mig 336 serverul o refuză.
+  delete_onlinePayments: {
+    one: 'Masa are {n} plată online înregistrată, deci nu poate fi ștearsă: plata rămâne în registru. Dezactivează masa în loc s-o ștergi.',
+    few: 'Masa are {n} plăți online înregistrate, deci nu poate fi ștearsă: plățile rămân în registru. Dezactivează masa în loc s-o ștergi.',
+    other: 'Masa are {n} de plăți online înregistrate, deci nu poate fi ștearsă: plățile rămân în registru. Dezactivează masa în loc s-o ștergi.',
+  },
+  delete_paymentsUnknown: 'Nu am putut verifica dacă masa are plăți online. O masă cu plăți online nu poate fi ștearsă; dezactiveaz-o în loc s-o ștergi.',
+  deactivate_title: 'Dezactivezi {name}?',
+  deactivate_openOrders: {
+    one: 'Masa are {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',
+    few: 'Masa are {n} comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+    other: 'Masa are {n} de comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+  },
+  deactivate_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise. Verifică lista de comenzi înainte să o dezactivezi.',
 }
 
 export default ro

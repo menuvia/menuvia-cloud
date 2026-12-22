@@ -16,6 +16,7 @@ import { Button } from './ui/Button'
 import { useToast, Toast } from './_dashboard/sharedUI'
 import { EmptyState } from './ui/EmptyState'
 import { Skeleton } from './ui/Skeleton'
+import { tableInUseBlockers, type TableDeleteBlocker } from '../lib/tableDelete'
 import type { Restaurant } from '../hooks/useData'
 import { publicBaseUrl, siteHost } from '../lib/domain'
 import { downloadQrPdf, QR_PDF_NO_CARDS_HINT, type QrPdfFormat } from '../lib/qrPdf'
@@ -35,6 +36,12 @@ import { pickupCopyT, pickupFeatureState } from '../lib/pickupCopy'
 import { pickupOnlyMode } from '../lib/pickupAvailability'
 import { resolveEffectiveMenuLayout } from '../lib/themes'
 import { zeroRowsAsDenied } from '../lib/userMessages'
+import {
+  countOpenOrdersOnTables,
+  countOpenTableOrders,
+  countTableOnlinePayments,
+} from '../lib/tableOpenOrders'
+import { confirm as confirmDialog } from './ui/confirm'
 import { useT } from '../i18n/useT'
 import { describeStaffError } from '../i18n/staffErrors'
 import { fillNodes } from '../i18n/fillNodes'
@@ -79,6 +86,18 @@ const inp: React.CSSProperties = {
   boxSizing: 'border-box',
 }
 // Slug-ul mesei (DATĂ, `masa`/`masa-N` în orice limbă): lib/tableSlug.ts.
+
+// Lotul C5c: codul blocantului (DETAIL-ul refuzului `table_in_use`, mig 336)
+// → textul lui din namespace-ul `tables`.
+const IN_USE_KEY: Record<
+  TableDeleteBlocker,
+  'inUse_openOrders' | 'inUse_openSession' | 'inUse_reservations' | 'inUse_onlinePayments'
+> = {
+  open_orders: 'inUse_openOrders',
+  open_session: 'inUse_openSession',
+  reservations: 'inUse_reservations',
+  online_payments: 'inUse_onlinePayments',
+}
 
 // ── QR helpers — all local, no external API ─────────────────
 // Baza: pe .ro EXACT ca înainte (`VITE_APP_URL || origin`); pe un host .com tot
@@ -800,14 +819,72 @@ export default function TablesManager({
     }
   }
 
+  // Lotul C5c: serverul refuză ștergerea unei mese folosite (comenzi deschise,
+  // sesiune QR deschisă, rezervări viitoare, plăți online — mig 336). Spunem
+  // CE o blochează și oferim dezactivarea, care păstrează istoricul.
+  const offerDeactivation = async (id: string, blockers: TableDeleteBlocker[]) => {
+    const table = tables.find((x) => x.id === id)
+    const name = table?.name ?? ''
+    const list = blockers.map((b) => tm.t(IN_USE_KEY[b])).join(', ')
+    if (table && !table.is_active) {
+      toast(
+        list ? tm.t('inUse_inactive', { name, list }) : tm.t('inUse_inactiveGeneric', { name }),
+        'error',
+      )
+      return
+    }
+    const ok = await confirmDialog({
+      title: tm.t('inUse_title', { name }),
+      description: list ? tm.t('inUse_desc', { list }) : tm.t('inUse_descGeneric'),
+      confirmLabel: tm.t('inUse_deactivate'),
+      cancelLabel: tc.t('cancel'),
+    })
+    if (!ok) return
+    try {
+      const denied = zeroRowsAsDenied(
+        await supabase.from('tables').update({ is_active: false }).eq('id', id).select('id'),
+      )
+      if (denied) {
+        toast(describeStaffError(denied, tc, { fallback: tm.t('toast_updateFailed') }), 'error')
+      } else {
+        toast(tm.t('toast_deactivated'))
+        await load()
+      }
+    } catch (e) {
+      toast(describeStaffError(e, tc, { fallback: tm.t('toast_updateFailed') }), 'error')
+    }
+  }
+
   const handleDelete = async () => {
     if (!delId) return
+    // Dialogul a numărat deja comenzi deschise sau plăți online pe masă și spune
+    // „nu poate fi ștearsă”: nu mai trimitem ștergerea, oferim dezactivarea. Pe
+    // o bază fără mig 336 serverul NU refuză, deci DELETE-ul ar fi șters în
+    // cascadă exact plățile despre care textul spune că rămân în registru.
+    // Necunoscut (`null`) sau zero → decide serverul.
+    const known: TableDeleteBlocker[] = []
+    if (typeof delOpenOrders === 'number' && delOpenOrders > 0) known.push('open_orders')
+    if (typeof delPayments === 'number' && delPayments > 0) known.push('online_payments')
+    if (known.length > 0) {
+      const id = delId
+      setDelId(null)
+      await offerDeactivation(id, known)
+      return
+    }
     try {
       // `.select('id')`: un DELETE refuzat de RLS întoarce 0 rânduri FĂRĂ
       // eroare — fără numărare, „Masă ștearsă" apărea pe o masă care rămânea.
-      const denied = zeroRowsAsDenied(
-        await supabase.from('tables').delete().eq('id', delId).select('id'),
-      )
+      const res = await supabase.from('tables').delete().eq('id', delId).select('id')
+      // Refuzul „masa e folosită” (hint + DETAIL) se citește din eroarea
+      // BRUTĂ: `zeroRowsAsDenied` păstrează doar mesajul și codul.
+      const blockers = tableInUseBlockers(res.error)
+      if (blockers) {
+        const id = delId
+        setDelId(null)
+        await offerDeactivation(id, blockers)
+        return
+      }
+      const denied = zeroRowsAsDenied(res)
       if (denied) {
         toast(describeStaffError(denied, tc, { fallback: tm.t('toast_deleteFailed') }), 'error')
       } else {
@@ -820,7 +897,46 @@ export default function TablesManager({
     setDelId(null)
   }
 
+  // Lotul C2c: ce se știe despre comenzile deschise ale mesei din dialogul de
+  // ștergere — 'loading' cât se numără, null = necunoscut (nu „zero”).
+  const [delOpenOrders, setDelOpenOrders] = useState<number | null | 'loading'>('loading')
+  // Plățile online ale sesiunilor QR ale mesei: o fac de neșters (mig 336).
+  const [delPayments, setDelPayments] = useState<number | null | 'loading'>('loading')
+  // Generația deschiderii curente a dialogului: un răspuns întârziat dintr-o
+  // deschidere ANTERIOARĂ (altă masă SAU aceeași masă, dialog închis și
+  // redeschis) nu are voie să scrie peste — altfel un „zero” vechi ar activa
+  // ștergerea cât numărarea nouă e încă în curs (recenzie CodeRabbit pe #419).
+  const delReqRef = useRef(0)
+  const requestDelete = (id: string) => {
+    const gen = ++delReqRef.current
+    setDelOpenOrders('loading')
+    setDelPayments('loading')
+    setDelId(id)
+    void countOpenTableOrders(restaurant.id, id).then((n) => {
+      if (delReqRef.current === gen) setDelOpenOrders(n)
+    })
+    void countTableOnlinePayments(restaurant.id, id).then((n) => {
+      if (delReqRef.current === gen) setDelPayments(n)
+    })
+  }
+
   const toggleActive = async (t: TableRow) => {
+    // Lotul C2c: dezactivarea unei mese cu comenzi deschise (sau a cărei stare
+    // nu se poate verifica) cere confirmare, cu numărul comenzilor.
+    if (t.is_active) {
+      const open = await countOpenTableOrders(restaurant.id, t.id)
+      if (open !== 0) {
+        const ok = await confirmDialog({
+          title: tm.t('deactivate_title', { name: t.name }),
+          description:
+            open == null ? tm.t('deactivate_openUnknown') : tm.tp('deactivate_openOrders', open),
+          confirmLabel: tm.t('action_deactivate'),
+          cancelLabel: tc.t('cancel'),
+          destructive: true,
+        })
+        if (!ok) return
+      }
+    }
     try {
       const { error } = await supabase
         .from('tables')
@@ -1101,10 +1217,35 @@ export default function TablesManager({
     if (ok) setZoneBulkOpen(false)
   }
 
-  const setSelectedActive = (active: boolean) =>
-    void updateSelected({ is_active: active }, (n) =>
+  const setSelectedActive = async (active: boolean) => {
+    // Dezactivarea în lot are aceeași gardă ca pe un singur rând (`toggleActive`,
+    // lotul C2c): cu comenzi deschise pe selecție (sau necunoscute) întreabă
+    // întâi. Se numără doar mesele care chiar se dezactivează.
+    if (!active) {
+      setSelBusy(true)
+      const open = await countOpenOrdersOnTables(
+        restaurant.id,
+        selectedTables.filter((t) => t.is_active).map((t) => t.id),
+      )
+      setSelBusy(false)
+      if (open !== 0) {
+        const ok = await confirmDialog({
+          title: tm.tp('sel_deactivateTitle', selectedTables.length),
+          description:
+            open == null
+              ? tm.t('sel_deactivateOpenUnknown')
+              : tm.tp('sel_deactivateOpenOrders', open),
+          confirmLabel: tm.t('sel_deactivate'),
+          cancelLabel: tc.t('cancel'),
+          destructive: true,
+        })
+        if (!ok) return
+      }
+    }
+    await updateSelected({ is_active: active }, (n) =>
       active ? tm.tp('sel_activated', n) : tm.tp('sel_deactivated', n),
     )
+  }
 
   // Închide dropdown-ul de export la click în afara lui.
   useEffect(() => {
@@ -1589,7 +1730,7 @@ export default function TablesManager({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setSelectedActive(true)}
+                    onClick={() => void setSelectedActive(true)}
                     loading={selBusy}
                     aria-label={tm.t('sel_activateAria')}
                   >
@@ -1598,7 +1739,7 @@ export default function TablesManager({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setSelectedActive(false)}
+                    onClick={() => void setSelectedActive(false)}
                     loading={selBusy}
                     aria-label={tm.t('sel_deactivateAria')}
                   >
@@ -1929,7 +2070,7 @@ export default function TablesManager({
                   <Icon name="edit" size={16} />
                 </Button>
                 <button
-                  onClick={() => setDelId(t.id)}
+                  onClick={() => requestDelete(t.id)}
                   title={tm.t('action_delete')}
                   aria-label={tm.t('action_delete')}
                   style={{
@@ -2082,11 +2223,44 @@ export default function TablesManager({
             <p style={{ color: D.t2, marginBottom: 22, fontSize: '0.875rem' }}>
               {tm.t('delete_desc')}
             </p>
+            {delOpenOrders !== 0 && (
+              <p
+                role={delOpenOrders === 'loading' ? undefined : 'alert'}
+                style={{
+                  color: delOpenOrders === 'loading' ? D.t3 : D.amber,
+                  marginTop: -12,
+                  marginBottom: 22,
+                  fontSize: '0.875rem',
+                }}
+              >
+                {delOpenOrders === 'loading'
+                  ? tm.t('delete_checking')
+                  : delOpenOrders == null
+                    ? tm.t('delete_openUnknown')
+                    : tm.tp('delete_openOrders', delOpenOrders)}
+              </p>
+            )}
+            {delPayments !== 0 && delPayments !== 'loading' && (
+              <p
+                role="alert"
+                style={{ color: D.amber, marginTop: -12, marginBottom: 22, fontSize: '0.875rem' }}
+              >
+                {delPayments == null
+                  ? tm.t('delete_paymentsUnknown')
+                  : tm.tp('delete_onlinePayments', delPayments)}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <Button variant="secondary" autoFocus onClick={() => setDelId(null)}>
                 {tc.t('cancel')}
               </Button>
-              <Button variant="danger" onClick={handleDelete}>
+              {/* Dezactivat cât se numără comenzile: avertismentul trebuie să
+                  apară ÎNAINTE de ștergere, nu după. */}
+              <Button
+                variant="danger"
+                onClick={handleDelete}
+                disabled={delOpenOrders === 'loading' || delPayments === 'loading'}
+              >
                 {tc.t('delete')}
               </Button>
             </div>

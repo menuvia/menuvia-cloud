@@ -30,10 +30,11 @@
 //        zile, 30 de puncte de la 17.10 la 15.11, în ordine; ziua cu comenzi
 //        (03.11) are venitul ei, toate celelalte 0. Mutația care pică: seria
 //        din rândurile `v_daily_orders` (un punct, doar ziua cu comenzi).
-//   XP7  lotul C6a: intervalul ales („7 zile”) supraviețuiește demontării
-//        filei, iar butoanele intervalului au `aria-pressed`. Control: la
-//        prima montare, „30 zile” e apăsat. Mutația care pică: `useState(30)`
-//        readus în locul `useSessionChoice`.
+//   XP7  lotul C6a: perioada aleasă („7 zile”) supraviețuiește demontării
+//        filei, iar butoanele perioadei au `aria-pressed`. Control: la
+//        prima montare, „30 zile” e apăsat. Mutația care pică:
+//        `useState(ANALYTICS_DEFAULT_PERIOD)` readus în locul
+//        `useSessionChoice`. (Intervalul ales: C6BP12, AnalyticsPeriod.test.tsx.)
 //   XR1  recenzia CodeRabbit pe #397 (prefixul XR: verificat cu grep în src/,
 //        tests/, e2e/, supabase/, docs și CLAUDE.md, nefolosit înainte; XR2–XR4
 //        în ReportsLang.test.tsx, dailySeries.test.ts și reports.test.ts):
@@ -181,7 +182,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// Cache-ul de sesiune al filei e pe (restaurant, zile): fiecare test are
+// Cache-ul de sesiune al filei e pe (restaurant, interval): fiecare test are
 // restaurantul lui, ca o rulare să nu servească datele alteia.
 let seq = 0
 const nextId = () => `r-ay-${++seq}`
@@ -238,7 +239,10 @@ describe('Statistici în limba personalului', () => {
 
   it('AY1: fără provider, româna de dinainte', async () => {
     const { container } = render(tree(null, tab(nextId())))
-    expect(await screen.findByText('Ultimele 30 zile')).toBeInTheDocument()
+    // Antetul perioadei se vede și în timpul încărcării (lotul C6b): întâi
+    // datele, apoi eticheta.
+    await screen.findByText('Venit pe zi')
+    expect(screen.getByText('Ultimele 30 zile')).toBeInTheDocument()
     for (const d of [7, 14, 30]) expect(screen.getByRole('button', { name: `${d} zile` })).toBeInTheDocument()
     for (const s of ['Comenzi', 'Venit', 'Bon mediu', 'Rata QR', 'Venit pe zi', 'Comenzi pe zi'])
       expect(screen.getAllByText(s).length, s).toBeGreaterThan(0)
@@ -260,7 +264,8 @@ describe('Statistici în limba personalului', () => {
 
   it('AY2: fila în engleză, fără resturi românești', async () => {
     const { container } = render(tree('en', tab(nextId())))
-    expect(await screen.findByText('Last 30 days')).toBeInTheDocument()
+    await screen.findByText('Revenue per day')
+    expect(screen.getByText('Last 30 days')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '7 days' })).toBeInTheDocument()
     expect(screen.getByText('Average ticket')).toBeInTheDocument()
     expect(screen.getByText('Revenue per day')).toBeInTheDocument()
@@ -278,14 +283,16 @@ describe('Statistici în limba personalului', () => {
 
   it('AY3: germana și franceza', async () => {
     const de = render(tree('de', tab(nextId())))
-    expect(await screen.findByText('Letzte 30 Tage')).toBeInTheDocument()
+    await screen.findByText('Durchschnittsbon')
+    expect(screen.getByText('Letzte 30 Tage')).toBeInTheDocument()
     expect(screen.getAllByText('03.11.')).toHaveLength(2)
     expect(screen.getByText('Durchschnittsbon')).toBeInTheDocument()
     expect(screen.getByText('Essensgutscheine')).toBeInTheDocument()
     expect(romanianLeftovers(nodeText(de.container), 'de')).toEqual([])
     de.unmount()
     const fr = render(tree('fr', tab(nextId())))
-    expect(await screen.findByText('30 derniers jours')).toBeInTheDocument()
+    await screen.findByText('Ticket moyen')
+    expect(screen.getByText('30 derniers jours')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '14 jours' })).toBeInTheDocument()
     expect(screen.getByText('Ticket moyen')).toBeInTheDocument()
     expect(screen.getAllByText('03/11')).toHaveLength(2)
