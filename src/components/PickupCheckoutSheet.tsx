@@ -2,6 +2,7 @@
 // Lazy-loaded: apare doar când utilizatorul deschide checkout-ul de pickup.
 import { useState, useMemo, useRef, useEffect, useId } from 'react'
 import { FocusTrap } from './ui/FocusTrap'
+import { Icon } from './ui/Icon'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { createOrder, getPickupIdempotencyKey, rotatePickupIdempotencyKey } from '../lib/orders'
 import { buildPickupSlots } from '../lib/pickupSlots'
@@ -333,6 +334,8 @@ export default function PickupCheckoutSheet({
             <div
               role="alert"
               style={{
+                display: 'flex',
+                gap: 8,
                 padding: '12px 14px',
                 background: PUB.surface,
                 border: `1px solid ${PUB.border}`,
@@ -343,7 +346,10 @@ export default function PickupCheckoutSheet({
                 lineHeight: 1.5,
               }}
             >
-              ⚠️ {Tf(lang, 'pk_no_common_slot', { items: scheduleConflicts.join(', ') })}
+              <Icon name="alert" size={18} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {Tf(lang, 'pk_no_common_slot', { items: scheduleConflicts.join(', ') })}
+              </span>
             </div>
           ) : slots.length > 0 ? (
             <div style={{ marginBottom: 16 }}>
