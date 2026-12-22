@@ -16,6 +16,7 @@
 // DATE (`StockFormError`) și se traduc la randare (lib/stockMessages.ts).
 // ─────────────────────────────────────────────────────────────
 import { useState, useEffect, useMemo } from 'react'
+import { Button } from './ui/Button'
 import { FocusTrap } from './ui/FocusTrap'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { confirm as confirmDialog } from './ui/confirm'
@@ -568,8 +569,9 @@ function IngredientsSection({
             <div style={{ fontSize: '0.78rem', color: D.t2 }}>{lowLine}</div>
           </div>
           {prefs.filter !== 'low' && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 // Bannerul promite EXACT ingredientele numărate în el: o căutare
                 // activă ar ascunde o parte din ele (sau pe toate), deci aici se
@@ -577,17 +579,10 @@ function IngredientsSection({
                 setQuery('')
                 updatePrefs({ filter: 'low' })
               }}
-              style={btn({
-                background: 'transparent',
-                color: D.amber,
-                border: `1px solid ${D.amber}`,
-                fontSize: '0.74rem',
-                padding: '6px 10px',
-                flexShrink: 0,
-              })}
+              style={{ flexShrink: 0 }}
             >
               {t('ing_lowShowOnly')}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -666,16 +661,15 @@ function IngredientsSection({
           title={t('ing_noMatchTitle')}
           description={t('ing_noMatchDesc')}
           action={
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => {
                 setQuery('')
                 updatePrefs({ filter: 'all' })
               }}
-              style={btn({ background: D.s3, color: D.t1, border: `1px solid ${D.border}` })}
             >
               {t('ing_showAll')}
-            </button>
+            </Button>
           }
         />
       ) : (
@@ -1078,19 +1072,9 @@ function IngredientModal({
                     {formatStockT(ingredient.current_stock, ingredient.unit, st)}
                   </span>
                   {onAdjustStock && (
-                    <button
-                      type="button"
-                      onClick={() => void requestAdjustStock()}
-                      style={btn({
-                        background: D.s3,
-                        color: D.t2,
-                        border: `1px solid ${D.border}`,
-                        fontSize: '0.74rem',
-                        padding: '6px 10px',
-                      })}
-                    >
+                    <Button variant="secondary" size="sm" onClick={() => void requestAdjustStock()}>
                       {t('ing_adjust')}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <div style={{ fontSize: '0.7rem', color: D.t3, marginTop: 4 }}>{t('ingm_stockReadonly')}</div>

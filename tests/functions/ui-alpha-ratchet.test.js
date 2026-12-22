@@ -79,6 +79,7 @@ const EXEMPT = [
   { file: 'src/components/ProductSheet.tsx', match: '${tag.color}44', count: 1, reason: DIETARY },
   { file: 'src/components/ReservationSheet.tsx', match: '${accent}55', count: 1, reason: GUEST_ACCENT },
   { file: 'src/components/auth/AgentCodeSection.tsx', match: '${MKT.accent}55', count: 1, reason: MARKETING },
+  { file: 'src/components/menu/AllergenFilter.tsx', match: '${accent}1A', count: 1, reason: GUEST_ACCENT },
   { file: 'src/components/menu/CategoryTabs.tsx', match: "accent + '1A'", count: 1, reason: GUEST_ACCENT },
   { file: 'src/components/menu/CategoryTabs.tsx', match: "accent + '40'", count: 1, reason: GUEST_ACCENT },
   { file: 'src/components/menu/CategoryTabs.tsx', match: '${PUB.bg}00', count: 1, reason: GUEST_THEME },

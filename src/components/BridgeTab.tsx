@@ -24,6 +24,7 @@ import { supabase } from '../lib/supabase'
 import { confirm as confirmDialog } from './ui/confirm'
 import { FISCAL_CONFIRM } from '../lib/fiscalScreens'
 import { InlineSpinner } from './PageLoader'
+import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
 import { EmptyState } from './ui/EmptyState'
 import { receiptStatsForRomaniaDay } from '../lib/receiptStats'
@@ -755,13 +756,9 @@ export default function BridgeTab({ restaurantId, fiscalEnabled }: Props) {
               <div
                 style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}
               >
-                <button
-                  onClick={() => setShowRegister(true)}
-                  style={btn({ background: D.gold, color: '#0a0a0a' })}
-                >
-                  <Icon name="plus" size={15} />
+                <Button icon={<Icon name="plus" size={15} />} onClick={() => setShowRegister(true)}>
                   {fiscalEnabled ? 'Înregistrează casă' : bt.t('register_device')}
-                </button>
+                </Button>
                 {/* Aceiași pași ca fereastra cu cheia (C7a): fără ei, starea
                     goală nu spunea de unde se ia programul. */}
                 <ol
