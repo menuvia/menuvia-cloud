@@ -89,6 +89,25 @@
 //   USR16 o re-citire pornită ÎNAINTEA unui refetch integral deja aplicat e mai
 //        veche decât lista de pe ecran → aruncată, fără altă citire. [PICĂ:
 //        `lastFullRef.current > startedAt` scos din `rereadRow`]
+//   USR17 așezare refuzată DUPĂ ce un eveniment realtime pe ACEEAȘI masă a luat
+//        rândul (deci fără drept la rollback): `table`, golit de patch-ul
+//        optimist, nu vine din eveniment, iar refetch-ul întârzie (ținut în
+//        aer) → rândul se re-citește și arată numele mesei, nu „fără masă”.
+//        Control pozitiv: USR2 (cu drept la rollback, fără re-citire → „Masa
+//        1”). [PICĂ: `deferRereadIfInFlight` scos de pe calea de refuz]
+//   USR18 scriere în zbor, Azi → Mâine (+ ecoul realtime) → Azi, scrierea se
+//        încheie cu lista de azi încă pe drum: rândul nu e pe ecran, deci
+//        atingerea lui îl scotea din răspuns și rezervarea LIPSEA din listă.
+//        Se re-citește. Control pozitiv: B (neatins) vine din răspuns.
+//        [PICĂ: `rereadIfOffScreen` scos → A `undefined`]
+//   USR19 la comutarea restaurantului, rândurile celui vechi nu rămân pe ecran
+//        până sosește lista nouă (cu un patch optimist pe care nimeni nu-l mai
+//        încheie). Control pozitiv: întors, lista vine de la server. [PICĂ:
+//        golirea scoasă din efectul de restaurant → A sub titlul lui `rest-2`]
+//   USR20 re-citirea unui rând eșuează (rețea) cât o scriere e în zbor:
+//        refetch-ul integral nu rescrie rândul (scrierea îl atinge la
+//        încheiere), deci rândul se re-citește după ea. [PICĂ:
+//        `deferRereadIfInFlight` scos din `fallBack` → A rămâne pe masa veche]
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -129,6 +148,8 @@ const h = vi.hoisted(() => {
     singleRow: null as unknown,
     /** Când e setat, re-citirea unui rând (instantaneu la apel) așteaptă poarta. */
     singleGate: null as Promise<void> | null,
+    /** Când e setat, re-citirea unui rând eșuează (rețea). */
+    singleError: null as { message: string } | null,
     updateError: null as { message: string } | null,
     /** Rândurile atinse de UPDATE (PostgREST cu `.select`); gol = refuz RLS. */
     updateRows: [{ id: 'atins' }] as unknown[],
@@ -176,8 +197,10 @@ const h = vi.hoisted(() => {
       update: record('update'),
       maybeSingle: () => {
         calls.push({ method: 'maybeSingle', args: [] })
-        const snapshot = state.singleRow
-        return (state.singleGate ?? Promise.resolve()).then(() => ({ data: snapshot, error: null }))
+        const res: QueryResult = state.singleError
+          ? { data: null, error: state.singleError }
+          : { data: state.singleRow, error: null }
+        return (state.singleGate ?? Promise.resolve()).then(() => res)
       },
       then: (onFulfilled, onRejected) => result().then(onFulfilled, onRejected),
     }
@@ -251,6 +274,7 @@ beforeEach(() => {
   h.state.listGate = null
   h.state.singleRow = null
   h.state.singleGate = null
+  h.state.singleError = null
   h.state.updateError = null
   h.state.updateRows = [{ id: 'atins' }]
   h.state.updateGate = null
@@ -647,6 +671,162 @@ describe('useReservations — scrierile locale față de refetch', () => {
     })
     expect(byId(view, 'A')?.status).toBe('no_show')
     expect(singleReads()).toBe(1)
+  })
+
+  it('USR17 așezare refuzată după un eveniment pe aceeași masă → numele mesei se re-citește', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+    const singleReads = () =>
+      h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'maybeSingle')).length
+
+    let reject: (e: unknown) => void = () => undefined
+    h.seatRpc.mockImplementation(
+      () =>
+        new Promise<void>((_res, rej) => {
+          reject = rej
+        }),
+    )
+    let seating: Promise<void> = Promise.resolve()
+    act(() => {
+      seating = view.result.current.seat('A', 't2')
+    })
+    // Un coleg a mutat-o pe aceeași masă și a închis-o: merge in-place, fără join.
+    act(() =>
+      handler({ eventType: 'UPDATE', new: { id: 'A', status: 'no_show', table_id: 't2' }, old: {} }),
+    )
+    expect(byId(view, 'A')?.status).toBe('no_show')
+    expect(byId(view, 'A')?.table).toBeNull()
+
+    h.state.holdLists = true
+    h.state.singleRow = row('A', 'no_show', 't2', 'Masa 2')
+    await act(async () => {
+      reject(new Error('reservation_not_seatable'))
+      await expect(seating).rejects.toThrow('reservation_not_seatable')
+    })
+    await waitFor(() => expect(byId(view, 'A')?.table?.name).toBe('Masa 2'))
+    expect(byId(view, 'A')?.status).toBe('no_show')
+    expect(byId(view, 'A')?.table_id).toBe('t2')
+    expect(singleReads()).toBe(1)
+  })
+
+  it('USR18 scrierea încheiată după Azi → Mâine → Azi nu scoate rezervarea din listă', async () => {
+    const tomorrow: DateRange = { from: '2026-10-02T00:00:00.000Z', to: '2026-10-02T23:59:59.999Z' }
+    const view = renderHook(({ range }: { range: DateRange }) => useReservations('rest-1', range), {
+      initialProps: { range: DAY },
+    })
+    const find = (id: string) => view.result.current.reservations.find((r) => r.id === id)
+    await waitFor(() => expect(find('A')).toBeDefined())
+    let answer: () => void = () => undefined
+    h.state.updateGate = new Promise<void>((ok) => {
+      answer = ok
+    })
+    let writing: Promise<void> = Promise.resolve()
+    act(() => {
+      writing = view.result.current.updateStatus('A', 'completed')
+    })
+    const today = h.state.listRows
+    let openTomorrow: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      openTomorrow = ok
+    })
+    h.state.listRows = []
+    view.rerender({ range: tomorrow })
+    // Ecoul realtime sosește înaintea listei de mâine: rândul e „atins”, deci
+    // lista aplicată nu mai cere re-citirea lui la încheierea scrierii.
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+    act(() =>
+      handler({ eventType: 'UPDATE', new: { id: 'A', status: 'completed', table_id: 't1' }, old: {} }),
+    )
+    await act(async () => {
+      openTomorrow()
+    })
+    await waitFor(() => expect(view.result.current.reservations).toHaveLength(0))
+
+    // Înapoi pe azi; scrierea se încheie cât lista e pe drum.
+    let open: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    h.state.listRows = today
+    view.rerender({ range: DAY })
+    h.state.singleRow = row('A', 'completed', 't1', 'Masa 1')
+    await act(async () => {
+      answer()
+      await writing
+    })
+    await act(async () => {
+      open()
+    })
+    await waitFor(() => expect(find('B')).toBeDefined())
+    await waitFor(() => expect(find('A')?.status).toBe('completed'))
+  })
+
+  it('USR19 comutarea restaurantului golește lista celui vechi până sosește cea nouă', async () => {
+    const view = renderHook(({ rid }: { rid: string }) => useReservations(rid, DAY), {
+      initialProps: { rid: 'rest-1' },
+    })
+    await waitFor(() => expect(view.result.current.reservations).toHaveLength(2))
+    h.seatRpc.mockImplementation(() => new Promise<void>(() => undefined))
+    act(() => {
+      void view.result.current.seat('A', 't2')
+    })
+    let open: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    view.rerender({ rid: 'rest-2' })
+    expect(view.result.current.reservations).toHaveLength(0)
+
+    view.rerender({ rid: 'rest-1' })
+    await act(async () => {
+      open()
+    })
+    await waitFor(() => expect(view.result.current.reservations).toHaveLength(2))
+    const a = view.result.current.reservations.find((r) => r.id === 'A')
+    expect(a?.status).toBe('confirmed')
+    expect(a?.table?.name).toBe('Masa 1')
+  })
+
+  it('USR20 re-citire eșuată cu o scriere în zbor → rândul se re-citește după ea', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+    let answer: () => void = () => undefined
+    h.state.updateGate = new Promise<void>((ok) => {
+      answer = ok
+    })
+    let writing: Promise<void> = Promise.resolve()
+    act(() => {
+      writing = view.result.current.updateStatus('A', 'completed')
+    })
+    // Un coleg a mutat masa; re-citirea pică, iar refetch-ul de rezervă întârzie.
+    let open: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    h.state.singleError = { message: 'net' }
+    h.state.listRows = [row('A', 'confirmed', 't9', 'Masa 9'), row('B', 'confirmed', 't3', 'Masa 3')]
+    const before = listQueryCount()
+    act(() =>
+      handler({ eventType: 'UPDATE', new: { id: 'A', status: 'confirmed', table_id: 't9' }, old: {} }),
+    )
+    await waitFor(() => expect(listQueryCount()).toBe(before + 1))
+
+    h.state.singleError = null
+    h.state.singleRow = row('A', 'completed', 't9', 'Masa 9')
+    await act(async () => {
+      answer()
+      await writing
+    })
+    await act(async () => {
+      open()
+    })
+    await waitFor(() => expect(byId(view, 'A')?.table?.name).toBe('Masa 9'))
+    expect(byId(view, 'A')?.status).toBe('completed')
   })
 
   it('USR10 toate scrierile listei trec prin commitReservations', () => {

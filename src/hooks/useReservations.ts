@@ -159,8 +159,11 @@ export function reconcileFetchedReservations(
  *  4. Când nu se poate ști cine a scris ultimul (rollback peste alte scrieri,
  *     succese suprapuse, citire sosită cu o scriere în zbor), rândul se
  *     RE-CITEȘTE după ultima scriere — serverul e arbitrul (UW10/UW16/USR14).
+ *     La fel când rândul nu are de unde reveni: nu e pe ecran (USR18), i s-a
+ *     golit join-ul mesei (USR17) sau re-citirea lui a eșuat (USR20).
  *  5. Nimic nu trece dintr-un restaurant în altul: generația
- *     (`restaurantGenRef`) și `restaurant_id` (UW12/UW13).
+ *     (`restaurantGenRef`), `restaurant_id` (UW12/UW13) și lista golită la
+ *     comutare (USR19).
  */
 export function useReservations(restaurantId: string | null, range: DateRange) {
   const [reservations, setReservations] = useState<Reservation[]>([])
@@ -304,7 +307,11 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
     flightsRef.current.clear()
     touchedRef.current.clear()
     lastRereadRef.current.clear()
-  }, [restaurantId])
+    // Nici rândurile lui (cu patch-uri optimiste pe care nimeni nu le mai
+    // încheie) nu rămân pe ecran sub titlul noului restaurant până sosește
+    // lista: la X→Y→X, o atingere le-ar fi păstrat peste răspuns (USR19).
+    if (reservationsRef.current.length > 0) commitReservations([])
+  }, [restaurantId, commitReservations])
 
   // Re-citirea AUTORITARĂ a unui singur rând (cu join pe masă) și upsert
   // sortat: handler-ul realtime (INSERT / UPDATE ne-mergeabil), după o așezare
@@ -316,6 +323,13 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
   const rereadRow = useCallback(
     async (id: string, overFlight = false): Promise<void> => {
       const gen = restaurantGenRef.current
+      // Re-citire eșuată → refetch-ul integral. El nu rescrie însă un rând pe
+      // care o scriere în zbor îl atinge la încheiere, deci și rândul se
+      // re-citește după ea.
+      const fallBack = () => {
+        deferRereadIfInFlight(flightsRef.current, id)
+        void fetchRef.current()
+      }
       for (;;) {
         clockRef.current += 1
         const startedAt = clockRef.current
@@ -329,12 +343,12 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
             .maybeSingle()
           if (gen !== restaurantGenRef.current) return
           if (fe) {
-            void fetchRef.current()
+            fallBack()
             return
           }
           fresh = data as Reservation | null
         } catch {
-          if (gen === restaurantGenRef.current) void fetchRef.current()
+          if (gen === restaurantGenRef.current) fallBack()
           return
         }
         const touchedAt = touchedRef.current.get(id) ?? 0
@@ -512,6 +526,16 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       )
       markTouched(id)
       commitReservations((p) => p.map((r) => (r.id === id ? { ...r, ...shown } : r)))
+      // Rândul nu mai e în lista de pe ecran la încheiere (alt interval ales
+      // între timp) sau n-a fost niciodată (acțiune din „Neconfirmate /
+      // expirate”): `markTouched` îl scoate din răspunsul unui fetch în curs,
+      // iar lista curentă n-are ce păstra — rezervarea ar LIPSI din listă.
+      // Se re-citește după ultima scriere (USR18).
+      const rereadIfOffScreen = () => {
+        if (!reservationsRef.current.some((r) => r.id === id)) {
+          deferRereadIfInFlight(flightsRef.current, id)
+        }
+      }
       try {
         await send()
       } catch (e) {
@@ -522,6 +546,13 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
         // Fetch-ul integral pornește ÎNAINTEA re-citirii rândului: re-citirea,
         // mai nouă, câștigă pe rândul ei.
         if (opts.refetchOnRefusal) void fetchRef.current()
+        // Fără drept la rollback (un eveniment a luat rândul între timp),
+        // `table` rămâne cum l-a golit patch-ul așezării: payload-ul realtime
+        // nu poartă join-ul, iar refetch-ul nu rescrie un rând atins după el.
+        // Rândul se re-citește, altfel arăta „fără masă” pe o masă alocată
+        // (USR17).
+        if (base === null && 'table' in shown) deferRereadIfInFlight(flightsRef.current, id)
+        rereadIfOffScreen()
         if (endOptimisticFlight(flightsRef.current, id, base !== null)) void rereadRow(id)
         throw e
       }
@@ -534,6 +565,7 @@ export function useReservations(restaurantId: string | null, range: DateRange) {
       // RĂSPUNSURILOR: un refuz ulterior re-citește rândul (UW16).
       noteOptimisticSuccess(flightsRef.current, id)
       if (opts.rereadOnSuccess) deferRereadIfInFlight(flightsRef.current, id)
+      rereadIfOffScreen()
       if (endOptimisticFlight(flightsRef.current, id, false)) {
         const reread = rereadRow(id)
         if (opts.rereadOnSuccess) await reread
