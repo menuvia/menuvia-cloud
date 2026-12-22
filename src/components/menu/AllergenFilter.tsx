@@ -5,6 +5,7 @@ import type { AllergenFilterState } from '../../lib/allergenFilter'
 import { allergenLabel, Tf } from '../../lib/guestI18n'
 import { T } from '../../lib/publicMenuStrings'
 import { legibleOn, readableTextOn } from '../../lib/themes'
+import { Icon } from '../ui/Icon'
 
 // ─────────────────────────────────────────────────────────────
 // Filtrul de alergeni de pe meniul oaspetelui (lotul C8d) — /q și /m.
@@ -88,7 +89,7 @@ export function AllergenFilterBar({
             cursor: 'pointer',
           }}
         >
-          <span aria-hidden>⚠️</span>
+          <Icon name="alert" size={18} />
           <span>{T(lang, 'allergen_filter_btn')}</span>
           {n > 0 && (
             <span
@@ -264,8 +265,18 @@ export function AllergenMark({
       }}
     >
       <div>{children}</div>
-      <div style={{ fontSize: 12, fontWeight: 700, color: ink, lineHeight: 1.4, padding: '0 4px' }}>
-        <span aria-hidden>⚠️ </span>
+      <div
+        style={{
+          display: 'flex',
+          gap: 4,
+          fontSize: 12,
+          fontWeight: 700,
+          color: ink,
+          lineHeight: 1.4,
+          padding: '0 4px',
+        }}
+      >
+        <Icon name="alert" size={16} />
         {Tf(lang, 'allergen_contains', { list })}
       </div>
     </div>
