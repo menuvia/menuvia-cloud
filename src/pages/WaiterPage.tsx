@@ -19,6 +19,8 @@ import { boardReservationRange, startsWithin } from '../lib/tableBoard'
 import { BridgeOfflineBanner } from '../components/BridgeOfflineBanner'
 import { planSurface } from '../lib/planSurface'
 import { useReservations } from '../hooks/useReservations'
+import { useRestaurantModules } from '../hooks/useRestaurantModules'
+import { isDialablePhone, isNoPhone, type StaffReservationSource } from '../lib/staffReservation'
 import { useOfflineOrderQueue } from '../hooks/useOfflineOrderQueue'
 import { useAudioUnlock } from '../hooks/useAudioUnlock'
 import { createTapGuard } from '../lib/tapGuard'
@@ -38,6 +40,9 @@ const CancelOrderDialog = lazy(() => import('../components/CancelOrderDialog'))
 const OrderAuditSheet = lazy(() => import('../components/OrderAuditSheet'))
 // Panoul „Epuizate” (mig 313): ospătarul marchează ce s-a terminat.
 const StaffSoldOutSheet = lazy(() => import('../components/StaffSoldOutSheet'))
+// Rezervare la telefon / walk-in de la ospătar (lotul C2e, mig 340) — leneș:
+// aduce PhoneInput + publicMenuStrings, care nu au voie în chunk-ul paginii.
+const StaffReservationSheet = lazy(() => import('../components/StaffReservationSheet'))
 import {
   fetchWaiterCalls,
   resolveWaiterCall,
@@ -409,7 +414,19 @@ export default function WaiterPage() {
     reservations,
     updateStatus: updateReservationStatus,
     seat: seatReservation,
+    refetch: refetchReservations,
   } = useReservations(restaurantId, boardResvRange)
+  // Modulul de rezervări decide dacă ospătarul vede butoanele de adăugare
+  // (serverul refuză oricum cu `module_disabled`).
+  // `loadError` ≠ modul OFF: o citire eșuată ar ascunde tăcut butoanele, deci
+  // o arătăm separat, cu Reîncearcă (tiparul tristate, recenzie pe #434).
+  const {
+    isEnabled: isModuleEnabled,
+    loadError: modulesLoadError,
+    reload: reloadModules,
+  } = useRestaurantModules(restaurantId)
+  const reservationsModuleOn = isModuleEnabled('reservations')
+  const [addReservationSource, setAddReservationSource] = useState<StaffReservationSource | null>(null)
   const boardReservations = useMemo(
     () =>
       reservations.filter(
@@ -1183,8 +1200,47 @@ export default function WaiterPage() {
             butonul e mereu vizibil, răspunsul spune clar dacă nu e cazul. */}
         {restaurantId != null && <LoyaltyRedeem restaurantId={restaurantId} />}
 
-        {/* Section 0 — Rezervări azi */}
-        {activeReservations.length > 0 && (
+        {/* Section 0 — Rezervări azi (+ adăugare la telefon / walk-in, lotul C2e) */}
+        {addReservationSource && restaurantId != null && (
+          <Suspense fallback={null}>
+            <StaffReservationSheet
+              restaurantId={restaurantId}
+              timeZone={localTz}
+              source={addReservationSource}
+              tables={tables}
+              onClose={() => setAddReservationSource(null)}
+              onCreated={() => {
+                setAddReservationSource(null)
+                // Realtime aduce rândul; refetch-ul acoperă un canal căzut.
+                void refetchReservations()
+              }}
+            />
+          </Suspense>
+        )}
+        {modulesLoadError && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: D.s2,
+              border: `1px solid ${D.border}`,
+              color: D.t2,
+              fontSize: 13,
+              marginBottom: 18,
+            }}
+          >
+            <span>{tw.t('resv_modulesLoadError')}</span>
+            <Button variant="primary" size="sm" onClick={() => void reloadModules()} style={{ flexShrink: 0 }}>
+              {tc.t('retry')}
+            </Button>
+          </div>
+        )}
+        {(activeReservations.length > 0 || reservationsModuleOn) && (
           <div style={{ marginBottom: 18 }}>
             <div
               style={{
@@ -1201,8 +1257,20 @@ export default function WaiterPage() {
               }}
             >
               <Icon name="calendar" size={14} />
-              {tw.t('resv_title', { n: activeReservations.length })}
+              {activeReservations.length > 0
+                ? tw.t('resv_title', { n: activeReservations.length })
+                : tw.t('resv_titleEmpty')}
             </div>
+            {reservationsModuleOn && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                <Button variant="secondary" size="sm" onClick={() => setAddReservationSource('walk_in')}>
+                  {tw.t('resv_addWalkIn')}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setAddReservationSource('phone')}>
+                  {tw.t('resv_addPhone')}
+                </Button>
+              </div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {activeReservations.map((r) => {
                 const t = formatTimeInZone(r.starts_at, localTz)
@@ -1258,9 +1326,15 @@ export default function WaiterPage() {
                       {' · '}
                       {r.table?.name ? tw.t('resv_atTable', { table: r.table.name }) : tw.t('resv_noTable')}
                       {' · '}
-                      <a href={'tel:' + r.customer_phone} style={{ color: D.gold }}>
-                        {r.customer_phone}
-                      </a>
+                      {isDialablePhone(r.customer_phone) ? (
+                        <a href={'tel:' + r.customer_phone} style={{ color: D.gold }}>
+                          {r.customer_phone}
+                        </a>
+                      ) : isNoPhone(r.customer_phone) ? (
+                        tw.t('resv_noPhone')
+                      ) : (
+                        r.customer_phone
+                      )}
                     </div>
                     {r.requested_zone && !r.table?.name && (
                       <div

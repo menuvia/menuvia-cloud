@@ -80,6 +80,12 @@ const fr: Translation<typeof ro> = {
   resv_noShowConfirm: 'Marquer comme absent (no-show) ?',
   resv_tablesError: 'Impossible de charger la liste des tables : {error}',
   resv_tablesErrorFallback: 'Impossible de charger les tables.',
+  resv_addPhone: 'Réservation par téléphone',
+  resv_addWalkIn: 'Sans réservation',
+  resv_noPhone: 'sans téléphone',
+  resv_titleEmpty: 'Réservations du jour',
+  resv_modulesLoadError:
+    'Impossible de vérifier si le module de réservations est actif — l’ajout de réservations est masqué jusqu’à la nouvelle tentative.',
 
   section_ready: 'Prêtes à servir',
   section_calls: 'Appels serveur',
