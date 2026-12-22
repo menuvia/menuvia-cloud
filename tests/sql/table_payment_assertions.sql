@@ -409,8 +409,17 @@ begin
     ('e9e9e9e9-9999-4999-8999-eeeeeeeeeeee','b1b1b1b1-1111-4111-8111-bbbbbbbbbbbb',
      'c3c3c3c3-3333-4333-8333-cccccccccccc','open');
 
+  -- Din mig 334 un local RO cu bon fiscal NU mai poate SCRIE altă monedă decât
+  -- RON (trg_restaurants_fiscal_currency_ron). Starea EUR rămâne posibilă doar
+  -- pe calea REALĂ de drift — moneda salvată cât owner-ul e pe un plan fără bon,
+  -- apoi upgrade (planul stă pe profiles, nu se atinge rândul) — exact cazul în
+  -- care gate-ul de monedă din 209 rămâne ultima plasă a plății online.
+  update public.profiles set plan = 'growth'
+   where id = 'a1a1a1a1-1111-4111-8111-aaaaaaaaaaaa';
   update public.restaurants set currency = 'EUR'
    where id = 'b1b1b1b1-1111-4111-8111-bbbbbbbbbbbb';
+  update public.profiles set plan = 'enterprise'
+   where id = 'a1a1a1a1-1111-4111-8111-aaaaaaaaaaaa';
 
   begin
     perform public.begin_table_payment('e9e9e9e9-9999-4999-8999-eeeeeeeeeeee','tok_tp_race');
@@ -944,6 +953,66 @@ begin
     raise exception 'TP20 FAIL: comanda cu parțial cash de staff nu apare locked';
   end if;
   raise notice 'TP20 OK: nota expune claimed/remaining + locked pe fluxul de staff';
+end $$;
+
+-- ── TP25: nota împărțită pe DRIFT afișează moneda meniului, plata rămâne RON-only
+-- Mig 334 (recenzia CodeRabbit pe #402): un local RO pe Plan 3 cu EUR salvat
+-- dinaintea upgrade-ului arată oaspetelui lei în meniu (public_menu_currency),
+-- deci și nota împărțită (get_table_bill) trebuie să spună lei — altfel aceeași
+-- comandă apare „lei” în meniu și „€” în SplitBillSheet. Doar AFIȘAREA: rândul
+-- stocat rămâne EUR și begin_split_payment refuză în continuare
+-- (currency_not_supported, 209/292).
+-- [PICĂ: get_table_bill înapoi pe `upper(coalesce(currency,'RON'))` brut
+--  (nota → EUR); begin_split_payment trecut pe moneda efectivă (plata trece)]
+-- Control POZITIV: rândul stocat e EUR (drift real, nu un test vacuu pe RON).
+-- Plasat imediat după TP20: sesiunea ed20 e încă deschisă (TP21 o închide).
+do $$
+declare
+  v_bill jsonb;
+  v_hint text;
+begin
+  update public.profiles set plan = 'growth'
+   where id = 'a1a1a1a1-1111-4111-8111-aaaaaaaaaaaa';
+  update public.restaurants set currency = 'EUR'
+   where id = 'b1b1b1b1-1111-4111-8111-bbbbbbbbbbbb';
+  update public.profiles set plan = 'enterprise'
+   where id = 'a1a1a1a1-1111-4111-8111-aaaaaaaaaaaa';
+  if (select currency from public.restaurants where id = 'b1b1b1b1-1111-4111-8111-bbbbbbbbbbbb')
+     is distinct from 'EUR' then
+    raise exception 'TP25 FAIL (control): drift-ul EUR nu s-a putut construi';
+  end if;
+
+  perform set_config('role', 'service_role', true);   -- rolul REAL al funcției Netlify
+  v_bill := public.get_table_bill('ed20ed20-2020-4202-8202-eeeeeeeeeeee','tok_tp14');
+  perform set_config('role', 'none', true);           -- înapoi la postgres pentru verificări
+  if v_bill->>'currency' is distinct from 'RON' then
+    raise exception 'TP25 FAIL: pe drift nota afișează % (meniul arată RON)', v_bill->>'currency';
+  end if;
+  if jsonb_array_length(v_bill->'orders') <> 2 then
+    raise exception 'TP25 FAIL: nota pe drift are % comenzi (așteptat 2)', jsonb_array_length(v_bill->'orders');
+  end if;
+  if (select currency from public.restaurants where id = 'b1b1b1b1-1111-4111-8111-bbbbbbbbbbbb')
+     is distinct from 'EUR' then
+    raise exception 'TP25 FAIL: get_table_bill a RESCRIS moneda stocată';
+  end if;
+
+  -- Plata rămâne fail-closed pe moneda STOCATĂ. set_config în afara
+  -- sub-blocului (o subtranzacție anulată l-ar rula înapoi).
+  perform set_config('role', 'service_role', true);
+  begin
+    perform public.begin_split_payment('ed20ed20-2020-4202-8202-eeeeeeeeeeee','tok_tp14',
+      '[{"order_item_id":"11201120-2020-4202-8202-000000000001","quantity":1}]'::jsonb);
+  exception when others then
+    get stacked diagnostics v_hint = pg_exception_hint;
+  end;
+  perform set_config('role', 'none', true);
+  if v_hint is distinct from 'currency_not_supported' then
+    raise exception 'TP25 FAIL: pe drift begin_split_payment nu refuză moneda (hint: %)', coalesce(v_hint, 'TRECUT');
+  end if;
+
+  update public.restaurants set currency = 'RON'
+   where id = 'b1b1b1b1-1111-4111-8111-bbbbbbbbbbbb';
+  raise notice 'TP25 OK: nota împărțită pe drift arată RON; plata refuză moneda stocată';
 end $$;
 
 -- ── TP21: cash de staff luat ÎNTRE begin_split și settle → notat (echiv. F1) ─
