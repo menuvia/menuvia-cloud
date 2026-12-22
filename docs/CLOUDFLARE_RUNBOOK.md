@@ -9,8 +9,9 @@ cron-urile sunt oprite până la pasul 9.
 Worker. Funcțiile rulează neschimbate, aceleași fișiere ca pe Netlify. Baza de date
 rămâne în Supabase și nu se atinge.
 
-**Cine face ce:** pașii 1–4 și 7–9 sunt ai tăi (conturi, chei, panouri). La pasul 5
-îmi dai adresa, iar eu fac PR-ul.
+**Cine face ce:** pașii 1–4 și 6–9 sunt ai tăi (conturi, chei, panouri, butonul de
+publicare). La pasul 5 îmi dai adresa, iar eu fac PR-ul. Triajul cozilor (secțiunea 12)
+se face cu câteva zile înainte de pasul 9: fără el, comutarea nu începe.
 
 ---
 
