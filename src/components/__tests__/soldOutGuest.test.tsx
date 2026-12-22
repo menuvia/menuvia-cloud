@@ -36,6 +36,7 @@ const PUB = {
   text3: '#777',
   border: '#ddd',
   borderStrong: '#bbb',
+  error: '#C0392B',
 }
 
 const CARDS = [
