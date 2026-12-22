@@ -21,6 +21,7 @@ import { staffLocale } from '../i18n/format'
 import { modifiersNs } from '../i18n/ns/modifiers'
 import { commonNs } from '../i18n/ns/common'
 import { translationsNs } from '../i18n/ns/translations'
+import { alpha } from '../lib/color'
 import { InlineItemEditor, ReorderButtons, type ItemDraft } from './_dashboard/ItemEditControls'
 import {
   OPTION_PRICE_RULES,
@@ -644,8 +645,8 @@ export default function ModifiersTab({
             fontSize: 13,
             marginBottom: 14,
             padding: '10px 12px',
-            background: D.red + '14',
-            border: `1px solid ${D.red}55`,
+            background: alpha(D.red, 8),
+            border: `1px solid ${alpha(D.red, 33)}`,
             borderRadius: 8,
           }}
         >

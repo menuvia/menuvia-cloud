@@ -24,9 +24,12 @@
 //   HX3  registrul e ONEST: fiecare scutire există și chiar conține culori hex
 //        (o scutire care nu mai acoperă nimic pică — tiparul PR2/DC1b), iar
 //        niciun fișier migrat nu e scutit.
-//   HX4  sufixele de alfa pe token nu cresc peste ALPHA_CEILING (110 → 81).
-//        Mutația care îl pică: `border: \`1px solid ${D.amber}55\`` nou în
-//        orice fișier din panou.
+//   HX4  sufixele de alfa pe token sunt ZERO (110 → 81 în lotul V → 0 în
+//        lotul V2, care a mutat totul pe `alpha()` din src/lib/color.ts).
+//        Forma generală (alias, condiție, tot `src/`) e în
+//        ui-alpha-ratchet.test.js (AX0–AX4); controlul pozitiv al regex-ului
+//        de aici e HX0. Mutația care îl pică: `border: \`1px solid
+//        ${D.amber}55\`` nou în orice fișier din panou.
 //   HX5  culorile scrise ca funcție — `rgba()`/`rgb()`/`hsl()`/`hsla()` — din
 //        panou, FĂRĂ fișierele din EXEMPT, nu cresc peste FN_COLOR_CEILING
 //        (înghețat la 199, recenzia #336: 200 → 199 cu toast-ul local scos din
@@ -45,7 +48,6 @@ const path = require('node:path')
 const { ROOT, uiFiles, read, hexColors, fnColors, alphaSuffixes } = require('./helpers/uiSourceScan')
 
 const HEX_CEILING = 191
-const ALPHA_CEILING = 81
 const FN_COLOR_CEILING = 199
 
 // Scutiri PE FIȘIER, fiecare cu motivul ei. Meniul oaspetelui are paleta lui
@@ -172,14 +174,13 @@ describe('clichet: culorile panoului vin din token-urile D', () => {
     }
   })
 
-  it(`HX4 sufixele de alfa lipite de token (CSS invalid) nu cresc peste ${ALPHA_CEILING}`, () => {
-    const total = uiFiles().reduce((s, f) => s + alphaSuffixes(read(f)).length, 0)
-    assert.ok(total > 0, 'anti-vacuitate: scannerul nu mai vede niciun sufix de alfa')
-    assert.ok(
-      total <= ALPHA_CEILING,
-      `${total} sufixe de alfa pe token (plafon ${ALPHA_CEILING}): \`\${D.gold}44\` dă ` +
-        '`var(...)44`, CSS invalid. Folosește D.goldBorder / D.goldA / D.redBorder / ' +
-        'D.amberBorder / D.greenBorder sau `color-mix(in srgb, ${culoare} N%, transparent)`.',
+  it('HX4 sufixele de alfa lipite de token (CSS invalid) sunt zero', () => {
+    const bad = uiFiles().flatMap((f) => alphaSuffixes(read(f)).map((m) => `${f}: ${m}`))
+    assert.deepEqual(
+      bad,
+      [],
+      '`${D.gold}44` dă `var(...)44`, CSS invalid. Folosește `alpha(D.gold, 27)` din ' +
+        'src/lib/color.ts sau un token (D.goldBorder / D.goldA / D.redBorder …).',
     )
   })
 

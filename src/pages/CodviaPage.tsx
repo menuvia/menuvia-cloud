@@ -19,6 +19,7 @@ import { PILOT_EMAIL, SITE_HOSTS } from '../lib/domain'
 import { Icon } from '../components/ui/Icon'
 import type { IconName } from '../components/ui/Icon'
 import { toUserMessage } from '../lib/userMessages'
+import { alpha } from '../lib/color'
 
 interface ProductDef {
   key: string
@@ -315,7 +316,7 @@ export default function CodviaPage({ navigate }: { navigate: (p: string) => void
                         position: 'absolute',
                         top: 12,
                         right: 12,
-                        background: `${D.gold}22`,
+                        background: alpha(D.gold, 13),
                         color: D.gold,
                         fontSize: 10,
                         fontWeight: 700,

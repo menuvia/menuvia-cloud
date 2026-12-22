@@ -40,6 +40,7 @@ import { commonNs } from '../i18n/ns/common'
 import { describeStaffError } from '../i18n/staffErrors'
 import type { StringKey } from '../i18n/core'
 import type promotionsRo from '../i18n/ns/promotions/ro'
+import { alpha } from '../lib/color'
 
 // Ce a aflat fila despre bază după o salvare FĂRĂ răspuns (vezi `handleSave`):
 // `not_saved` = lista reîncărcată arată că salvarea n-a ajuns (`create` alege
@@ -950,7 +951,7 @@ function RuleCard({
     <div
       style={{
         background: D.s2,
-        border: `1px solid ${rule.is_active ? D.gold + '44' : D.border}`,
+        border: `1px solid ${rule.is_active ? alpha(D.gold, 27) : D.border}`,
         borderRadius: 12,
         padding: '14px 16px',
         opacity: rule.is_active ? 1 : 0.55,
@@ -1071,7 +1072,7 @@ function RuleCard({
             style={btn({
               background: 'transparent',
               color: D.red,
-              border: `1px solid ${D.red}33`,
+              border: `1px solid ${alpha(D.red, 20)}`,
               height: 32,
               minWidth: 44,
               padding: '0 10px',

@@ -27,6 +27,7 @@ import { commonNs } from '../i18n/ns/common'
 import type { Translator } from '../i18n/core'
 import type aiSettingsRo from '../i18n/ns/aiSettings/ro'
 import type commonRo from '../i18n/ns/common/ro'
+import { alpha } from '../lib/color'
 
 interface ProviderMeta {
   id: AiProvider
@@ -412,7 +413,7 @@ export default function AiSettingsTab({
                       padding: '11px 13px',
                       minHeight: 44, // țintă touch confortabilă
                       borderRadius: 10,
-                      border: `1px solid ${active ? D.gold + '88' : D.border}`,
+                      border: `1px solid ${active ? alpha(D.gold, 53) : D.border}`,
                       background: active ? D.goldA : D.s3,
                       color: active ? D.goldL : D.t2,
                       cursor: 'pointer',
@@ -477,7 +478,7 @@ export default function AiSettingsTab({
           role="alert"
           style={{
             background: msg.kind === 'ok' ? D.greenA : D.redA,
-            border: `1px solid ${msg.kind === 'ok' ? D.green : D.red}44`,
+            border: `1px solid ${alpha(msg.kind === 'ok' ? D.green : D.red, 27)}`,
             color: msg.kind === 'ok' ? D.green : D.red,
             borderRadius: 9,
             padding: '11px 14px',
@@ -538,7 +539,7 @@ export default function AiSettingsTab({
                   width: '100%',
                   background: 'transparent',
                   color: D.gold,
-                  border: `1px solid ${D.gold}55`,
+                  border: `1px solid ${alpha(D.gold, 33)}`,
                   borderRadius: 8,
                   padding: '9px 0',
                   minHeight: 44, // țintă touch confortabilă

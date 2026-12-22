@@ -36,6 +36,7 @@ import EnrollSection from '../components/afiliat/EnrollSection'
 import TeamSection, { HeadCard } from '../components/afiliat/TeamSection'
 import ContactConsentSection from '../components/afiliat/ContactConsentSection'
 import ContractReacceptSection from '../components/afiliat/ContractReacceptSection'
+import { alpha } from '../lib/color'
 
 const card = {
   background: D.s2,
@@ -75,7 +76,7 @@ function MetricCard({
   big?: boolean
 }) {
   return (
-    <div style={{ ...card, ...(accent ? { border: `1px solid ${D.gold}44` } : null) }}>
+    <div style={{ ...card, ...(accent ? { border: `1px solid ${alpha(D.gold, 27)}` } : null) }}>
       <div
         style={{
           fontSize: '0.7rem',
