@@ -216,9 +216,15 @@ async function productionChecks() {
     assert.equal(res.headers['cache-control'], 'public, max-age=31536000, immutable')
     assert.equal(res.headers['x-content-type-options'], 'nosniff')
   })
-  await check('/assets/ inexistent (informativ)', async () => {
-    const res = await call(PROD, '/assets/lipsa-00000000.js')
-    return `${res.status} ${res.headers['content-type']} cache-control=${res.headers['cache-control']}`
+  await check('/assets/ inexistent → 404 fără cache, nu pagina aplicației', async () => {
+    for (const headers of [{}, { 'sec-fetch-mode': 'cors' }, { 'sec-fetch-mode': 'navigate' }]) {
+      const res = await call(PROD, '/assets/lipsa-00000000.js', { headers })
+      assert.equal(res.status, 404)
+      assert.equal(res.headers['cache-control'], 'no-store')
+      assert.match(res.headers['content-type'], /^text\/plain/)
+    }
+    // Worker-ul recunoaște lipsa după HTML, deci build-ul nu are voie să pună HTML aici.
+    assert.deepEqual(readdirSync(join(ROOT, 'dist/assets')).filter((f) => /\.html?$/.test(f)), [])
   })
   await check('/sw.js și /manifest.json: fără cache', async () => {
     const sw = await call(PROD, '/sw.js')

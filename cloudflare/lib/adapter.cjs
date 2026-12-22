@@ -122,15 +122,20 @@ function jsonResponse(status, payload) {
   })
 }
 
+/** 404 cu text simplu, niciodată păstrat în cache. */
+function notFound(text) {
+  return new Response(text, {
+    status: 404,
+    headers: harden(new Headers({ 'Content-Type': 'text/plain; charset=utf-8' })),
+  })
+}
+
 /**
  * Răspunsul pentru un nume necunoscut. Același și pentru o funcție doar de cron
  * chemată din afară: un 403 ar confirma că funcția există.
  */
 function unknownFunction(name) {
-  return new Response(`Funcție necunoscută: ${name}`, {
-    status: 404,
-    headers: harden(new Headers({ 'Content-Type': 'text/plain; charset=utf-8' })),
-  })
+  return notFound(`Funcție necunoscută: ${name}`)
 }
 
 /**
@@ -157,6 +162,7 @@ module.exports = {
   toEvent,
   toResponse,
   jsonResponse,
+  notFound,
   unknownFunction,
   withTimeout,
 }

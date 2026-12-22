@@ -19,7 +19,10 @@
 //   WS6  eșecurile se văd: excepție, plafon de timp, status ≥ 500, expresie
 //        necunoscută → promisiune respinsă; `noRetry()` e chemat întâi.
 //   WS7  canarul Intl picat oprește oblio-generator (și la pornirea manuală pe
-//        HTTP), nu și restul.
+//        HTTP), nu și restul. Dispecerul din producție folosește canarul REAL.
+//   WS8  plafonul de timp al unui cron e 300 s în dispecerul din producție, și pe
+//        programare, și la pornirea manuală pe HTTP: tăiat la 30 s, un lot ar rămâne
+//        cu rânduri luate din coadă și neterminate.
 //
 // Rulează în jobul „Bridge tests" (node --test, fără dependențe).
 'use strict'
@@ -28,7 +31,7 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { createWorker, CRON_TIMEOUT_MS } = require('../../cloudflare/lib/dispatch.cjs')
+const { createWorker } = require('../../cloudflare/lib/dispatch.cjs')
 
 const ROOT = path.join(__dirname, '..', '..')
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -144,7 +147,6 @@ describe('scheduled()', () => {
         },
       ])
     }
-    assert.equal(CRON_TIMEOUT_MS, 300_000)
   })
 
   it('WS5: oprit → un rând de jurnal, fără să încarce nimic', async () => {
@@ -203,5 +205,52 @@ describe('scheduled()', () => {
     )
     assert.equal(res.status, 500)
     assert.deepEqual(loaded, [])
+  })
+
+  it('WS7: fără canar dat din test, dispecerul îl cheamă pe cel real', async () => {
+    const file = require.resolve('../../netlify/functions/lib/intlCanary.js')
+    const real = require(file)
+    const { exports } = require.cache[file]
+    try {
+      const expr = Object.keys(cronMap).find((e) => cronMap[e] === 'oblio-generator')
+      const healthy = setup({ intlCanary: undefined })
+      await healthy.worker.scheduled(tick(expr), ON, {})
+      assert.deepEqual(healthy.loaded, ['oblio-generator'])
+
+      require.cache[file].exports = { ...real, intlCanary: canaryBroken }
+      const { worker, loaded } = setup({ intlCanary: undefined })
+      await assert.rejects(worker.scheduled(tick(expr), ON, {}), /canarul Intl/)
+      assert.deepEqual(loaded, [])
+    } finally {
+      require.cache[file].exports = exports
+    }
+  })
+
+  it('WS8: 300 s, pe programare și la pornirea manuală', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const settle = () => new Promise((resolve) => setImmediate(resolve))
+    const hang = () => new Promise(() => {})
+    for (const [expr, name] of Object.entries(cronMap)) {
+      // Fără `cronTimeoutMs`: exact ce primește index.mjs.
+      const { worker } = setup({ handlers: { [name]: hang } })
+      const seen = {}
+      worker.scheduled(tick(expr), ON, {}).then(
+        () => (seen.cron = 'reușit'),
+        (err) => (seen.cron = err.message),
+      )
+      worker
+        .fetch(
+          new Request(`https://x.test/.netlify/functions/${name}`, { method: 'POST', headers: { 'x-cron-key': 'k' } }),
+          { CRON_TRIGGER_KEY: 'k' },
+        )
+        .then((res) => (seen.http = res.status))
+      await settle()
+      t.mock.timers.tick(299_999)
+      await settle()
+      assert.deepEqual(seen, {}, `${name}: întrerupt înainte de 300 s`)
+      t.mock.timers.tick(1)
+      await settle()
+      assert.deepEqual(seen, { cron: 'invocare peste 300000 ms', http: 504 }, name)
+    }
   })
 })

@@ -5,6 +5,7 @@
 //        Orice nume care nu e în registru → 404, niciodată mai departe spre
 //        assets: în modul SPA un nume greșit ar întoarce index.html cu 200, iar
 //        un monitor sau un webhook ar crede că a reușit.
+//        /assets/* → fișierul, iar un fișier care nu există → 404 (fetchAsset).
 // Cron:  o expresie = o funcție (cron-map.json). Fiecare job are invocarea lui,
 //        deci plafoanele de conexiuni și de CPU nu se împart: un POST la Oblio
 //        care stă la coadă în spatele altui job și expiră ar fi marcat „POSIBIL
@@ -22,11 +23,13 @@ const {
   toEvent,
   toResponse,
   jsonResponse,
+  notFound,
   unknownFunction,
   withTimeout,
 } = require('./adapter.cjs')
 
 const FN_PREFIX = '/.netlify/functions/'
+const ASSETS_PREFIX = '/assets/'
 const FN_NAME = /^[a-z0-9-]+$/
 // `/health/` stă aici explicit: fără el, un monitor configurat cu slash final ar
 // primi pagina aplicației cu 200 și ar tăcea la orice cădere.
@@ -68,6 +71,20 @@ function bridgeEnv(env, target) {
   for (const [key, value] of Object.entries(env || {})) {
     if (typeof value === 'string' && target[key] !== value) target[key] = value
   }
+}
+
+/**
+ * Fișierele cu amprentă din build. În modul SPA, unul care nu există primește
+ * index.html cu 200, iar regula din `_headers` pentru /assets/* îi pune și cache
+ * nelimitat. După o revenire la o versiune veche, un browser care ceruse între timp
+ * un fișier de atunci ar rămâne un an cu HTML în locul scriptului. Build-ul nu pune
+ * HTML în /assets/, deci HTML înseamnă „nu există".
+ */
+async function fetchAsset(request, env) {
+  const res = await env.ASSETS.fetch(request)
+  if (!/^text\/html\b/i.test(res.headers.get('content-type') ?? '')) return res
+  await res.body?.cancel()
+  return notFound('Fișier inexistent')
 }
 
 /**
@@ -132,20 +149,26 @@ function createWorker({
     const url = new URL(request.url)
     let name = ALIASES.get(url.pathname)
     if (name === undefined) {
+      if (url.pathname.startsWith(ASSETS_PREFIX)) return fetchAsset(request, env)
       if (!url.pathname.startsWith(FN_PREFIX)) return env.ASSETS.fetch(request)
       name = url.pathname.slice(FN_PREFIX.length).split('/')[0]
     }
     if (!FN_NAME.test(name) || !registry.has(name)) return unknownFunction(name)
 
     bridgeEnv(env, processEnv)
+    // Un cron pornit de mână are plafonul lui de cron: după răspuns platforma mai dă
+    // cel mult 30 s, deci un 504 la 30 s ar tăia lotul la mijloc, cu rânduri luate din
+    // coadă și neterminate.
+    let timeoutMs = httpTimeoutMs(name)
     if (cronOnly.has(name)) {
       const expected = env.CRON_TRIGGER_KEY
       if (!expected || !safeEqual(request.headers.get('x-cron-key'), expected)) return unknownFunction(name)
+      timeoutMs = cronTimeoutMs
     }
 
     try {
       const event = await toEvent(request, url, maxBodyBytes)
-      return toResponse(await withTimeout(start(name, event, ctx), httpTimeoutMs(name)))
+      return toResponse(await withTimeout(start(name, event, ctx), timeoutMs))
     } catch (err) {
       if (err instanceof BodyTooLargeError) return jsonResponse(413, { error: 'Payload too large' })
       logger.error(`[worker] ${name}: ${err?.stack || err}`)
@@ -202,7 +225,7 @@ module.exports = {
   safeEqual,
   ALIASES,
   FN_PREFIX,
+  ASSETS_PREFIX,
   HTTP_TIMEOUT_MS,
   HTTP_TIMEOUT_BY_FUNCTION,
-  CRON_TIMEOUT_MS,
 }

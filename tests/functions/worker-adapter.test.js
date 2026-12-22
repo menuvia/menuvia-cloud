@@ -18,10 +18,13 @@
 //   WA8  adresa clientului vine doar de la platformă; valorile trimise se ignoră.
 //   WA9  `waitUntil` primește lucrul funcției și nu respinge niciodată, nici după 504.
 //   WA10 variabilele Worker-ului ajung în `process.env` ÎNAINTEA încărcării funcției.
-//   WA11 plafoanele de timp: AI-ul are peste plafonul propriu al funcției.
+//   WA11 plafoanele de timp: AI-ul are peste plafonul propriu al funcției, iar
+//        dispecerul chiar le aplică, fără nicio opțiune dată din test.
 //   WA12 intrarea REALĂ (index.mjs) + funcțiile reale: /health și semnătura Stripe.
 //   WA13 DIFERENȚIAL: aceleași cereri, prin shim-ul de VPS (deploy/server.js, pe
 //        HTTP) și prin adaptor → același eveniment și același răspuns.
+//   WA14 un fișier lipsă din /assets/ → 404 fără cache, nu pagina aplicației cu
+//        cache de un an; un fișier care există trece neatins.
 //
 // Rulează în jobul „Bridge tests" (node --test, fără dependențe).
 'use strict'
@@ -261,6 +264,29 @@ describe('Worker Cloudflare — răspunsul', () => {
     assert.ok(HTTP_TIMEOUT_BY_FUNCTION['ai-generate-image'] > provider('ai-generate-image.js'))
     assert.ok(HTTP_TIMEOUT_BY_FUNCTION['ai-proxy'] > provider('ai-proxy.js'))
   })
+
+  it('WA11: dispecerul din producție le aplică pe fiecare funcție', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const limits = { 'ai-generate-image': 75_000, 'ai-proxy': 40_000, health: 30_000, 'stripe-webhook': 30_000 }
+    // Fără `httpTimeoutMs`: exact ce primește index.mjs.
+    const worker = createWorker({
+      registry: new Map(Object.keys(limits).map((name) => [name, () => ({ handler: () => new Promise(() => {}) })])),
+      processEnv: {},
+      logger: quiet,
+    })
+    const settle = () => new Promise((resolve) => setImmediate(resolve))
+    for (const [name, ms] of Object.entries(limits)) {
+      let status = null
+      worker.fetch(new Request(`${ORIGIN}/.netlify/functions/${name}`), {}).then((res) => (status = res.status))
+      await settle()
+      t.mock.timers.tick(ms - 1)
+      await settle()
+      assert.equal(status, null, `${name}: întreruptă înainte de ${ms} ms`)
+      t.mock.timers.tick(1)
+      await settle()
+      assert.equal(status, 504, `${name}: încă pornită la ${ms} ms`)
+    }
+  })
 })
 
 describe('Worker Cloudflare — rutarea', () => {
@@ -297,6 +323,30 @@ describe('Worker Cloudflare — rutarea', () => {
       assert.equal(res.headers.get('cache-control'), 'no-store')
       assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
     }
+  })
+
+  it('WA14: un fișier lipsă din /assets/ e 404, nu pagina aplicației', async () => {
+    const immutable = { 'cache-control': 'public, max-age=31536000, immutable' }
+    const script = new Response('export{}', { headers: { ...immutable, 'content-type': 'text/javascript' } })
+    const files = new Map([['/assets/app-abc.js', script]])
+    // Stratul de assets în modul SPA: orice cale necunoscută e index.html, cu
+    // antetele regulii care se potrivește pe cale.
+    const spa = {
+      ASSETS: {
+        fetch: async (req) => files.get(new URL(req.url).pathname) ?? new Response('<!doctype html>', { headers: { ...immutable, 'content-type': 'text/html; charset=utf-8' } }),
+      },
+    }
+    const worker = gated([])
+    assert.equal(await worker.fetch(new Request(`${ORIGIN}/assets/app-abc.js`), spa), script)
+    for (const headers of [{}, { 'sec-fetch-mode': 'navigate' }]) {
+      const res = await worker.fetch(new Request(`${ORIGIN}/assets/app-vechi.js`, { headers }), spa)
+      assert.equal(res.status, 404)
+      assert.equal(res.headers.get('cache-control'), 'no-store')
+      assert.match(res.headers.get('content-type'), /^text\/plain/)
+      assert.equal(await res.text(), 'Fișier inexistent')
+    }
+    // Restul paginii rămâne SPA.
+    assert.equal((await worker.fetch(new Request(`${ORIGIN}/dashboard`), spa)).status, 200)
   })
 
   it('WA6: funcțiile de cron sunt invizibile pe HTTP fără cheie', async () => {

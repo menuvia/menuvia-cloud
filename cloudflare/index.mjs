@@ -6,8 +6,8 @@
 //
 // Aici stă DOAR legătura dintre platformă și cod; toată logica e în lib/*.cjs,
 // care merge neschimbată și pe Node 22 (testele: tests/functions/worker-*.test.js).
-// Fișierele statice nu trec pe aici: le servește stratul de assets, iar Worker-ul
-// primește doar căile din `assets.run_worker_first`.
+// Worker-ul primește doar căile din `assets.run_worker_first`; restul (pagina,
+// manifestul, imaginile din rădăcină) îl servește direct stratul de assets.
 import dispatch from './lib/dispatch.cjs'
 import registry from './lib/registry.cjs'
 

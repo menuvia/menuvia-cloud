@@ -1,11 +1,12 @@
 # Antetele fișierelor statice pe Cloudflare: aceleași valori ca [[headers]] din
-# netlify.toml (clichet WC7, tests/functions/worker-config.test.js).
+# netlify.toml (clichet WC6, tests/functions/worker-config.test.js).
 #
 # Fișierul stă aici și ajunge în dist/ doar la build-ul pentru Cloudflare. În
 # public/ l-ar citi și Netlify, peste netlify.toml, iar valorile s-ar dubla.
 # Cache-Control NU se pune pe /*: valorile din regulile care se potrivesc se
-# lipesc cu virgulă, nu se suprascriu. Se aplică doar pe assets; răspunsurile
-# Worker-ului își pun antetele în cloudflare/lib/adapter.cjs.
+# lipesc cu virgulă, nu se suprascriu. Se aplică doar pe assets (inclusiv pe cele
+# luate de Worker, /assets/*); răspunsurile funcțiilor își pun antetele în
+# cloudflare/lib/adapter.cjs.
 
 /*
   X-Frame-Options: DENY

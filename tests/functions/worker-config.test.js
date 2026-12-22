@@ -8,7 +8,8 @@
 //   WC1  runtime-ul: dată de compatibilitate fixată și `nodejs_compat` explicit;
 //        proba din CI rulează pe exact același runtime ca producția.
 //   WC2  rutarea: căile Worker-ului acoperă aliasurile din cod și redirecturile 200
-//        din netlify.toml; restul e SPA.
+//        din netlify.toml; /assets/* trece prin Worker, care dă 404 pe un fișier
+//        lipsă (WA14); restul e SPA.
 //   WC3  `vars`: doar valori publice, doar șiruri, `CRON_ENABLED` oprit, cele trei
 //        adrese egale; fără `keep_vars`, id de cont sau rute scrise aici.
 //   WC4  suprafața publică: fără adrese de previzualizare, jurnale fără antetele
@@ -19,11 +20,16 @@
 //   WC6  _headers = [[headers]] din netlify.toml; _redirects = 301-urile din
 //        netlify.toml; niciunul în public/ (l-ar citi și Netlify).
 //   WC7  wrangler: aceeași versiune exactă peste tot, mereu prin npx fixat.
-//   WC8  publicarea: doar manuală, doar de pe main, doar configurația de producție;
-//        cheia Cloudflare ajunge doar în pașii care o folosesc.
+//   WC8  publicarea: doar manuală, doar de pe vârful lui main, doar cu configurația
+//        de producție; pașii care hotărăsc sunt comparați cuvânt cu cuvânt, porțile
+//        din bash se și rulează; nicio altă comandă wrangler în vreun workflow;
+//        cheia Cloudflare ajunge doar în pașii care o folosesc; build-ul primește
+//        toate variabilele pe care le citește pagina.
 //   WC9  preflight.mjs refuză substituentul și orice adresă care nu e o origine https.
 //   WC10 smoke-health.mjs cere commit-ul publicat (altfel Netlify, cu același
 //        /health, ar trece) și judecă forma răspunsului, nu codul HTTP.
+//   WC11 needs-rollback.mjs cere revenirea doar când adresa servește chiar versiunea
+//        publicată; altfel o versiune bună ar fi dată jos din cauza unui domeniu nelegat.
 //
 // Rulează în jobul „Bridge tests" (node --test, fără dependențe).
 'use strict'
@@ -35,7 +41,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
-const { ALIASES, FN_PREFIX } = require('../../cloudflare/lib/dispatch.cjs')
+const { ALIASES, ASSETS_PREFIX, FN_PREFIX } = require('../../cloudflare/lib/dispatch.cjs')
 
 const ROOT = path.join(__dirname, '..', '..')
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -91,11 +97,11 @@ describe('wrangler.json', () => {
     assert.ok(fs.existsSync(path.join(ROOT, 'cloudflare', config.main)))
   })
 
-  it('WC2: căile Worker-ului acoperă aliasurile și redirecturile 200', () => {
+  it('WC2: căile Worker-ului acoperă aliasurile, redirecturile 200 și /assets/', () => {
     assert.equal(config.assets.directory, '../dist')
     assert.equal(config.assets.binding, 'ASSETS')
     assert.equal(config.assets.not_found_handling, 'single-page-application')
-    assert.deepEqual([...config.assets.run_worker_first].sort(), [`${FN_PREFIX}*`, ...ALIASES.keys()].sort())
+    assert.deepEqual([...config.assets.run_worker_first].sort(), [`${FN_PREFIX}*`, `${ASSETS_PREFIX}*`, ...ALIASES.keys()].sort())
     const rewrites = netlifyRedirects().filter((r) => r.status === 200 && r.to.startsWith(FN_PREFIX))
     assert.ok(rewrites.length >= 2, 'parserul nu mai vede redirecturile din netlify.toml')
     for (const { from, to } of rewrites) assert.equal(ALIASES.get(from), to.slice(FN_PREFIX.length), from)
@@ -251,33 +257,266 @@ describe('workflow-urile', () => {
     assert.equal('wrangler' in { ...pkg.dependencies, ...pkg.devDependencies }, false)
   })
 
-  it('WC8: publicarea e manuală, de pe main, cu configurația de producție', () => {
-    const deployers = workflows.filter(({ text }) => /wrangler@\S+ deploy\b(?! --dry-run)/.test(code(text)))
-    assert.deepEqual(deployers.map((w) => w.f), ['deploy-cloudflare.yml'])
-    const text = code(deployers[0].text)
-    const triggers = text.match(/^on:\n((?: .*\n|\n)+)/m)[1]
-    assert.equal(triggers.trim(), 'workflow_dispatch:')
-    assert.match(text, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m)
-    assert.match(text, /^ {4}environment: production$/m)
-    assert.doesNotMatch(text, /probe\/wrangler\.json/)
-
-    const steps = text.slice(text.indexOf('    steps:')).split(/^ {6}- /m).slice(1)
-    const stepOf = (re) => steps.findIndex((s) => re.test(s))
-    const order = [/id: gate/, /preflight\.mjs/, /npm run build/, /wrangler@\S+ deploy/, /smoke-health\.mjs/, /wrangler@\S+ rollback/].map(stepOf)
-    assert.ok(order.every((i) => i >= 0), `pași lipsă: ${order}`)
-    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'ordinea pașilor')
-    assert.match(steps[order[5]], /if: failure\(\) && steps\.deploy\.outcome == 'success'/)
-    // Marcajul versiunii: scris la build, cerut la verificare.
-    assert.match(steps[order[2]], /echo "\$GITHUB_SHA" > dist\/cf-release\.txt/)
-    assert.match(steps[order[4]], /smoke-health\.mjs "\$ORIGIN" "\$GITHUB_SHA"/)
-    // Fără secrete, tot ce e după poartă se sare.
-    for (const [i, step] of steps.entries()) {
-      if (i > order[0] && i !== order[5]) assert.match(step, /if: steps\.gate\.outputs\.ready == 'true'/, step.split('\n')[0])
+  // Pașii unui workflow cu un singur job, cu tot ce au. Aruncă pe orice cheie sau
+  // formă pe care nu o cunoaște: un `continue-on-error` sărit la citire ar fi exact
+  // slăbirea pe care o caută WC8. Comentariile (și cele din `run:`) se scot.
+  const STEP_KEYS = new Set(['name', 'id', 'if', 'uses', 'timeout-minutes', 'run', 'env', 'with'])
+  function parseSteps(text) {
+    const [head, body] = code(text).split(/^ {4}steps:\n/m)
+    assert.ok(body, 'pașii nu se mai găsesc')
+    const steps = []
+    let into = null // unde se adună rândurile indentate: `run` (listă) sau env/with (obiect)
+    for (const line of body.split('\n')) {
+      if (line.trim() === '') continue
+      const field = line.match(/^ {6}(- | {2})([\w-]+):(?: (.*))?$/)
+      if (field) {
+        const [, lead, key, value = ''] = field
+        if (lead === '- ') steps.push({})
+        const step = steps.at(-1)
+        assert.ok(STEP_KEYS.has(key) && !(key in step), `cheie neașteptată: ${line}`)
+        into = value === '|' ? [] : value === '' ? {} : null
+        step[key] = into ?? value
+        if (key === 'run' && into === null) step.run = [value]
+        continue
+      }
+      const inner = line.match(/^ {10}(.*)$/)
+      assert.ok(inner && into, `rând neînțeles: ${line}`)
+      if (Array.isArray(into)) into.push(inner[1])
+      else {
+        const [, name, value] = inner[1].match(/^([\w-]+): (.+)$/)
+        into[name] = value
+      }
     }
+    return { head: head.replace(/\n{2,}/g, '\n').trim(), steps }
+  }
+  const text = (f) => workflows.find((w) => w.f === f).text
+  // Citit în teste, nu aici: o excepție în `describe` ar ascunde testele grupului.
+  const readDeploy = () => parseSteps(text('deploy-cloudflare.yml'))
+  const stepNamed = (name) => {
+    const found = readDeploy().steps.filter((s) => s.name === name)
+    assert.equal(found.length, 1, name)
+    return found[0]
+  }
+
+  // Textul exact, nu un fragment: un `|| true`, un `--var` sau un drept în plus la
+  // finalul rândului trece de orice căutare și stinge poarta.
+  const READY = "steps.gate.outputs.ready == 'true'"
+  const TOKEN_ENV = {
+    CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+    CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
+    WRANGLER_SEND_METRICS: "'false'",
+  }
+  const ORIGIN_ENV = { ORIGIN: '${{ steps.preflight.outputs.origin }}' }
+
+  it('WC8: publicarea e manuală, de pe main, doar cu drept de citire', () => {
+    assert.equal(
+      readDeploy().head,
+      [
+        'name: Deploy Cloudflare',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'concurrency:',
+        '  group: deploy-cloudflare',
+        '  cancel-in-progress: false',
+        'jobs:',
+        '  deploy:',
+        '    name: Build + publicare + verificare',
+        "    if: github.ref == 'refs/heads/main'",
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: 20',
+        '    environment: production',
+      ].join('\n'),
+    )
+  })
+
+  it('WC8: pașii care hotărăsc ce ajunge live, cuvânt cu cuvânt', () => {
+    const order = [
+      'Verifică secretele (ieșire curată dacă lipsesc)',
+      undefined,
+      undefined,
+      'Refuză adresa-substituent',
+      'Build',
+      'Refuză un commit care nu mai e vârful lui main',
+      'Publicare',
+      'Verificare după publicare',
+      'Versiunea nouă e la vizitatori?',
+      'Revenire la versiunea anterioară',
+    ]
+    const { steps } = readDeploy()
+    assert.deepEqual(steps.map((s) => s.name), order)
+    // Commit-ul publicat e cel al rulării, nu o ramură aleasă la checkout.
+    assert.match(steps[1].uses, /^actions\/checkout@/)
+    assert.equal('with' in steps[1], false)
+    // Fără secrete, tot ce e după poartă se sare.
+    for (const step of steps.slice(1, 7)) assert.equal(step.if, READY, step.name ?? step.uses)
+
+    assert.deepEqual(steps[3], {
+      name: 'Refuză adresa-substituent',
+      id: 'preflight',
+      if: READY,
+      run: ['node cloudflare/scripts/preflight.mjs >> "$GITHUB_OUTPUT"'],
+    })
+    assert.deepEqual(stepNamed('Build').run, [
+      'npm ci --no-audit --no-fund',
+      'npm run build',
+      'cp cloudflare/_headers cloudflare/_redirects dist/',
+      'echo "$GITHUB_SHA" > dist/cf-release.txt',
+    ])
+    assert.deepEqual(steps.slice(6), [
+      {
+        name: 'Publicare',
+        id: 'deploy',
+        if: READY,
+        'timeout-minutes': '5',
+        env: TOKEN_ENV,
+        run: ['npx --yes wrangler@4.171.0 deploy --config cloudflare/wrangler.json'],
+      },
+      {
+        name: 'Verificare după publicare',
+        id: 'smoke',
+        if: "always() && steps.deploy.outcome != 'skipped'",
+        'timeout-minutes': '3',
+        env: ORIGIN_ENV,
+        run: ['node cloudflare/scripts/smoke-health.mjs "$ORIGIN" "$GITHUB_SHA"'],
+      },
+      {
+        name: 'Versiunea nouă e la vizitatori?',
+        id: 'live',
+        if: "always() && steps.deploy.outcome != 'skipped' && steps.smoke.outcome != 'success'",
+        env: ORIGIN_ENV,
+        run: ['node cloudflare/scripts/needs-rollback.mjs "$ORIGIN" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"'],
+      },
+      {
+        name: 'Revenire la versiunea anterioară',
+        if: "always() && steps.live.outputs.revert == 'true'",
+        env: TOKEN_ENV,
+        run: [
+          'npx --yes wrangler@4.171.0 rollback --config cloudflare/wrangler.json --yes \\',
+          '  --message "revenire automata, verificarea dupa publicare a picat"',
+          'echo "::warning::A revenit versiunea anterioară, cu CRON_ENABLED-ul ei (docs/CLOUDFLARE_RUNBOOK.md, secțiunea 11)."',
+        ],
+      },
+    ])
     // `npm ci` rulează codul dependențelor: cheia Cloudflare nu are ce căuta acolo.
-    const withToken = steps.flatMap((s, i) => (s.includes('CLOUDFLARE_API_TOKEN') ? [i] : []))
-    assert.deepEqual(withToken, [order[0], order[3], order[5]])
-    assert.equal(text.slice(0, text.indexOf('    steps:')).includes('CLOUDFLARE_API_TOKEN'), false)
+    const withToken = steps.filter((s) => JSON.stringify(s).includes('CLOUDFLARE_API_TOKEN')).map((s) => s.name)
+    assert.deepEqual(withToken, [order[0], 'Publicare', 'Revenire la versiunea anterioară'])
+  })
+
+  it('WC8: cititorul de pași aruncă pe ce nu cunoaște', () => {
+    const wf = (...lines) => ['jobs:', '  a:', '    steps:', '      - name: x', ...lines].join('\n')
+    assert.deepEqual(parseSteps(wf('        run: a # b')).steps, [{ name: 'x', run: ['a # b'] }])
+    for (const line of ['        continue-on-error: true', '        shell: sh', '        name: y', '          pierdut']) {
+      assert.throws(() => parseSteps(wf(line)), line)
+    }
+  })
+
+  it('WC8: poarta de secrete și cea de commit, rulate', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-publicare-'))
+    const git = (cwd, ...args) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+    try {
+      // Ca în GitHub Actions: `bash -e`.
+      const run = (step, cwd, env) => {
+        const output = path.join(dir, 'output')
+        fs.writeFileSync(output, '')
+        const res = spawnSync('bash', ['-e', '-c', step.run.join('\n')], {
+          cwd,
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH, HOME: dir, GITHUB_OUTPUT: output, ...env },
+        })
+        return { status: res.status, log: res.stdout, output: fs.readFileSync(output, 'utf8') }
+      }
+
+      const [gate] = readDeploy().steps
+      const cloudflare = { CLOUDFLARE_API_TOKEN: 'a', CLOUDFLARE_ACCOUNT_ID: 'b' }
+      const supabase = { VITE_SUPABASE_URL: 'c', VITE_SUPABASE_ANON_KEY: 'd' }
+      assert.deepEqual(Object.keys(gate.env).sort(), Object.keys({ ...cloudflare, ...supabase }).sort())
+      for (const env of [{}, supabase, { ...cloudflare, CLOUDFLARE_ACCOUNT_ID: '' }]) {
+        const inert = run(gate, dir, env)
+        assert.deepEqual([inert.status, inert.output], [0, 'ready=false\n'])
+      }
+      assert.equal(run(gate, dir, cloudflare).status, 1)
+      assert.deepEqual(run(gate, dir, { ...cloudflare, ...supabase }).output, 'ready=true\n')
+
+      const tip = stepNamed('Refuză un commit care nu mai e vârful lui main')
+      const origin = path.join(dir, 'origin')
+      const clone = path.join(dir, 'clone')
+      fs.mkdirSync(origin)
+      git(origin, 'init', '-q', '-b', 'main')
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'unu')
+      const old = git(origin, 'rev-parse', 'HEAD')
+      git(dir, 'clone', '-q', origin, clone)
+      assert.equal(run(tip, clone, { GITHUB_SHA: old }).status, 0)
+      // Main a mers mai departe după clonare: „Re-run" pe rularea veche e refuzat.
+      git(origin, 'commit', '-q', '--allow-empty', '-m', 'doi')
+      const stale = run(tip, clone, { GITHUB_SHA: old })
+      assert.equal(stale.status, 1)
+      assert.match(stale.log, /^::error::.*rulare nouă/)
+      assert.equal(run(tip, clone, { GITHUB_SHA: git(origin, 'rev-parse', 'HEAD') }).status, 0)
+      // Fără răspuns de la origin nu se publică.
+      git(clone, 'remote', 'set-url', 'origin', path.join(dir, 'lipsa'))
+      assert.equal(run(tip, clone, { GITHUB_SHA: old }).status, 1)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('WC8: nicio altă comandă wrangler, nicăieri', () => {
+    const allowed = {
+      'cloudflare.yml': [
+        'npx --yes wrangler@4.171.0 deploy --dry-run --config cloudflare/wrangler.json --outdir "$RUNNER_TEMP/bundle"',
+        'npx --yes wrangler@4.171.0 dev --config cloudflare/wrangler.json --ip 127.0.0.1 --port 8787 --inspector-port 9230 --show-interactive-dev-session=false > "$RUNNER_TEMP/worker.log" 2>&1 &',
+        'npx --yes wrangler@4.171.0 dev --config cloudflare/probe/wrangler.json --ip 127.0.0.1 --port 8788 --inspector-port 9231 --show-interactive-dev-session=false > "$RUNNER_TEMP/probe.log" 2>&1 &',
+      ],
+      'deploy-cloudflare.yml': [
+        'npx --yes wrangler@4.171.0 deploy --config cloudflare/wrangler.json',
+        'npx --yes wrangler@4.171.0 rollback --config cloudflare/wrangler.json --yes --message "revenire automata, verificarea dupa publicare a picat"',
+      ],
+    }
+    const seen = {}
+    for (const { f, text: raw } of workflows) {
+      const lines = code(raw).replace(/\s*\\\n\s*/g, ' ').split('\n')
+      const calls = lines.filter((l) => l.includes('wrangler')).map((l) => l.trim().replace(/^(- )?run: /, ''))
+      if (calls.length) seen[f] = calls
+    }
+    assert.deepEqual(seen, allowed)
+    // Nici pe altă cale: cheia există într-un singur workflow, iar npm nu o știe.
+    assert.deepEqual(workflows.filter((w) => /CLOUDFLARE_|api\.cloudflare\.com/.test(code(w.text))).map((w) => w.f), ['deploy-cloudflare.yml'])
+    assert.doesNotMatch(JSON.stringify(JSON.parse(read('package.json')).scripts), /wrangler|cloudflare/)
+    // Proba din CI nu poate fi redusă la un avertisment.
+    for (const f of Object.keys(allowed)) assert.doesNotMatch(code(text(f)), /continue-on-error|\|\| *(true|:)/, f)
+  })
+
+  it('WC8: pagina primește aceleași variabile de build ca pe celelalte gazde', () => {
+    const { env } = stepNamed('Build')
+    const readBySrc = new Set()
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        if (e.isDirectory()) e.name === '__tests__' || walk(`${dir}/${e.name}`)
+        else if (/\.tsx?$/.test(e.name)) {
+          for (const m of read(`${dir}/${e.name}`).matchAll(/\benv\.(VITE_[A-Z0-9_]+)/g)) readBySrc.add(m[1])
+        }
+      }
+    }
+    walk('src')
+    // Cele care lipsesc deliberat.
+    const without = {
+      VITE_POSTHOG_KEY: 'analytics e oprit pe Worker până la comutare (registrul PE)',
+      VITE_POSTHOG_HOST: 'împreună cu cheia',
+      VITE_FUNCTIONS_BASE: 'portiță; nicio gazdă nu o setează',
+    }
+    for (const name of Object.keys(without)) assert.ok(readBySrc.has(name), `scutire moartă: ${name}`)
+    assert.ok(readBySrc.size >= 10, `scanarea vede prea puține variabile: ${[...readBySrc]}`)
+    assert.deepEqual(
+      Object.keys(env).filter((n) => n.startsWith('VITE_')).sort(),
+      [...readBySrc].filter((n) => !(n in without)).sort(),
+    )
   })
 })
 
@@ -378,8 +617,58 @@ describe('scripturile de publicare', () => {
     }
   })
 
+  it('WC11: needs-rollback.mjs', async () => {
+    const script = path.join(ROOT, 'cloudflare/scripts/needs-rollback.mjs')
+    let respond
+    const server = http.createServer((req, res) => {
+      assert.equal(req.url, '/cf-release.txt')
+      respond(res)
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const origin = `http://127.0.0.1:${server.address().port}`
+    const run = (args) =>
+      new Promise((resolve) => {
+        const child = spawn(process.execPath, [script, ...args])
+        let stdout = ''
+        child.stdout.on('data', (c) => (stdout += c))
+        child.on('close', (status) => resolve({ status, stdout }))
+      })
+    try {
+      // Versiunea nouă e la vizitatori: revine cea dinainte.
+      respond = (res) => res.end('abc123\n')
+      assert.deepEqual(await run([origin, 'abc123', '1', '1']), { status: 0, stdout: 'revert=true\n' })
+      let hits = 0
+      respond = (res) => res.end(++hits < 3 ? 'vechi\n' : 'abc123\n')
+      assert.equal((await run([origin, 'abc123', '3', '1'])).stdout, 'revert=true\n', 'propagarea durează')
+
+      const elsewhere = {
+        'versiunea dinainte': (res) => res.end('vechi\n'),
+        'pagina aplicației (altă gazdă)': (res) => res.end('<!doctype html>'),
+        'nu există': (res) => {
+          res.writeHead(404)
+          res.end('abc123')
+        },
+        redirect: (res) => {
+          res.writeHead(302, { location: 'https://exemplu.test' })
+          res.end()
+        },
+      }
+      for (const [label, handler] of Object.entries(elsewhere)) {
+        respond = handler
+        assert.deepEqual(await run([origin, 'abc123', '2', '1']), { status: 0, stdout: 'revert=false\n' }, label)
+      }
+      // Adresă care nu răspunde deloc și commit lipsă: tot fără revenire, tot cu 0.
+      assert.deepEqual(await run(['http://127.0.0.1:1', 'abc123', '2', '1']), { status: 0, stdout: 'revert=false\n' })
+      respond = (res) => res.end('')
+      assert.deepEqual(await run([origin, '', '1', '1']), { status: 0, stdout: 'revert=false\n' })
+    } finally {
+      server.close()
+      server.closeAllConnections()
+    }
+  })
+
   it('scripturile rulează pe Node fără dependențe', () => {
-    for (const f of ['cloudflare/scripts/gen-registry.mjs', 'cloudflare/scripts/preflight.mjs', 'cloudflare/scripts/smoke-health.mjs', 'cloudflare/probe/run.mjs']) {
+    for (const f of ['cloudflare/scripts/gen-registry.mjs', 'cloudflare/scripts/needs-rollback.mjs', 'cloudflare/scripts/preflight.mjs', 'cloudflare/scripts/smoke-health.mjs', 'cloudflare/probe/run.mjs']) {
       execFileSync(process.execPath, ['--check', path.join(ROOT, f)])
       for (const m of read(f).matchAll(/^import .* from '([^']+)'/gm)) assert.match(m[1], /^node:/, `${f}: ${m[1]}`)
     }

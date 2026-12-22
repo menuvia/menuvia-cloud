@@ -11,7 +11,8 @@
 #   CLOUDFLARE_ACCOUNT_ID    id-ul contului
 #   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY    aceleași ca la celelalte build-uri
 # Opționale, pentru build-ul paginii: VITE_SENTRY_DSN, VITE_VAPID_PUBLIC_KEY,
-#   VITE_WHATSAPP_NUMBER.
+#   VITE_WHATSAPP_NUMBER; variabila de repo VITE_BRIDGE_DOWNLOAD_URL (URL public,
+#   aceeași ca la deploy-vps.yml).
 # Cheile funcțiilor (Supabase, Resend, Stripe…) NU trec prin GitHub: se pun o dată
 # în Cloudflare. Analytics e oprit pe Worker: cheia PostHog stă doar în build-urile
 # de producție din registrul tests/functions/posthog-env.test.js.
@@ -77,6 +78,7 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
           VITE_WHATSAPP_NUMBER: ${{ secrets.VITE_WHATSAPP_NUMBER }}
+          VITE_BRIDGE_DOWNLOAD_URL: ${{ vars.VITE_BRIDGE_DOWNLOAD_URL }}
           VITE_APP_ENV: production
           VITE_APP_URL: ${{ steps.preflight.outputs.origin }}
         run: |
@@ -85,27 +87,52 @@ jobs:
           cp cloudflare/_headers cloudflare/_redirects dist/
           echo "$GITHUB_SHA" > dist/cf-release.txt
 
+      # „Re-run" pe o rulare veche reconstruiește commit-ul de atunci: ar readuce
+      # codul vechi și CRON_ENABLED-ul lui. Chiar înainte de publicare, ca să prindă
+      # și un PR unit în timpul build-ului.
+      - name: Refuză un commit care nu mai e vârful lui main
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::Commit-ul acestei rulări nu mai e ultimul din main. Pornește o rulare nouă (Run workflow), nu „Re-run”."
+            exit 1
+          fi
+
       - name: Publicare
         id: deploy
         if: steps.gate.outputs.ready == 'true'
+        timeout-minutes: 5
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
         run: npx --yes wrangler@4.171.0 deploy --config cloudflare/wrangler.json
 
+      # De aici în jos, `always()`: wrangler activează codul și abia apoi scrie
+      # programările cron, deci și după o publicare picată sau oprită de mână versiunea
+      # nouă poate fi deja la vizitatori. La oprire, GitHub mai lasă pașii ăștia cel
+      # mult 5 minute, de unde și plafonul de timp.
       - name: Verificare după publicare
-        if: steps.gate.outputs.ready == 'true'
+        id: smoke
+        if: always() && steps.deploy.outcome != 'skipped'
+        timeout-minutes: 3
         env:
           ORIGIN: ${{ steps.preflight.outputs.origin }}
         run: node cloudflare/scripts/smoke-health.mjs "$ORIGIN" "$GITHUB_SHA"
 
-      # Doar dacă publicarea a reușit și verificarea nu. La PRIMA publicare nu
-      # există versiune anterioară, deci pasul pică: Worker-ul nu e încă gazda.
-      # Versiunea anterioară revine cu tot cu CRON_ENABLED-ul ei: după o publicare
-      # care voia să OPREASCĂ cron-urile, ele pornesc la loc (runbook, secțiunea 11).
+      - name: Versiunea nouă e la vizitatori?
+        id: live
+        if: always() && steps.deploy.outcome != 'skipped' && steps.smoke.outcome != 'success'
+        env:
+          ORIGIN: ${{ steps.preflight.outputs.origin }}
+        run: node cloudflare/scripts/needs-rollback.mjs "$ORIGIN" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      # La PRIMA publicare nu există versiune anterioară, deci pasul pică: Worker-ul
+      # nu e încă gazda. Versiunea anterioară revine cu tot cu CRON_ENABLED-ul ei; de
+      # aceea oprirea de urgență începe din panou, nu de aici (runbook, secțiunea 11).
       - name: Revenire la versiunea anterioară
-        if: failure() && steps.deploy.outcome == 'success'
+        if: always() && steps.live.outputs.revert == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -113,4 +140,4 @@ jobs:
         run: |
           npx --yes wrangler@4.171.0 rollback --config cloudflare/wrangler.json --yes \
             --message "revenire automata, verificarea dupa publicare a picat"
-          echo "::warning::A revenit versiunea anterioară, cu CRON_ENABLED-ul ei. Dacă voiai să oprești cron-urile, șterge-le din Cloudflare (docs/CLOUDFLARE_RUNBOOK.md, secțiunea 11)."
+          echo "::warning::A revenit versiunea anterioară, cu CRON_ENABLED-ul ei (docs/CLOUDFLARE_RUNBOOK.md, secțiunea 11)."
