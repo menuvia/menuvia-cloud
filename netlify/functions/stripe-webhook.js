@@ -3,7 +3,7 @@
 //
 // FIX SEC-001: Netlify passes body as base64 when content-type is not text.
 //   Stripe signature is computed over raw bytes. Must decode base64 → utf8
-//   BEFORE passing to constructEvent.
+//   BEFORE passing to constructEventAsync.
 //
 // FIX SEC-003: Idempotency via stripe_events table (event_id PK).
 //   Stripe retries failed webhooks. Without dedup, user could be upgraded
@@ -178,7 +178,7 @@ exports.handler = async (event) => {
 
   let stripeEvent
   try {
-    stripeEvent = stripe.webhooks.constructEvent(rawBody, sig, STRIPE_WEBHOOK_SECRET)
+    stripeEvent = await stripe.webhooks.constructEventAsync(rawBody, sig, STRIPE_WEBHOOK_SECRET)
   } catch (err) {
     // `type` distinge o semnătură greșită (StripeSignatureVerificationError) de
     // un payload pe care SDK-ul îl refuză din alt motiv — ex. un endpoint creat
