@@ -1056,7 +1056,7 @@ export default function QrMenuPage({ token }: Props) {
               }}
             >
               {r.name} ·{' '}
-              {r.discount_type === 'percent' ? `-${r.discount_value}%` : `-${fmtPrice(Number(r.discount_value), menuCurrency)}`}
+              {r.discount_type === 'percent' ? `-${r.discount_value}%` : `-${fmtPrice(Number(r.discount_value), menuCurrency, lang)}`}
             </span>
           ))}
         </div>
@@ -1510,7 +1510,7 @@ export default function QrMenuPage({ token }: Props) {
                       ...[5, 10, 15].map((pct) => {
                         const amt = Math.min(TIP_CAP, Math.round(base * pct) / 100)
                         return {
-                          label: `${pct}% · ${fmtPrice(amt, menuCurrency)}`,
+                          label: `${pct}% · ${fmtPrice(amt, menuCurrency, lang)}`,
                           value: amt,
                         }
                       }),
@@ -1518,7 +1518,7 @@ export default function QrMenuPage({ token }: Props) {
                   : [
                       { label: T(lang, 'tip_none'), value: 0 },
                       ...[5, 10, 15].map((v) => ({
-                        label: fmtPrice(v, menuCurrency),
+                        label: fmtPrice(v, menuCurrency, lang),
                         value: v,
                       })),
                     ]
@@ -1649,7 +1649,7 @@ export default function QrMenuPage({ token }: Props) {
               lang,
               'my_order',
               cartItemCount,
-              fmtPrice(cartTotal, menuCurrency),
+              fmtPrice(cartTotal, menuCurrency, lang),
             )}
             style={{
               background: cart.length > 0 ? accent : PUB.surface,
@@ -1682,7 +1682,7 @@ export default function QrMenuPage({ token }: Props) {
                   {cartItemCount} {cartItemCount === 1 ? T(lang, 'item_one') : T(lang, 'item_many')}
                 </span>
                 <span>{T(lang, 'view_cart')}</span>
-                <span>{fmtPrice(cartTotal, menuCurrency)}</span>
+                <span>{fmtPrice(cartTotal, menuCurrency, lang)}</span>
               </>
             ) : (
               <span style={{ color: PUB.text2, fontWeight: 600 }}>
@@ -1894,7 +1894,7 @@ export default function QrMenuPage({ token }: Props) {
                         color: accent,
                       }}
                     >
-                      {fmtPrice(p.price, menuCurrency)}
+                      {fmtPrice(p.price, menuCurrency, lang)}
                     </span>
                     <button
                       onClick={() => {

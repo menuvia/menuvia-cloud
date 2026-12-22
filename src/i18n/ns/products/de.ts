@@ -4,7 +4,6 @@ import type ro from './ro'
 // „Sie”, Schaltflächen im Infinitiv; „Pereche” ist „Empfehlung”, das Menü ist
 // die „Speisekarte”, „plan” ist „Tarif”, der Bon ist der „Fiskalbeleg”.
 const de: Translation<typeof ro> = {
-  money: '{amount} lei',
   loadingDots: 'Wird geladen…',
   optional: '(optional)',
   saving: 'Wird gespeichert…',

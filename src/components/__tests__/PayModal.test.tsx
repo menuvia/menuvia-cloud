@@ -83,7 +83,7 @@ describe('PayModal — hint-urile serverului și pre-flight-ul de sumă', () => 
     const input = screen.getByRole('spinbutton')
     await userEvent.clear(input)
     await userEvent.type(input, '105')
-    await userEvent.click(screen.getByRole('button', { name: /trece 5\.00 lei la bacșiș/i }))
+    await userEvent.click(screen.getByRole('button', { name: /trece 5,00 lei la bacșiș/i }))
     expect(screen.queryByRole('status')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: /confirmă plata/i }))
     // Contractul: suma înmânată (cu bacșiș) = 105, bacșiș = 5 → nota = 100.

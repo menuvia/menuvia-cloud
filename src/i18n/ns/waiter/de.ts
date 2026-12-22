@@ -2,7 +2,6 @@ import type { Translation } from '../../core'
 import type ro from './ro'
 
 const de: Translation<typeof ro> = {
-  money: '{amount} lei',
   noTable: 'Ohne Tisch',
   seats: { one: '{n} Platz', other: '{n} Plätze' },
   loading: 'Wird geladen…',

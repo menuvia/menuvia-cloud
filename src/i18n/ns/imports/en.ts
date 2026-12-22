@@ -3,7 +3,6 @@ import type ro from './ro'
 
 // „client” is the „guest”; „plan” stays „plan”; „draft” = the unsaved import.
 const en: Translation<typeof ro> = {
-  money: '{amount} lei',
   done: 'Done',
 
   err_aiQuota: 'The AI assistant received too many requests or the quota is used up. Try again later.',

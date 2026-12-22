@@ -261,7 +261,7 @@ describe('lista de produse în limba personalului', () => {
     expect(screen.getByText('DEBLOCAT MANUAL')).toBeInTheDocument()
     expect(screen.getByText('⭐ SPECIAL')).toBeInTheDocument()
     expect(screen.getByText('Fără categorie · nu apare în meniu')).toBeInTheDocument()
-    expect(screen.getByText('9.50 lei')).toBeInTheDocument()
+    expect(screen.getByText('9,50 lei')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Toate' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Fără categorie (1)' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '+ Adaugă produs' })).toBeInTheDocument()

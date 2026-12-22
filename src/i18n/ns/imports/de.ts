@@ -5,7 +5,6 @@ import type ro from './ro'
 // „Speisekarte”, „plan” ist „Tarif” (wie `products`), „draft” ist der
 // „Entwurf” des Imports. Gedankenstrich „—”.
 const de: Translation<typeof ro> = {
-  money: '{amount} lei',
   done: 'Fertig',
 
   err_aiQuota:

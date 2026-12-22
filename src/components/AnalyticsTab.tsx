@@ -487,6 +487,11 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
   const totalRevenue = daily.reduce((s, d) => s + Number(d.revenue || 0), 0)
   // „Bon mediu” NU se mai calculează aici (venit / TOATE comenzile create,
   // inclusiv cele deschise): vine din definiția unică din bază, ca în Vânzări.
+  // Banii în forma limbii personalului, ca restul ecranelor staff (lotul M2):
+  // „1.234,50 lei” în română, „1,234.50 lei” în engleză — nu `toFixed`, care
+  // dădea „1234.50 lei” în orice limbă. Fila e doar fiscală (RO), deci moneda
+  // e leul (implicitul lui `fmt.money`); sumă nevalidă → „—”.
+  const money = (v: unknown): string => tc.fmt.money(Number(v ?? 0))
   const qrOrders = daily.reduce((s, d) => s + Number(d.qr_orders || 0), 0)
   const qrRate = totalOrders > 0 ? Math.round((qrOrders / totalOrders) * 100) : 0
   const cashRev = daily.reduce((s, d) => s + Number(d.cash_revenue || 0), 0)
@@ -665,8 +670,8 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
             }}
           >
             <Stat label={ta.t('stat_orders')} value={totalOrders} />
-            <Stat label={ta.t('stat_revenue')} value={`${totalRevenue.toFixed(0)} lei`} color={D.gold} />
-            <Stat label={ta.t('stat_avgTicket')} value={avgTicket != null ? `${avgTicket.toFixed(2)} lei` : '—'} />
+            <Stat label={ta.t('stat_revenue')} value={tc.fmt.money(totalRevenue)} color={D.gold} />
+            <Stat label={ta.t('stat_avgTicket')} value={tc.fmt.money(avgTicket)} />
             <Stat label={ta.t('stat_qrRate')} value={`${qrRate}%`} />
           </div>
 
@@ -702,10 +707,15 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
                       axisLine={false}
                       tickLine={false}
                     />
-                    <YAxis tick={{ fill: D_RAW.t3, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      tick={{ fill: D_RAW.t3, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v: unknown) => tc.fmt.amount(Number(v ?? 0), null, { whole: true })}
+                    />
                     <Tooltip
                       contentStyle={tt}
-                      formatter={(v: unknown) => [`${Number(v ?? 0).toFixed(2)} lei`, ta.t('series_revenue')]}
+                      formatter={(v: unknown) => [money(v), ta.t('series_revenue')]}
                     />
                     <Line
                       type="monotone"
@@ -836,7 +846,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
                       </Pie>
                       <Tooltip
                         contentStyle={tt}
-                        formatter={(v: unknown) => [`${Number(v ?? 0).toFixed(0)} lei`]}
+                        formatter={(v: unknown) => [money(v)]}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -920,7 +930,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
                     cells: [
                       { text: String(p.qty) },
                       { text: String(p.orders) },
-                      { text: p.revenue != null ? `${p.revenue.toFixed(0)} lei` : '—', accent: true },
+                      { text: tc.fmt.money(p.revenue), accent: true },
                     ],
                   }))}
                 />
@@ -955,7 +965,7 @@ export default function AnalyticsTab({ restaurantId, plan, fiscalEnabled = null 
                       cells: [
                         { text: String(w.orders_entered as number) },
                         { text: String(w.orders_served as number) },
-                        { text: `${Number(w.revenue_collected || 0).toFixed(0)} lei`, accent: true },
+                        { text: money(w.revenue_collected || 0), accent: true },
                       ],
                     }
                   })}

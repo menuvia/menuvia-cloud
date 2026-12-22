@@ -194,7 +194,7 @@ export default function MyListSheet({
                     color: accent,
                   }}
                 >
-                  {fmtPrice(lineTotal(item), currency)}
+                  {fmtPrice(lineTotal(item), currency, lang)}
                 </span>
                 <button
                   type="button"
@@ -241,7 +241,7 @@ export default function MyListSheet({
             <span
               style={{ fontFamily: fonts.heading, fontSize: 22, fontWeight: 700, color: PUB.text }}
             >
-              {fmtPrice(total, currency)}
+              {fmtPrice(total, currency, lang)}
             </span>
           </div>
           {/* Acțiunea principală DOAR închide — lista rămâne pe telefon. */}

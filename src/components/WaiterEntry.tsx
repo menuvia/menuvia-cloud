@@ -556,7 +556,7 @@ export default function WaiterEntry({
                 marginLeft: 12,
               }}
             >
-              {t('money', { amount: product.price.toFixed(2) })}
+              {tc.fmt.money(product.price)}
             </div>
           </button>
         ))}
@@ -637,7 +637,7 @@ export default function WaiterEntry({
                     }}
                   />
                   <div style={{ color: D.gold, fontSize: 13 }}>
-                    {t('money', { amount: lineTotal(item).toFixed(2) })}
+                    {tc.fmt.money(lineTotal(item))}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -698,7 +698,7 @@ export default function WaiterEntry({
                 color: D.t1,
               }}
             >
-              {t('entry_total', { amount: cartTotal.toFixed(2) })}
+              {t('entry_total', { amount: tc.fmt.amount(cartTotal) })}
             </div>
 
             <textarea

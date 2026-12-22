@@ -69,7 +69,7 @@ export default function CancelOrderDialog({
   onVoidAndCancel,
   onClose,
 }: Props) {
-  const { t } = useT(ordersNs)
+  const { t, fmt } = useT(ordersNs)
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   // Eroarea de refuz trebuie afișată AICI, nu doar prin banner-ul din pagina
@@ -148,7 +148,7 @@ export default function CancelOrderDialog({
             #{order.id.slice(-6).toUpperCase()}
             {order.table?.name ? ` · ${t('tableLabel', { table: order.table.name })}` : ''}
             {' · '}
-            {t('money', { amount: order.total.toFixed(2) })}
+            {fmt.money(order.total)}
           </div>
         </div>
 
@@ -169,12 +169,12 @@ export default function CancelOrderDialog({
             }}
           >
             <div style={{ color: D.red, fontWeight: 600 }}>
-              {t('cancel_blocked', { amount: paidSoFar.toFixed(2) })}
+              {t('cancel_blocked', { amount: fmt.amount(paidSoFar) })}
             </div>
             <ul style={{ margin: 0, paddingLeft: 18, color: D.t2 }}>
               {(payments ?? []).map((p) => (
                 <li key={p.id}>
-                  {t('money', { amount: p.amount.toFixed(2) })} · {paymentMethodLabel(t, p.method)}
+                  {fmt.money(p.amount)} · {paymentMethodLabel(t, p.method)}
                 </li>
               ))}
             </ul>

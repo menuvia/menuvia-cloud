@@ -19,6 +19,7 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import type { Order } from '../lib/orders'
 import { applyOrderDiscount, removeOrderDiscount, orderSubtotal } from '../lib/orders'
 import { D } from '../lib/constants'
+import { percentOfCents, toStoredCents } from '../lib/decimal'
 import { useT } from '../i18n/useT'
 import { paymentsNs } from '../i18n/ns/payments'
 import { commonNs } from '../i18n/ns/common'
@@ -74,15 +75,34 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
   const [err, setErr] = useState<string | null>(null)
 
   const numValue = Number(value.replace(',', '.'))
-  const validValue = !isNaN(numValue) && numValue > 0 && (mode === 'amount' || numValue <= 100)
+  // `orders.discount_value` e numeric(10,2): serverul PĂSTREAZĂ valoarea
+  // rotunjită la cenți și calculează totalul din ea (`_refresh_order_totals`,
+  // mig 031). Previzualizarea pornește din aceeași valoare, altfel 0,005 lei
+  // arăta „− 0,01” dar „Total nou: 10,00” (salvat: 9,99). O valoare care se
+  // rotunjește la 0 ar fi respinsă de CHECK-ul `discount_value > 0`.
+  const storedCents = toStoredCents(numValue)
+  const validValue =
+    !isNaN(numValue) && numValue > 0 && storedCents > 0 && (mode === 'amount' || numValue <= 100)
 
-  const previewDiscount = useMemo(() => {
-    if (!validValue) return 0
-    if (mode === 'percent') return Math.round(subtotal * numValue) / 100
-    return Math.min(subtotal, numValue)
-  }, [mode, numValue, validValue, subtotal])
+  // Totul în CENȚI întregi, ca aritmetica `numeric` a serverului: procentul
+  // e `round(v_subtotal * v_dvalue / 100, 2)` cu jumătatea departe de zero
+  // (1,14 × 75% → 0,86; produsul în virgulă mobilă dădea 0,85499… → 0,85),
+  // suma fixă e `least(v_subtotal, v_dvalue)`, totalul `greatest(0, …)`.
+  const subtotalCents = useMemo(() => toStoredCents(subtotal), [subtotal])
+  const previewDiscountCents = useMemo(() => {
+    if (!validValue || Number.isNaN(subtotalCents)) return 0
+    if (mode === 'percent') {
+      // Pe procent, „cenții” valorii sunt sutimi de procent (75 → 7500).
+      const c = percentOfCents(subtotalCents, storedCents)
+      return Number.isNaN(c) ? 0 : c
+    }
+    return Math.min(subtotalCents, storedCents)
+  }, [mode, storedCents, validValue, subtotalCents])
 
-  const previewTotal = Math.max(0, subtotal - previewDiscount)
+  const previewDiscount = previewDiscountCents / 100
+  const previewTotal = Number.isNaN(subtotalCents)
+    ? subtotal
+    : Math.max(0, subtotalCents - previewDiscountCents) / 100
 
   async function handleApply() {
     if (!validValue) return
@@ -183,8 +203,8 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
               <strong>{t('disc_active')}</strong>{' '}
               {order.discount_type === 'percent'
                 ? t('disc_activePct', { value: String(order.discount_value) })
-                : t('money', { amount: String(order.discount_value?.toFixed(2)) })}{' '}
-              {t('disc_off', { amount: order.discount_amount.toFixed(2) })}
+                : tc.fmt.money(order.discount_value)}{' '}
+              {t('disc_off', { amount: tc.fmt.amount(order.discount_amount) })}
             </div>
             {order.discount_reason && (
               <div style={{ color: D.t2, fontSize: 12 }}>
@@ -281,12 +301,12 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
         <div style={{ background: D.s3, borderRadius: 10, padding: 14, fontSize: 13 }}>
           <Row
             label={t('disc_subtotal')}
-            value={t('money', { amount: subtotal.toFixed(2) })}
+            value={tc.fmt.money(subtotal)}
             color={D.t1}
           />
           <Row
             label={t('disc_discount')}
-            value={t('disc_minusMoney', { amount: previewDiscount.toFixed(2) })}
+            value={t('disc_minusMoney', { amount: tc.fmt.amount(previewDiscount) })}
             color={previewDiscount > 0 ? D.green : D.t3}
           />
           <div style={{ borderTop: `1px solid ${D.border}`, marginTop: 8, paddingTop: 8 }}>
@@ -294,7 +314,7 @@ export default function DiscountModal({ order, onClose, onApplied }: Props) {
             <Row
               bold
               label={t('disc_newTotal')}
-              value={t('money', { amount: previewTotal.toFixed(2) })}
+              value={tc.fmt.money(previewTotal)}
               color={D.gold}
             />
           </div>

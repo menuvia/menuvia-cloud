@@ -333,7 +333,7 @@ function OrderTracker({
           marginBottom: showDiscount ? 4 : 32,
         }}
       >
-        {fmtPrice(displayTotal, currency)}
+        {fmtPrice(displayTotal, currency, lang)}
       </div>
       {/* Reducerea vine din payload-ul serverului. Motivul (Happy Hour sau
           reducere manuală) nu e în proiecția publică (mig 092), deci eticheta
@@ -343,7 +343,7 @@ function OrderTracker({
           data-testid="ot-discount"
           style={{ fontSize: 13, fontWeight: 600, color: '#357A4D', marginBottom: 28 }}
         >
-          {Tf(lang, 'ot_discount', { amount: fmtPrice(discountAmount, currency) })}
+          {Tf(lang, 'ot_discount', { amount: fmtPrice(discountAmount, currency, lang) })}
         </div>
       )}
 
@@ -478,6 +478,7 @@ function OrderTracker({
           {fmtPrice(
             previousOrders.reduce((s, o) => s + Number(o.total), 0) + displayTotal,
             currency,
+            lang,
           )}{' '}
           ({previousOrders.length + 1} {T(lang, 'order_many')})
         </div>
@@ -735,7 +736,7 @@ function ActiveOrdersBanner({
               }}
             >
               {orders.length} {orders.length === 1 ? T(lang, 'order_one') : T(lang, 'order_many')} ·{' '}
-              {fmtPrice(totalSpent, currency)} {T(lang, 'total_suffix')}
+              {fmtPrice(totalSpent, currency, lang)} {T(lang, 'total_suffix')}
             </span>
             {activeCount > 0 && (
               <span
@@ -826,7 +827,7 @@ function ActiveOrdersBanner({
                     {meta.label}
                   </span>
                   <span style={{ fontSize: '0.78rem', color: PUB.muted }}>
-                    {fmtPrice(orderTotal(order), currency)}
+                    {fmtPrice(orderTotal(order), currency, lang)}
                   </span>
                 </div>
               </div>

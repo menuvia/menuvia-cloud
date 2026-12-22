@@ -7,13 +7,12 @@
 // generează…”, „Se creează…” cu ellipsis, fiecare cum era), ghilimelele DREPTE
 // de închidere din exemplul extra-urilor („+5 lei brânză extra") și pluralele
 // false („2 extra-uri”, „20 ingrediente”, „✓ 1 produse importate”).
-// Sumele rămân `toFixed(2)` + „lei” (`money`, identic în cele patru limbi):
-// formatarea pe limba personalului e un lot separat (regula L3a).
+// Sumele trec prin `fmt.money` / `fmt.amount` (lotul M2): separatorii urmează
+// limba personalului, „lei” rămâne simbolul monedei în toate patru limbile.
 // NU sunt aici (din `common`): „Anulează”, „Salvează”, „Șterge”, „Editează”,
 // „Reîncearcă”. NU se traduc (date): numele produselor/categoriilor/grupurilor/
 // ingredientelor, eticheta și descrierea cotelor TVA, unitățile de măsură.
 const ro = {
-  money: '{amount} lei',
   loadingDots: 'Se încarcă...',
   optional: '(opțional)',
   saving: 'Se salvează…',

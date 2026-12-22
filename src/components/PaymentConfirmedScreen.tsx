@@ -138,14 +138,14 @@ export default function PaymentConfirmedScreen({
             marginTop: 24,
           }}
         >
-          <SummaryRow label={T(lang, 'subtotal')} value={fmtPrice(subtotal, currency)} />
+          <SummaryRow label={T(lang, 'subtotal')} value={fmtPrice(subtotal, currency, lang)} />
           {tipsAmount > 0 && (
-            <SummaryRow label={T(lang, 'tip')} value={fmtPrice(tipsAmount, currency)} muted />
+            <SummaryRow label={T(lang, 'tip')} value={fmtPrice(tipsAmount, currency, lang)} muted />
           )}
           {fastPayFee > 0 && (
             <SummaryRow
               label={T(lang, 'fast_pay_fee')}
-              value={fmtPrice(fastPayFee, currency)}
+              value={fmtPrice(fastPayFee, currency, lang)}
               muted
             />
           )}
@@ -158,7 +158,7 @@ export default function PaymentConfirmedScreen({
               opacity: 0.6,
             }}
           />
-          <SummaryRow label={T(lang, 'total')} value={fmtPrice(total, currency)} bold />
+          <SummaryRow label={T(lang, 'total')} value={fmtPrice(total, currency, lang)} bold />
 
           {/* Buton bon fiscal */}
           {onRequestFiscalReceipt && (

@@ -226,7 +226,7 @@ describe('Toate locațiile în limba personalului', () => {
     expect(screen.getByText('Currently selected')).toBeInTheDocument()
     expect(screen.getByText('No orders yet')).toBeInTheDocument()
     expect(screen.getByText('today, 10:32')).toBeInTheDocument()
-    // Banii rămân ca azi (lei), indiferent de limba personalului.
+    // Moneda rămâne „lei”; separatorii sunt ai englezei (lotul M2).
     expect(screen.getByText('845.50 lei')).toBeInTheDocument()
     expect(romanianLeftovers(visible(container), 'en')).toEqual([])
     // Numele locației „Bistro Gară” e DATĂ — scos înainte de verificarea literelor.

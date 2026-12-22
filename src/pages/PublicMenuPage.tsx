@@ -1057,7 +1057,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                 {r.name} ·{' '}
                 {r.discount_type === 'percent'
                   ? `-${r.discount_value}%`
-                  : `-${fmtPrice(Number(r.discount_value), menuCurrency)}`}
+                  : `-${fmtPrice(Number(r.discount_value), menuCurrency, lang)}`}
               </span>
             ))}
           </div>
@@ -1231,7 +1231,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
             lang,
             listMode ? 'my_list' : 'view_cart',
             cartCount,
-            fmtPrice(cartTotal, menuCurrency),
+            fmtPrice(cartTotal, menuCurrency, lang),
           )}
           style={{
             position: 'fixed',
@@ -1264,7 +1264,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                 {cartCount === 1 ? T(lang, 'item_one') : T(lang, 'item_many')}{' '}
                 {listMode ? T(lang, 'in_my_list') : T(lang, 'in_cart')}
               </span>
-              <span style={{ fontFamily: theme.fonts.heading }}>{fmtPrice(cartTotal, menuCurrency)} →</span>
+              <span style={{ fontFamily: theme.fonts.heading }}>{fmtPrice(cartTotal, menuCurrency, lang)} →</span>
             </>
           ) : (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: PUB.text2 }}>
@@ -1453,7 +1453,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                         color: accent,
                       }}
                     >
-                      {fmtPrice(lineTotal(item), menuCurrency)}
+                      {fmtPrice(lineTotal(item), menuCurrency, lang)}
                     </span>
                     <button
                       onClick={() => removeFromCart(item._key)}
@@ -1501,7 +1501,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                     color: PUB.text,
                   }}
                 >
-                  {fmtPrice(cartTotal, menuCurrency)}
+                  {fmtPrice(cartTotal, menuCurrency, lang)}
                 </span>
               </div>
               {cartNoticeKey && (
@@ -1670,7 +1670,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
             </div>
             <div style={{ fontSize: 13, color: PUB.text3, marginBottom: 24 }}>
               {T(lang, 'total_due_pickup')}{' '}
-              <strong style={{ color: accent }}>{fmtPrice(confirmation.total, menuCurrency)}</strong>
+              <strong style={{ color: accent }}>{fmtPrice(confirmation.total, menuCurrency, lang)}</strong>
             </div>
             <button
               onClick={() => setConfirmation(null)}

@@ -664,7 +664,7 @@ export default function ProductsCsvImport({
                           fontWeight: 500,
                         }}
                       >
-                        {r.price != null && !isNaN(r.price) ? t('money', { amount: r.price.toFixed(2) }) : '—'}
+                        {r.price != null && !isNaN(r.price) ? tc.fmt.money(r.price) : '—'}
                       </td>
                       {showVat && (
                         <td style={{ padding: '6px 10px', textAlign: 'center', color: D.t3 }}>

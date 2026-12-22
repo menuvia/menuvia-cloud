@@ -18,7 +18,6 @@
 // mesajele brute ale serverului în română (doar în română se afișează),
 // PROMPT-ul trimis modelului (`buildMenuImportPrompt`, text pentru model).
 const ro = {
-  money: '{amount} lei',
   done: 'Gata',
 
   // ── Refuzurile asistentului AI (codurile AiError din lib/ai), citite de

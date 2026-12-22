@@ -2,8 +2,6 @@ import type { Translation } from '../../core'
 import type ro from './ro'
 
 const de: Translation<typeof ro> = {
-  money: '{amount} lei',
-
   pay_title: 'Zahlung erfassen',
   pay_table: 'Tisch: {table}',
   pay_subtotal: 'Zwischensumme:',

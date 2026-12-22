@@ -516,8 +516,8 @@ describe('HomeTab — cifrele zilei (lotul D)', () => {
     rpcState.results = [{ data: [{ day: '2026-11-03', total_revenue: '150.50' }], error: null }]
     rows['orders:tips_amount'] = [{ tips_amount: '5.10' }, { tips_amount: 2 }]
     renderHome(plan('pro'))
-    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('150.50 lei'))
-    await waitFor(() => expect(metric('Bacșiș azi')).toHaveTextContent('7.10 lei'))
+    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('150,50 lei'))
+    await waitFor(() => expect(metric('Bacșiș azi')).toHaveTextContent('7,10 lei'))
   })
 
   it('HD3 personalul ne-admin pe Planul 3 și Planul 1 nu văd cifrele noi', async () => {
@@ -542,7 +542,7 @@ describe('HomeTab — cifrele zilei (lotul D)', () => {
     await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('—'))
     expect(metric('Încasări azi')).not.toHaveTextContent('0')
     await user.click(screen.getByRole('button', { name: 'Reîncearcă' }))
-    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('42.00 lei'))
+    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('42,00 lei'))
     expect(screen.queryByRole('button', { name: 'Reîncearcă' })).toBeNull()
   })
 
@@ -574,10 +574,10 @@ describe('HomeTab — cifrele zilei (lotul D)', () => {
       { data: [{ total_revenue: 25 }], error: null },
     ]
     renderHome(plan('pro'))
-    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('10.00 lei'))
+    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('10,00 lei'))
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
     document.dispatchEvent(new Event('visibilitychange'))
-    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('25.00 lei'))
+    await waitFor(() => expect(metric('Încasări azi')).toHaveTextContent('25,00 lei'))
   })
 })
 
