@@ -2,6 +2,7 @@
 // Lazy-loaded: apare doar când utilizatorul deschide checkout-ul de pickup.
 import { useState, useMemo, useRef, useEffect, useId } from 'react'
 import { FocusTrap } from './ui/FocusTrap'
+import { Icon } from './ui/Icon'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import {
   createOrder,
@@ -36,7 +37,6 @@ import type { Restaurant } from '../lib/qr'
 import type { MenuTheme } from '../lib/themes'
 import { legibleOn, readableTextOn } from '../lib/themes'
 import PhoneInput from './PhoneInput'
-import { Icon } from './ui/Icon'
 import { DEFAULT_CALLING_CODE, toE164 } from '../lib/phone'
 import { T, type PublicMenuStringKey } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
@@ -891,7 +891,6 @@ export default function PickupCheckoutSheet({
               role="alert"
               style={{
                 display: 'flex',
-                alignItems: 'flex-start',
                 gap: 8,
                 padding: '12px 14px',
                 background: PUB.surface,
@@ -903,8 +902,10 @@ export default function PickupCheckoutSheet({
                 lineHeight: 1.5,
               }}
             >
-              <Icon name="alert" size={16} color={PUB.text2} />
-              <span>{Tf(lang, 'pk_no_common_slot', { items: scheduleConflicts.join(', ') })}</span>
+              <Icon name="alert" size={18} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {Tf(lang, 'pk_no_common_slot', { items: scheduleConflicts.join(', ') })}
+              </span>
             </div>
           ) : slots.length > 0 ? (
             <div style={{ marginBottom: 16 }}>
