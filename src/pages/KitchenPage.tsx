@@ -60,6 +60,7 @@ import { kitchenNs } from '../i18n/ns/kitchen'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { elapsedT } from '../i18n/elapsed'
+import { pushHistoryUrl } from '../lib/routeLeaveGuard'
 // Panoul „Epuizate” (mig 313): încărcat doar la deschidere.
 const StaffSoldOutSheet = lazy(() => import('../components/StaffSoldOutSheet'))
 // Dialogul de anulare al ospătarului (lotul C3a, doar owner/manager): același
@@ -713,7 +714,7 @@ export default function KitchenPage() {
             size="sm"
             icon={<Icon name="arrowLeft" size={14} />}
             onClick={() => {
-              window.history.pushState({}, '', '/dashboard')
+              pushHistoryUrl('/dashboard')
               window.dispatchEvent(new PopStateEvent('popstate'))
             }}
             title={t('header_backTitle')}
