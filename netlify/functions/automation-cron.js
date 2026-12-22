@@ -22,6 +22,8 @@ const { createClient } = require('@supabase/supabase-js')
 // Slack e oprit (decizia D4), deci postCronAlert/postCronNotice sunt no-op în
 // producție. Vezi lib/founderAlert.js (dedup o dată pe zi per tip).
 const { enqueueFounderAlert } = require('./lib/founderAlert')
+const { bucharestClock, FRIDAY, RO_WEEKDAYS_SHORT } = require('./lib/bucharestClock')
+const { intlCanary } = require('./lib/intlCanary')
 
 // ── Lățimea tick-ului, în cod, nu în proză (OPS-14) ──────────────────────────
 // Gate-urile temporale de mai jos NU sunt ferestre de ceas arbitrare: sunt
@@ -109,20 +111,35 @@ exports.handler = async () => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     return { statusCode: 500, body: 'Missing env' }
   }
+
+  // Canarul de `Intl`, ÎNAINTEA oricărui job: dacă runtime-ul nu formatează ora
+  // României exact ca în tabela fixă, cron-ul nu știe ce oră e și nu are voie să
+  // ghicească (ferestrele de mai jos pornesc ștergeri GDPR, draft-uri de plată
+  // și rapoarte). Iese cu 500, fără niciun job. Semnalul din afară e
+  // `/health checks.cron`: fără compute_health_scores devine `stale` în 2 ore.
+  const canary = intlCanary()
+  if (!canary.ok) {
+    const summary = canary.mismatches
+      .slice(0, 3)
+      .map((m) => `${m.check} ${m.instant}: așteptat „${m.expected}", primit „${m.actual}"`)
+      .join('; ')
+    console.error(
+      `[automation-cron] CANAR INTL PICAT (${canary.mismatches.length} nepotriviri) — ` +
+        `niciun job nu a rulat: ${summary}`,
+    )
+    await postCronAlert('intl-canary', summary)
+    return {
+      statusCode: 500,
+      body: JSON.stringify({ error: 'intl_canary_failed', jobs_run: false, mismatches: canary.mismatches }),
+    }
+  }
+
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
-  // Bucharest local hour/minute for time-based dispatch
+  // Ora României pentru gate-urile de timp; nimic citit din text localizat.
   const now = new Date()
-  const fmtBuc = (d) => new Intl.DateTimeFormat('ro-RO', {
-    timeZone: 'Europe/Bucharest',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', weekday: 'short',
-  }).formatToParts(d).reduce((a, p) => ({ ...a, [p.type]: p.value }), {})
-  const t = fmtBuc(now)
-  const hour = parseInt(t.hour, 10)
-  const minute = parseInt(t.minute, 10)
-  const day = parseInt(t.day, 10)
-  const weekday = t.weekday // "lun.", "vin.", etc. (ro)
+  const clock = bucharestClock(now)
+  const { hour, minute, day, weekday } = clock
 
   const results = {}
 
@@ -312,7 +329,7 @@ exports.handler = async () => {
   //   pe perioadă; restul tick-urilor sunt no-op.
   if (day <= 2 && hour < 6) {
     try {
-      const period = `${t.year}-${t.month}-01` // prima zi a lunii curente (Buc)
+      const period = `${clock.year}-${clock.month}-01` // prima zi a lunii curente (Buc)
       const { count, error: countErr } = await supabase
         .from('affiliate_payouts')
         .select('id', { count: 'exact', head: true })
@@ -384,10 +401,9 @@ exports.handler = async () => {
   }
 
   // ── Job 4: weekly reports (Friday 18:00-20:00) ──
-  // "vin." = Friday in Romanian
   // FEREASTRĂ LĂRGITĂ (2h) ca un tick ratat la 18:00 să nu amâne raportul
   // săptămânal cu o săptămână întreagă — se recuperează în aceeași seară.
-  if (weekday.startsWith('vin') && hour >= 18 && hour < 20) {
+  if (weekday === FRIDAY && hour >= 18 && hour < 20) {
     try {
       const reportsDispatched = await dispatchWeeklyReports(supabase)
       results.weekly_reports_dispatched = reportsDispatched
@@ -510,8 +526,8 @@ exports.handler = async () => {
     statusCode: 200,
     body: JSON.stringify({
       ran_at: now.toISOString(),
-      bucharest_time: `${t.hour}:${t.minute}`,
-      weekday,
+      bucharest_time: clock.time,
+      weekday: RO_WEEKDAYS_SHORT[weekday],
       ...results,
     }),
   }
