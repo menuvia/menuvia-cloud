@@ -54,7 +54,6 @@ const de: Translation<typeof ro> = {
   change_qty: 'Menge',
   modified_ack: 'Gesehen',
   modified_ackAria: 'Bestätigen Sie, dass Sie die Änderung der Bestellung gesehen haben',
-  cancelled_badge: 'STORNIERT',
   cancelled_hint: 'Bereiten Sie diese Bestellung nicht mehr zu.',
   cancelled_reason: 'Grund: {reason}',
   cancelled_ack: 'Verstanden',

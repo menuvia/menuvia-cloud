@@ -187,7 +187,6 @@ const fr: Translation<typeof ro> = {
   board_map: 'Plan',
   board_tapHint: 'Touchez une table sur le plan pour voir ses détails.',
   map_aria: 'Plan de salle — état des tables',
-  state_reserved: 'Réservée',
   board_reserved: 'Réservées',
   board_resvAt: 'Réservation à {time} · {name}',
   board_resvLate: 'Réservation en retard ({time}) · {name}',

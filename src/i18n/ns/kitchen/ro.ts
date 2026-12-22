@@ -85,7 +85,6 @@ const ro = {
   modified_ack: 'Am văzut',
   modified_ackAria: 'Confirmă că ai văzut modificarea comenzii',
   // Cardul tăiat care rămâne câteva minute după anulare.
-  cancelled_badge: 'ANULAT',
   cancelled_hint: 'Nu mai pregăti această comandă.',
   // {reason} = motivul scris la anulare (date, netradus).
   cancelled_reason: 'Motiv: {reason}',

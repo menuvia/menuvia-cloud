@@ -147,6 +147,7 @@ function canonical() {
 const ACTION_WHY = 'buton de ACȚIUNE (marchează starea), nu eticheta ei — participiul coincide cu numele'
 const NIR_WHY = 'NIR — starea unei comenzi de APROVIZIONARE, alt domeniu decât comanda clientului'
 const COUNT_WHY = 'contor PLURAL al panoului („Ocupate: 3”), nu numele stării unei mese; în română forma diferă'
+const RECEIPT_WHY = 'starea BONULUI / tichetului din coada bridge-ului (pending_receipts, kitchen_tickets), alt domeniu'
 const CALL_WHY = 'tipul APELULUI ospătarului (waiter_calls.call_type), nu starea mesei'
 /** `ns/limbă.cheie` pentru fiecare limbă din `langs`. */
 const each = (nsKey, langs, why) =>
@@ -165,8 +166,11 @@ const VALUE_EXEMPT = {
   ...each('analytics/col_served', ['en', 'de'], 'coloană de METRICĂ (câte comenzi a servit ospătarul); în română „Servite”'),
   ...each('waiter/board_occupied', ['en', 'de'], COUNT_WHY),
   ...each('waiter/board_free', ['en', 'de'], COUNT_WHY),
+  ...each('waiter/board_reserved', ['en', 'de'], COUNT_WHY),
   ...each('waiter/call_billAria', LANGS, CALL_WHY),
   'waiter/ro.call_billBadge': CALL_WHY,
+  ...each('bridge/st_pending', ['ro', 'fr'], RECEIPT_WHY),
+  ...each('bridge/st_cancelled', ['ro', 'en', 'de'], RECEIPT_WHY),
 }
 
 // NR3: chei cu formă de stare din ALT domeniu (`ns.cheie` → motiv).
@@ -184,10 +188,6 @@ const FILE_EXEMPT = {
   'src/components/OrderTracker.tsx': {
     why: 'fluxul OASPETELUI: 7 limbi, tonul lui, `PUBLIC_MENU_STRINGS` (GI2) — nu e ecran de personal',
     lines: /labelKey: '(?:st_|ot_step_)/,
-  },
-  'src/components/BridgeTab.tsx': {
-    why: 'stările BONULUI fiscal (pending_receipts), ecran fiscal rămas în română',
-    lines: /^\s*(?:pending|cancelled): \{ label: /,
   },
   'src/lib/invoices.ts': { why: 'stările FACTURII Oblio, alt domeniu', lines: /^case 'cancelled'/ },
   'src/pages/AfiliatPage.tsx': {

@@ -24,6 +24,8 @@ import {
   type StaffFormError,
   type StaffReservationSource,
 } from '../lib/staffReservation'
+import { reservationStatusLabel } from '../lib/statusLabels'
+import type { ReservationStatus } from '../hooks/useReservations'
 import PhoneInput from './PhoneInput'
 import { FocusTrap } from './ui/FocusTrap'
 import { Icon } from './ui/Icon'
@@ -51,23 +53,17 @@ interface Props {
   onCreated: (r: CreatedStaffReservation) => void
 }
 
-type StatusKey =
-  | 'status_pending'
-  | 'status_confirmed'
-  | 'status_seated'
-  | 'status_completed'
-  | 'status_cancelled'
-  | 'status_no_show'
-  | 'status_expired'
-const STATUS_KEY: Record<string, StatusKey> = {
-  pending: 'status_pending',
-  confirmed: 'status_confirmed',
-  seated: 'status_seated',
-  completed: 'status_completed',
-  cancelled: 'status_cancelled',
-  no_show: 'status_no_show',
-  expired: 'status_expired',
-}
+// Stările pe care sursa unică (`lib/statusLabels`, lotul C2f) le știe numi. RPC-ul
+// întoarce `status` ca text: o stare necunoscută (bază mai nouă) se arată brută.
+const KNOWN_STATUSES: readonly ReservationStatus[] = [
+  'pending',
+  'confirmed',
+  'seated',
+  'completed',
+  'cancelled',
+  'no_show',
+  'expired',
+]
 
 /** Rândul întors de server cu `already` pe o trimitere VĂZUTĂ: încă nu e
  *  confirmat personalului — poate fi același grup sau unul NOU cu aceleași
@@ -258,8 +254,8 @@ export default function StaffReservationSheet({
   }
 
   function statusLabel(status: string): string {
-    const k = STATUS_KEY[status]
-    return k ? rv.t(k) : status
+    const known = KNOWN_STATUSES.find((s) => s === status)
+    return known ? reservationStatusLabel(tc, known) : status
   }
 
   const title = walkIn ? rv.t('form_titleWalkIn') : rv.t('form_titlePhone')

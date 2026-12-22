@@ -12,6 +12,8 @@ import type { KitchenCancelledEntry, KitchenLineChange } from '../lib/kitchenCha
 import { useT } from '../i18n/useT'
 import { kitchenNs } from '../i18n/ns/kitchen'
 import { ordersNs } from '../i18n/ns/orders'
+import { commonNs } from '../i18n/ns/common'
+import { orderStatusLabel } from '../lib/statusLabels'
 import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -28,6 +30,7 @@ const badgeStyle = (color: string, bg: string, border: string) =>
     fontSize: 12,
     fontWeight: 800,
     letterSpacing: '0.06em',
+    textTransform: 'uppercase',
   }) as const
 
 function ChangeLine({ change }: { change: KitchenLineChange }) {
@@ -130,6 +133,7 @@ export const KitchenCancelledCard = memo(function KitchenCancelledCard({
 }: KitchenCancelledCardProps) {
   const { t } = useT(kitchenNs)
   const to = useT(ordersNs)
+  const tc = useT(commonNs)
   const { order } = entry
   const reason = typeof order.cancel_reason === 'string' ? order.cancel_reason.trim() : ''
   return (
@@ -164,7 +168,7 @@ export const KitchenCancelledCard = memo(function KitchenCancelledCard({
         </div>
         <span style={badgeStyle(D.onSolid, D.dangerSolid, D.red)}>
           <Icon name="close" size={13} />
-          {t('cancelled_badge')}
+          {orderStatusLabel(tc, 'cancelled')}
         </span>
       </div>
       <div style={{ fontSize: 13, color: D.redText, fontWeight: 700 }}>{t('cancelled_hint')}</div>

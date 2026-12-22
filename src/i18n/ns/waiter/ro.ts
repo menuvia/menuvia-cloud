@@ -236,7 +236,6 @@ const ro = {
   board_tapHint: 'Atinge o masă pe hartă ca să vezi detaliile.',
   map_aria: 'Harta sălii — stadiul meselor',
   // ── Lotul C2c: rezervările pe masă, mesele în afara listei, etajele hărții ──
-  state_reserved: 'Rezervată',
   board_reserved: 'Rezervate',
   board_resvAt: 'Rezervare la {time} · {name}',
   board_resvLate: 'Rezervare întârziată ({time}) · {name}',

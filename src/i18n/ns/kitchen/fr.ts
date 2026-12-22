@@ -54,7 +54,6 @@ const fr: Translation<typeof ro> = {
   change_qty: 'quantité',
   modified_ack: 'Vu',
   modified_ackAria: 'Confirmer que vous avez vu la modification de la commande',
-  cancelled_badge: 'ANNULÉE',
   cancelled_hint: 'Ne préparez plus cette commande.',
   cancelled_reason: 'Motif : {reason}',
   cancelled_ack: 'Compris',
