@@ -1,6 +1,6 @@
 -- tests/sql/auto/343_waiter_seat_reservation.sql
 -- =============================================================================
--- SR1–SR9 — clichetul PERMANENT al mig 343: ospătarul alege / schimbă masa la
+-- SR1–SR10 — clichetul PERMANENT al mig 343: ospătarul alege / schimbă masa la
 -- „Așezat”, DOAR prin `seat_reservation`, doar pe o masă liberă a localului.
 -- Toate apelurile rulează SUB rolul REAL `authenticated` (ca PostgREST), cu
 -- identitatea din `request.jwt.claim.sub`. Autonom, ROLLBACK la final.
@@ -32,6 +32,11 @@
 --   SR9  catalogul: o semnătură, DEFINER + `public, pg_temp`, EXECUTE doar
 --        `authenticated` (nu PUBLIC/anon/service_role); funcția de trigger
 --        nechemabilă de anon/authenticated. [PICĂ: grant către anon]
+--   SR10 fondatorul în founder-view e READ-ONLY pe rezervări (decizia din 339):
+--        platform admin FĂRĂ apartenență reală → `role_insufficient`, rândul
+--        neatins, deși `my_role` îi dă un rol virtual de manager (verificat în
+--        test). Control pozitiv: același cont cu membership real așază.
+--        [PICĂ: verificarea apartenenței reale scoasă]
 -- =============================================================================
 
 begin;
@@ -305,6 +310,37 @@ begin
      or has_function_privilege('authenticated', 'public.enforce_waiter_reservation_columns()', 'execute') then
     raise exception 'SR9: funcția de trigger e chemabilă prin /rpc'; end if;
   raise notice 'SR9 PASS: catalogul seat_reservation';
+end $$;
+
+-- ── SR10: fondatorul citește, nu scrie ───────────────────────────────────────
+insert into auth.users (id, email) values
+  ('34300000-0000-4000-8000-0000000000a6', 'sr343-founder@sr.test') on conflict (id) do nothing;
+insert into public.profiles (id, email) values
+  ('34300000-0000-4000-8000-0000000000a6', 'sr343-founder@sr.test') on conflict (id) do nothing;
+update public.profiles set is_platform_admin = true, mfa_enforced = false
+ where id = '34300000-0000-4000-8000-0000000000a6';
+do $$
+declare v_p uuid; v_err text; v_before text; v_role text;
+begin
+  v_p := pg_temp.sr_resv('00b17', 'confirmed', 'c1', 2000, 2100);
+  v_before := pg_temp.sr_row(v_p);
+  perform set_config('request.jwt.claim.sub', '34300000-0000-4000-8000-0000000000a6', true);
+  select public.my_role('34300000-0000-4000-8000-000000000001')::text into v_role;
+  perform set_config('request.jwt.claim.sub', '', true);
+  if v_role is distinct from 'manager' then
+    raise exception 'SR10 SETUP: my_role al fondatorului = % (aștept rolul virtual manager)', v_role; end if;
+  v_err := pg_temp.sr_seat('a6', v_p, pg_temp.sr_tid('c3'));
+  if v_err is null or split_part(v_err, '|', 1) is distinct from 'role_insufficient' then
+    raise exception 'SR10: fondatorul fără apartenență reală a așezat (%)', v_err; end if;
+  if pg_temp.sr_row(v_p) is distinct from v_before then
+    raise exception 'SR10: refuzul a schimbat rândul: %', pg_temp.sr_row(v_p); end if;
+  -- Control pozitiv: cu membership real, același cont așază.
+  insert into public.restaurant_memberships (restaurant_id, user_id, role)
+    values ('34300000-0000-4000-8000-000000000001', '34300000-0000-4000-8000-0000000000a6', 'manager');
+  v_err := pg_temp.sr_seat('a6', v_p, pg_temp.sr_tid('c3'));
+  if v_err is not null or pg_temp.sr_row(v_p) is distinct from 'seated@' || pg_temp.sr_tid('c3') then
+    raise exception 'SR10: managerul real refuzat: % / %', v_err, pg_temp.sr_row(v_p); end if;
+  raise notice 'SR10 PASS: fondatorul e read-only; cu apartenență reală așază';
 end $$;
 
 rollback;

@@ -17,9 +17,10 @@
 --        b. rândul blocat `for update`; inexistent SAU al unui local la care
 --           apelantul nu e membru → ACEEAȘI eroare (`reservation_not_found`,
 --           fără oracol de existență pe id-uri străine);
---        c. rolul: owner / manager / waiter (`my_role`, funelul — singurul
---           escape e `is_platform_admin()`, care primește rol virtual de
---           manager); bucătăria → `role_insufficient`;
+--        c. rolul: owner / manager / waiter (`my_role`) + apartenență REALĂ;
+--           bucătăria → `role_insufficient`. Fondatorul în founder-view, deși
+--           primește din `my_role` un rol virtual de manager, e refuzat la fel:
+--           pe rezervări e read-only (decizie de fondator, mig 339);
 --        d. dublu-tap: rândul DEJA `seated` pe ACEEAȘI masă → `{ok, already}`;
 --           orice altă stare decât pending/confirmed → `reservation_not_seatable`
 --           (fără re-activarea unei rezervări anulate/no-show/expirate/încheiate,
@@ -127,10 +128,17 @@ begin
       using errcode = 'P0002', hint = 'reservation_not_found';
   end if;
 
+  -- Rolul + apartenența REALĂ: fondatorul în founder-view primește din
+  -- `my_role` un rol virtual de manager, dar pe rezervări e read-only (decizia
+  -- de fondator din 339) — ca politicile de scriere, care îl refuză pe tabelă.
   v_role := public.my_role(v_res.restaurant_id);
   if v_role is null or v_role not in ('owner'::public.member_role,
                                       'manager'::public.member_role,
-                                      'waiter'::public.member_role) then
+                                      'waiter'::public.member_role)
+     or not (exists (select 1 from public.restaurants r
+                      where r.id = v_res.restaurant_id and r.owner_id = auth.uid())
+             or exists (select 1 from public.restaurant_memberships m
+                         where m.restaurant_id = v_res.restaurant_id and m.user_id = auth.uid())) then
     raise exception 'Rolul tău nu poate așeza rezervări'
       using errcode = '42501', hint = 'role_insufficient';
   end if;

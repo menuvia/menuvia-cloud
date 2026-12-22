@@ -1,6 +1,6 @@
 -- tests/sql/auto/340_staff_reservation.sql
 -- =============================================================================
--- SR40-1…SR40-13 — clichetul PERMANENT al mig 340 (lotul C2e): personalul
+-- SR40-1…SR40-14 — clichetul PERMANENT al mig 340 (lotul C2e): personalul
 -- adaugă o rezervare la telefon / un walk-in prin `create_reservation_staff`,
 -- cu telefon OPȚIONAL (santinela fără cifre '—'). Rulează din tests/sql/auto/
 -- pe AMBELE medii; autonom, ROLLBACK la final. Toate apelurile rulează SUB
@@ -54,6 +54,13 @@
 --           CONTROL POZITIV: aceeași oră cu o cheie NOUĂ → `starts_out_of_range`,
 --           fără rând — fereastra rămâne pe crearea unui rând nou.
 --           [PICĂ: lookup-ul de idempotență după verificarea ferestrei]
+--   SR40-14 fondatorul în founder-view e READ-ONLY pe rezervări (decizia din
+--           339): platform admin FĂRĂ apartenență reală → 42501
+--           `role_insufficient`, zero rânduri, deși `my_role` îi dă un rol
+--           virtual de manager (anti-vacuitate, verificat în test) și VEDE
+--           rezervările. CONTROL POZITIV: același cont, cu un rând real de
+--           membership, adaugă rezervarea.
+--           [PICĂ: verificarea apartenenței reale scoasă — fondatorul scrie]
 -- Mutații dovedite pe replay: vezi mesajul de commit / descrierea PR-ului.
 -- =============================================================================
 
@@ -521,6 +528,49 @@ begin
     raise exception 'SR40-13 FAIL: refuzul a scris un rând';
   end if;
   raise notice 'SR40-13 PASS: retrimiterea după fereastră → același rând; cheie nouă în trecut refuzată';
+end $$;
+
+-- ── SR40-14 ──────────────────────────────────────────────────────────────────
+insert into auth.users (id, email) values
+  ('34000000-0000-4000-8000-00000000a006', 'sr340-founder@sr.test');
+update public.profiles set is_platform_admin = true, mfa_enforced = false
+ where id = '34000000-0000-4000-8000-00000000a006';
+do $$
+declare
+  c_founder constant text := '34000000-0000-4000-8000-00000000a006';
+  c_rid     constant uuid := '34000000-0000-4000-8000-00000000b001';
+  v         text[];
+  r         jsonb;
+  v_n       int;
+  v_seen    int;
+  v_role    text;
+begin
+  -- Anti-vacuitate: `my_role` chiar îi dă rolul virtual, iar 339 îl lasă să citească.
+  perform set_config('request.jwt.claim.sub', c_founder, true);
+  perform set_config('role', 'authenticated', true);
+  select public.my_role(c_rid)::text into v_role;
+  select count(*) into v_seen from public.reservations where restaurant_id = c_rid;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  if v_role is distinct from 'manager' or v_seen = 0 then
+    raise exception 'SR40-14 SETUP: my_role = %, rezervări vizibile = %', v_role, v_seen;
+  end if;
+  select count(*) into v_n from public.reservations where restaurant_id = c_rid;
+  v := pg_temp.sr_refusal(pg_temp.sr_sql('Fondator', null, 'phone', 5), c_founder);
+  if v is distinct from array['42501', 'role_insufficient'] then
+    raise exception 'SR40-14 FAIL: fondatorul fără apartenență reală a scris o rezervare (%)', v;
+  end if;
+  if (select count(*) from public.reservations where restaurant_id = c_rid) <> v_n then
+    raise exception 'SR40-14 FAIL: refuzul a scris un rând';
+  end if;
+  -- CONTROL POZITIV: cu apartenență reală, același cont are rolul lui.
+  insert into public.restaurant_memberships (restaurant_id, user_id, role)
+    values (c_rid, c_founder::uuid, 'manager');
+  r := pg_temp.sr_call(pg_temp.sr_sql('Fondator', null, 'phone', 5), c_founder);
+  if (r ->> 'already') is distinct from 'false' then
+    raise exception 'SR40-14 FAIL: managerul real refuzat: %', r;
+  end if;
+  raise notice 'SR40-14 PASS: fondatorul citește, nu scrie; cu apartenență reală scrie';
 end $$;
 
 rollback;

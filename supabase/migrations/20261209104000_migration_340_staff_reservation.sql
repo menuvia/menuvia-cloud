@@ -30,9 +30,14 @@
 --      service_role). Ordinea guard-urilor (toate ÎNAINTEA scrierii, fiecare cu
 --      hint — contractul e HINT-ul):
 --        a. `auth.uid()` obligatoriu                → `auth_required` (42501);
---        b. rolul prin `my_role` (funelul: singurul escape e
---           `is_platform_admin()`, rol virtual de manager): owner / manager /
---           waiter; bucătăria sau un străin        → `role_insufficient` (42501);
+--        b. rolul prin `my_role`: owner / manager / waiter; bucătăria sau un
+--           străin                                 → `role_insufficient` (42501).
+--           Plus apartenență REALĂ (owner-ul restaurantului sau un rând în
+--           `restaurant_memberships`): fondatorul în founder-view CITEȘTE
+--           rezervările, read-only (decizie de fondator, mig 339) — rolul
+--           virtual de manager pe care `my_role` i-l dă prin
+--           `is_platform_admin()` nu ajunge ca să SCRIE prin acest DEFINER,
+--           exact cum politicile de scriere îl refuză pe tabelă;
 --        c. idempotența, pasul 1 (cheie opțională, ACELAȘI index unic parțial
 --           (restaurant_id, idempotency_key) din 273): retrimiterea întoarce
 --           rândul existent cu `already = true` — imediat DUPĂ autorizare și
@@ -129,8 +134,14 @@ begin
       using errcode = '42501', hint = 'auth_required';
   end if;
 
+  -- Rolul + apartenența REALĂ: fondatorul în founder-view primește din
+  -- `my_role` un rol virtual de manager, dar pe rezervări e read-only (339).
   v_role := public.my_role(p_restaurant_id);
-  if v_role is null or v_role not in ('owner', 'manager', 'waiter') then
+  if v_role is null or v_role not in ('owner', 'manager', 'waiter')
+     or not (exists (select 1 from public.restaurants r
+                      where r.id = p_restaurant_id and r.owner_id = v_uid)
+             or exists (select 1 from public.restaurant_memberships m
+                         where m.restaurant_id = p_restaurant_id and m.user_id = v_uid)) then
     raise exception 'Rolul tău nu poate adăuga rezervări'
       using errcode = '42501', hint = 'role_insufficient';
   end if;
