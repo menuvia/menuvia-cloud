@@ -9,7 +9,9 @@
 // împreună cu plățile online ale acelor sesiuni (`table_payments`, mig 203,
 // tot cascade), deci ospătarul nu mai știe unde se servesc comenzile, iar
 // registrul plăților online pierde rânduri. Acum ambele acțiuni spun câte
-// comenzi deschise are masa, iar ștergerea spune și câte plăți online pierde.
+// comenzi deschise are masa, iar ștergerea și câte plăți online are. Din mig
+// 336 (lotul C5c) serverul REFUZĂ ștergerea unei mese folosite (`table_in_use`):
+// numărătorile de aici sunt avertismentul de dinainte, autoritatea e trigger-ul.
 //
 // „Deschisă” = orice stare în afara celor terminale (paid / cancelled /
 // closed), paritate cu `order_terminal` din `advance_order`.
@@ -43,12 +45,35 @@ export async function countOpenTableOrders(
   }
 }
 
+/**
+ * Ca `countOpenTableOrders`, pentru mai multe mese deodată (dezactivarea în lot
+ * din „Mese & QR”, lotul C5b). Fără mese → 0, fără cerere; `null` = necunoscut.
+ */
+export async function countOpenOrdersOnTables(
+  restaurantId: string,
+  tableIds: readonly string[],
+): Promise<number | null> {
+  if (tableIds.length === 0) return 0
+  try {
+    const { count, error } = await supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('restaurant_id', restaurantId)
+      .in('table_id', [...tableIds])
+      .not('status', 'in', `(${TERMINAL_ORDER_STATUSES.join(',')})`)
+    if (error || typeof count !== 'number') return null
+    return count
+  } catch {
+    return null
+  }
+}
+
 /** Plățile online care contează pentru registru: încasate sau în curs. */
 const LEDGER_TABLE_PAYMENT_STATUSES = ['processing', 'succeeded'] as const
 
 /**
  * Numărul plăților online (încasate sau în curs) din sesiunile QR ale mesei —
- * pe care ștergerea mesei le-ar șterge în cascadă (084 → 203). `null` =
+ * pe care cascada 084 → 203 le-ar șterge, dacă mig 336 n-ar refuza. `null` =
  * necunoscut, NU „zero”. Citirea e `is_admin` (mig 203): exact cine poate
  * șterge mese din „Mese & QR”; partenerul (mig 286) nu e în funel, deci
  * primește 0 rânduri FĂRĂ eroare — pentru el avertismentul nu apare (rezidual

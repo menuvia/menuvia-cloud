@@ -12,9 +12,10 @@
 //          dinainte (UPDATE direct, fără întrebare).
 //   C2cT5  control pozitiv: fără comenzi deschise dezactivarea nu întreabă și
 //          scrie `is_active: false`.
-//   C2cT6  ștergerea unei mese cu plăți online încasate / în curs spune câte
-//          rânduri pierde registrul (cascada 084 → 203) și trimite spre
-//          dezactivare; numărarea e scopată pe restaurant, pe masă (prin
+//   C2cT6  o masă cu plăți online încasate / în curs: dialogul spune câte are,
+//          că nu poate fi ștearsă (serverul refuză din mig 336; înainte cascada
+//          084 → 203 le scotea din registru) și trimite spre dezactivare;
+//          numărarea e scopată pe restaurant, pe masă (prin
 //          sesiune) și pe processing/succeeded. Mutația care pică: dialogul
 //          fără numărarea plăților (doar comenzile deschise).
 //   C2cT7  numărarea plăților picată NU e „zero”: dialogul spune că nu s-a
@@ -246,11 +247,11 @@ describe('Mese & QR — ștergerea unei mese cu comenzi deschise', () => {
 })
 
 describe('Mese & QR — ștergerea unei mese cu plăți online', () => {
-  it('C2cT6: dialogul numără plățile online pe care ștergerea le-ar pierde', async () => {
+  it('C2cT6: dialogul numără plățile online care fac masa de neșters', async () => {
     h.payCount = 2
     await openDelete()
     expect(
-      await screen.findByText(/Masa are 2 plăți online înregistrate\. Ștergerea le elimină/),
+      await screen.findByText(/Masa are 2 plăți online înregistrate, deci nu poate fi ștearsă/),
     ).toBeInTheDocument()
     expect(screen.getByText(/Dezactivează masa în loc s-o ștergi/)).toBeInTheDocument()
     expect(h.payFilters).toContainEqual(['select', 'id, table_sessions!inner(table_id)', ''])

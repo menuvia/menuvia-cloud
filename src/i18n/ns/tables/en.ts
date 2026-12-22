@@ -99,6 +99,13 @@ const en: Translation<typeof ro> = {
   sel_deactivateAria: 'Deactivate the selected tables',
   sel_activated: { one: '{n} table activated', other: '{n} tables activated' },
   sel_deactivated: { one: '{n} table deactivated', other: '{n} tables deactivated' },
+  sel_deactivateTitle: { one: 'Deactivate {n} table?', other: 'Deactivate {n} tables?' },
+  sel_deactivateOpenOrders: {
+    one: 'The selection has {n} open order. It stays visible to the waiter until it is finished.',
+    other: 'The selection has {n} open orders. They stay visible to the waiter until they are finished.',
+  },
+  sel_deactivateOpenUnknown:
+    'We could not check whether the selection has open orders. Check the order list before deactivating.',
   sel_partial: 'Tables updated: {done} of {total}. The list has been refreshed.',
   zoneBulk_title: { one: 'Area for {n} table', other: 'Area for {n} tables' },
   zoneBulk_label: 'Area',
@@ -195,16 +202,16 @@ const en: Translation<typeof ro> = {
   rotate_confirm: 'Regenerate',
   delete_desc: 'All associated QR codes will be deleted. Existing orders stay in the history, but without a table.',
   delete_openOrders: {
-    one: 'Warning: this table has {n} open order. After deletion it is left without a table and the table’s QR sessions are deleted.',
-    other: 'Warning: this table has {n} open orders. After deletion they are left without a table and the table’s QR sessions are deleted.',
+    one: 'Warning: this table has {n} open order. It cannot be deleted until the order is finished. Deactivate it instead of deleting it.',
+    other: 'Warning: this table has {n} open orders. It cannot be deleted until they are finished. Deactivate it instead of deleting it.',
   },
   delete_openUnknown: 'We could not check whether this table has open orders.',
   delete_checking: 'Checking open orders…',
   delete_onlinePayments: {
-    one: 'This table has {n} recorded online payment. Deleting it removes the payment from the payment records. Deactivate the table instead of deleting it.',
-    other: 'This table has {n} recorded online payments. Deleting it removes them from the payment records. Deactivate the table instead of deleting it.',
+    one: 'This table has {n} recorded online payment, so it cannot be deleted: the payment stays in the records. Deactivate the table instead of deleting it.',
+    other: 'This table has {n} recorded online payments, so it cannot be deleted: the payments stay in the records. Deactivate the table instead of deleting it.',
   },
-  delete_paymentsUnknown: 'We could not check whether this table has online payments. Deleting it would remove the table’s online payments from the records; deactivating keeps them.',
+  delete_paymentsUnknown: 'We could not check whether this table has online payments. A table with online payments cannot be deleted; deactivate it instead.',
   deactivate_title: 'Deactivate {name}?',
   deactivate_openOrders: {
     one: 'This table has {n} open order. It stays visible to the waiter until it is finished.',

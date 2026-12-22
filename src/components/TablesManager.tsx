@@ -36,7 +36,11 @@ import { pickupCopyT, pickupFeatureState } from '../lib/pickupCopy'
 import { pickupOnlyMode } from '../lib/pickupAvailability'
 import { resolveEffectiveMenuLayout } from '../lib/themes'
 import { zeroRowsAsDenied } from '../lib/userMessages'
-import { countOpenTableOrders, countTableOnlinePayments } from '../lib/tableOpenOrders'
+import {
+  countOpenOrdersOnTables,
+  countOpenTableOrders,
+  countTableOnlinePayments,
+} from '../lib/tableOpenOrders'
 import { confirm as confirmDialog } from './ui/confirm'
 import { useT } from '../i18n/useT'
 import { describeStaffError } from '../i18n/staffErrors'
@@ -882,7 +886,7 @@ export default function TablesManager({
   // Lotul C2c: ce se știe despre comenzile deschise ale mesei din dialogul de
   // ștergere — 'loading' cât se numără, null = necunoscut (nu „zero”).
   const [delOpenOrders, setDelOpenOrders] = useState<number | null | 'loading'>('loading')
-  // Plățile online ale sesiunilor QR ale mesei: ștergerea le șterge în cascadă.
+  // Plățile online ale sesiunilor QR ale mesei: o fac de neșters (mig 336).
   const [delPayments, setDelPayments] = useState<number | null | 'loading'>('loading')
   // Generația deschiderii curente a dialogului: un răspuns întârziat dintr-o
   // deschidere ANTERIOARĂ (altă masă SAU aceeași masă, dialog închis și
@@ -1199,10 +1203,35 @@ export default function TablesManager({
     if (ok) setZoneBulkOpen(false)
   }
 
-  const setSelectedActive = (active: boolean) =>
-    void updateSelected({ is_active: active }, (n) =>
+  const setSelectedActive = async (active: boolean) => {
+    // Dezactivarea în lot are aceeași gardă ca pe un singur rând (`toggleActive`,
+    // lotul C2c): cu comenzi deschise pe selecție (sau necunoscute) întreabă
+    // întâi. Se numără doar mesele care chiar se dezactivează.
+    if (!active) {
+      setSelBusy(true)
+      const open = await countOpenOrdersOnTables(
+        restaurant.id,
+        selectedTables.filter((t) => t.is_active).map((t) => t.id),
+      )
+      setSelBusy(false)
+      if (open !== 0) {
+        const ok = await confirmDialog({
+          title: tm.tp('sel_deactivateTitle', selectedTables.length),
+          description:
+            open == null
+              ? tm.t('sel_deactivateOpenUnknown')
+              : tm.tp('sel_deactivateOpenOrders', open),
+          confirmLabel: tm.t('sel_deactivate'),
+          cancelLabel: tc.t('cancel'),
+          destructive: true,
+        })
+        if (!ok) return
+      }
+    }
+    await updateSelected({ is_active: active }, (n) =>
       active ? tm.tp('sel_activated', n) : tm.tp('sel_deactivated', n),
     )
+  }
 
   // Închide dropdown-ul de export la click în afara lui.
   useEffect(() => {
@@ -1687,7 +1716,7 @@ export default function TablesManager({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setSelectedActive(true)}
+                    onClick={() => void setSelectedActive(true)}
                     loading={selBusy}
                     aria-label={tm.t('sel_activateAria')}
                   >
@@ -1696,7 +1725,7 @@ export default function TablesManager({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setSelectedActive(false)}
+                    onClick={() => void setSelectedActive(false)}
                     loading={selBusy}
                     aria-label={tm.t('sel_deactivateAria')}
                   >

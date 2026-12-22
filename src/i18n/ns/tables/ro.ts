@@ -156,6 +156,20 @@ const ro = {
     few: '{n} mese dezactivate',
     other: '{n} de mese dezactivate',
   },
+  // Aceeași regulă ca la o singură masă (`deactivate_*`, lotul C2c): cu comenzi
+  // deschise pe selecție (sau necunoscute), dezactivarea în lot întreabă întâi.
+  sel_deactivateTitle: {
+    one: 'Dezactivezi {n} masă?',
+    few: 'Dezactivezi {n} mese?',
+    other: 'Dezactivezi {n} de mese?',
+  },
+  sel_deactivateOpenOrders: {
+    one: 'Pe selecție e {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',
+    few: 'Pe selecție sunt {n} comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+    other: 'Pe selecție sunt {n} de comenzi deschise. Comenzile rămân vizibile ospătarului până se încheie.',
+  },
+  sel_deactivateOpenUnknown:
+    'Nu am putut verifica dacă pe selecție sunt comenzi deschise. Verifică lista de comenzi înainte să dezactivezi.',
   sel_partial: 'Mese actualizate: {done} din {total}. Lista a fost reîmprospătată.',
   zoneBulk_title: {
     one: 'Zona pentru {n} masă',
@@ -274,22 +288,24 @@ const ro = {
   // Lotul C2c: ștergerea pune `orders.table_id` pe NULL (mig 003) — „nu sunt
   // afectate” era fals.
   delete_desc: 'Toate codurile QR asociate vor fi șterse. Comenzile existente rămân în istoric, dar fără masă.',
-  // ── Lotul C2c: avertismentul pentru comenzile deschise ale mesei ──
+  // ── Lotul C2c: avertismentul pentru comenzile deschise ale mesei. Serverul
+  // refuză ștergerea unei mese folosite (mig 336, lotul C5c), deci textele spun
+  // asta, nu ce s-ar pierde ──
   delete_openOrders: {
-    one: 'Atenție: masa are {n} comandă deschisă. După ștergere rămâne fără masă, iar sesiunile QR ale mesei se șterg.',
-    few: 'Atenție: masa are {n} comenzi deschise. După ștergere rămân fără masă, iar sesiunile QR ale mesei se șterg.',
-    other: 'Atenție: masa are {n} de comenzi deschise. După ștergere rămân fără masă, iar sesiunile QR ale mesei se șterg.',
+    one: 'Atenție: masa are {n} comandă deschisă. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+    few: 'Atenție: masa are {n} comenzi deschise. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
+    other: 'Atenție: masa are {n} de comenzi deschise. Nu poate fi ștearsă până nu se încheie. Dezactiveaz-o în loc s-o ștergi.',
   },
   delete_openUnknown: 'Nu am putut verifica dacă masa are comenzi deschise.',
   delete_checking: 'Se verifică comenzile deschise…',
-  // Ștergerea mesei șterge în cascadă sesiunile ei QR și plățile online ale
-  // acestora (mig 084 → 203): registrul plăților pierde rânduri.
+  // Ștergerea ar fi șters în cascadă sesiunile QR și plățile online ale
+  // acestora (mig 084 → 203); din mig 336 serverul o refuză.
   delete_onlinePayments: {
-    one: 'Masa are {n} plată online înregistrată. Ștergerea o elimină din registrul plăților. Dezactivează masa în loc s-o ștergi.',
-    few: 'Masa are {n} plăți online înregistrate. Ștergerea le elimină din registrul plăților. Dezactivează masa în loc s-o ștergi.',
-    other: 'Masa are {n} de plăți online înregistrate. Ștergerea le elimină din registrul plăților. Dezactivează masa în loc s-o ștergi.',
+    one: 'Masa are {n} plată online înregistrată, deci nu poate fi ștearsă: plata rămâne în registru. Dezactivează masa în loc s-o ștergi.',
+    few: 'Masa are {n} plăți online înregistrate, deci nu poate fi ștearsă: plățile rămân în registru. Dezactivează masa în loc s-o ștergi.',
+    other: 'Masa are {n} de plăți online înregistrate, deci nu poate fi ștearsă: plățile rămân în registru. Dezactivează masa în loc s-o ștergi.',
   },
-  delete_paymentsUnknown: 'Nu am putut verifica dacă masa are plăți online. Ștergerea ar elimina plățile online ale mesei din registru; dezactivarea le păstrează.',
+  delete_paymentsUnknown: 'Nu am putut verifica dacă masa are plăți online. O masă cu plăți online nu poate fi ștearsă; dezactiveaz-o în loc s-o ștergi.',
   deactivate_title: 'Dezactivezi {name}?',
   deactivate_openOrders: {
     one: 'Masa are {n} comandă deschisă. Comanda rămâne vizibilă ospătarului până se încheie.',

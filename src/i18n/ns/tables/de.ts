@@ -105,6 +105,13 @@ const de: Translation<typeof ro> = {
   sel_deactivateAria: 'Ausgewählte Tische deaktivieren',
   sel_activated: { one: '{n} Tisch aktiviert', other: '{n} Tische aktiviert' },
   sel_deactivated: { one: '{n} Tisch deaktiviert', other: '{n} Tische deaktiviert' },
+  sel_deactivateTitle: { one: '{n} Tisch deaktivieren?', other: '{n} Tische deaktivieren?' },
+  sel_deactivateOpenOrders: {
+    one: 'Die Auswahl hat {n} offene Bestellung. Sie bleibt für das Servicepersonal sichtbar, bis sie abgeschlossen ist.',
+    other: 'Die Auswahl hat {n} offene Bestellungen. Sie bleiben für das Servicepersonal sichtbar, bis sie abgeschlossen sind.',
+  },
+  sel_deactivateOpenUnknown:
+    'Wir konnten nicht prüfen, ob die Auswahl offene Bestellungen hat. Bitte prüfen Sie die Bestellliste, bevor Sie deaktivieren.',
   sel_partial: 'Aktualisierte Tische: {done} von {total}. Die Liste wurde neu geladen.',
   zoneBulk_title: { one: 'Bereich für {n} Tisch', other: 'Bereich für {n} Tische' },
   zoneBulk_label: 'Bereich',
@@ -207,16 +214,16 @@ const de: Translation<typeof ro> = {
   rotate_confirm: 'Neu erstellen',
   delete_desc: 'Alle zugehörigen QR-Codes werden gelöscht. Bestehende Bestellungen bleiben im Verlauf, aber ohne Tisch.',
   delete_openOrders: {
-    one: 'Achtung: Dieser Tisch hat {n} offene Bestellung. Nach dem Löschen hat sie keinen Tisch mehr, und die QR-Sitzungen des Tisches werden gelöscht.',
-    other: 'Achtung: Dieser Tisch hat {n} offene Bestellungen. Nach dem Löschen haben sie keinen Tisch mehr, und die QR-Sitzungen des Tisches werden gelöscht.',
+    one: 'Achtung: Dieser Tisch hat {n} offene Bestellung. Er kann erst gelöscht werden, wenn sie abgeschlossen ist. Deaktivieren Sie ihn, statt ihn zu löschen.',
+    other: 'Achtung: Dieser Tisch hat {n} offene Bestellungen. Er kann erst gelöscht werden, wenn sie abgeschlossen sind. Deaktivieren Sie ihn, statt ihn zu löschen.',
   },
   delete_openUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch offene Bestellungen hat.',
   delete_checking: 'Offene Bestellungen werden geprüft…',
   delete_onlinePayments: {
-    one: 'Dieser Tisch hat {n} erfasste Online-Zahlung. Beim Löschen wird sie aus den Zahlungsaufzeichnungen entfernt. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
-    other: 'Dieser Tisch hat {n} erfasste Online-Zahlungen. Beim Löschen werden sie aus den Zahlungsaufzeichnungen entfernt. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
+    one: 'Dieser Tisch hat {n} erfasste Online-Zahlung und kann daher nicht gelöscht werden: Die Zahlung bleibt in den Aufzeichnungen. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
+    other: 'Dieser Tisch hat {n} erfasste Online-Zahlungen und kann daher nicht gelöscht werden: Die Zahlungen bleiben in den Aufzeichnungen. Deaktivieren Sie den Tisch, statt ihn zu löschen.',
   },
-  delete_paymentsUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch Online-Zahlungen hat. Das Löschen würde die Online-Zahlungen des Tisches aus den Aufzeichnungen entfernen; das Deaktivieren behält sie.',
+  delete_paymentsUnknown: 'Wir konnten nicht prüfen, ob dieser Tisch Online-Zahlungen hat. Ein Tisch mit Online-Zahlungen kann nicht gelöscht werden; deaktivieren Sie ihn stattdessen.',
   deactivate_title: '{name} deaktivieren?',
   deactivate_openOrders: {
     one: 'Dieser Tisch hat {n} offene Bestellung. Sie bleibt für das Servicepersonal sichtbar, bis sie abgeschlossen ist.',

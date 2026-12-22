@@ -17,11 +17,14 @@
 //   C5cTM4  personalul în engleză: titlul, blocanții și butonul în engleză
 //           (nu textul românesc al serverului).
 //           Mutația care pică: descrierea luată din `error.message`.
+// (Numărătorile de dinaintea ștergerii — lotul C2c, `countOpenTableOrders` /
+// `countTableOnlinePayments` — dau aici zero: exact cursa pe care o închide
+// serverul, masa a devenit folosită după deschiderea dialogului.)
 //   C5cTM5  control: alt refuz (drepturi, 42501) → fără dialog, mesajul de
 //           eroare ca înainte.
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Restaurant } from '../../hooks/useData'
 
@@ -95,6 +98,17 @@ vi.mock('../../lib/supabase', () => {
               in: () => ({ eq: () => Promise.resolve({ data: [tokenRow], error: null }) }),
             }),
           }
+        if (table === 'orders' || table === 'table_payments') {
+          // Numărătorile (`count: 'exact', head: true`): lanțul se termină pe
+          // `.not(…)` la comenzi și pe `.in(…)` la plăți.
+          const c = {
+            select: () => c,
+            eq: () => c,
+            not: () => Promise.resolve({ count: 0, error: null }),
+            in: () => Promise.resolve({ count: 0, error: null }),
+          }
+          return c
+        }
         throw new Error('tabelă neașteptată: ' + table)
       },
       rpc: () => Promise.resolve({ data: null, error: null }),
@@ -145,7 +159,10 @@ async function deleteTable(lang: StaffLang | null = null, labels = { del: 'Șter
   const user = userEvent.setup()
   render(tree(lang, <TablesManager restaurant={restaurant} canRotateQr />))
   await user.click(await screen.findByRole('button', { name: labels.del }))
-  await user.click(screen.getByRole('button', { name: labels.ok }))
+  // „Șterge” e dezactivat cât se numără comenzile și plățile (lotul C2c).
+  const ok = screen.getByRole('button', { name: labels.ok })
+  await waitFor(() => expect(ok).toBeEnabled())
+  await user.click(ok)
 }
 
 describe('TablesManager — masa folosită (lotul C5c)', () => {
