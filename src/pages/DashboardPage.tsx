@@ -1930,7 +1930,12 @@ export default function DashboardPage({
               )}
               {tab === 'echipa' && (
                 <Suspense fallback={<InlineSpinner label={t('loading_team')} />}>
+                  {/* `key`: comutarea restaurantului REMONTEAZĂ fila — altfel un răspuns
+                      întârziat al restaurantului vechi îi suprascria membrii și
+                      invitațiile, iar locurile amestecau echipa lui cu planul celui
+                      nou (recenzie #399, TMK1). */}
                   <TeamManager
+                    key={restaurant.id}
                     restaurant={restaurant}
                     currentUserId={user?.id || ''}
                     canInvite={!inFounderView}
