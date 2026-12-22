@@ -61,7 +61,7 @@ exports.handler = async (event) => {
   const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: STRIPE_API_VERSION, timeout: 6000, maxNetworkRetries: 0 })
   let stripeEvent
   try {
-    stripeEvent = stripe.webhooks.constructEvent(
+    stripeEvent = await stripe.webhooks.constructEventAsync(
       getRawBody(event),
       event.headers['stripe-signature'],
       STRIPE_CONNECT_WEBHOOK_SECRET,
