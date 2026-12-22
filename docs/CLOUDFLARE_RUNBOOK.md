@@ -43,6 +43,9 @@ My Profile, API Tokens, Create Token, **Create Custom Token**:
   propriu adaugi și **Zone, Workers Routes, Edit**, doar pentru zona aceea.
 - Account Resources: doar contul tău.
 
+Dacă publicarea se oprește cu o eroare de drepturi, trimite-mi mesajul din jurnal: nu
+adăuga drepturi la întâmplare.
+
 Id-ul contului e în **Workers & Pages**, în dreapta (Account ID).
 
 ## 4. Secretele din GitHub (~3 min)
@@ -182,8 +185,8 @@ eliberat poate fi luat de oricine.
 
 | Problema | Ce faci |
 |---|---|
-| O publicare a stricat ceva | Cloudflare, menuvia, **Deployments**, versiunea dinainte, Rollback. Revin și codul, și `vars` (deci și `CRON_ENABLED`). NU revin programările cron și nici cheile |
-| Cron-urile fac pagube | PR cu `CRON_ENABLED` înapoi pe `"false"`, apoi Run workflow. Urgent: Settings, Trigger Events, ștergi cron-urile (revin la următoarea publicare) |
+| O publicare a stricat ceva | Cloudflare, menuvia, **Deployments**, versiunea dinainte, Rollback. Revin codul, pagina și `vars` (deci și `CRON_ENABLED`). Programările cron nu revin, iar cheile rămân cele de acum; verifică `/health` după aceea |
+| Cron-urile fac pagube | PR cu `CRON_ENABLED` înapoi pe `"false"`, apoi Run workflow. Urgent: Settings, la **Triggers**, trei puncte, Delete pe fiecare cron (revin la următoarea publicare) |
 | Vrei înapoi pe Netlify | Pagina merge imediat, dar funcțiile de acolo nu au chei: refaci variabilele în Netlify, muți înapoi webhook-urile și adresele din Supabase, oprești cron-urile din Cloudflare |
 
 Revenirea reală e deci **versiunea anterioară a Worker-ului**, nu Netlify.
@@ -221,8 +224,9 @@ orice schimbare a funcțiilor, și îl verifică prin `cloudflare/probe/run.mjs`
 
 **Dovedit acolo:** toate cele 23 de funcții se încarcă; `/health` complet, cu baza;
 semnătura webhook-ului Stripe (bună și stricată); apelurile Stripe pe contul conectat;
-citirea cheilor AI criptate de pe Netlify; protecția adreselor AI ale clienților;
-datele și orele în toate limbile, identice cu Node; construirea notificărilor push;
+decriptarea unei chei criptate ca pe Netlify; rezolvarea numelor pe care se bazează
+filtrul adreselor AI ale clienților; textele de dată, oră și sumă în 8 variante de
+limbă, identice cu Node; construirea notificărilor push;
 fiecare cron pornește funcția lui și numai pe ea; corpurile peste 6 MB primesc 413. Nu
 a apărut niciun blocaj pentru comutare.
 
@@ -245,7 +249,6 @@ răspunde cu pagina aplicației și cu permisiunea de a fi păstrată un an. Dup
 revenire la o versiune veche, un browser care ceruse între timp un fișier de atunci
 poate rămâne cu răspunsul greșit până își golește memoria. Se poate închide trecând
 `/assets/*` prin Worker, cu prețul unei rulări la fiecare fișier.
-
 
 ## 14. Diferențe față de Netlify
 
