@@ -21,6 +21,7 @@ import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { T } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
 import { legibleOn, readableTextOn } from '../lib/themes'
+import { Icon } from './ui/Icon'
 
 const PUB = { bg: '#F8F3EB', text: '#1A1208', muted: '#6B5A3F' } as const
 
@@ -184,7 +185,11 @@ export default function PaymentConfirmedScreen({
                 transition: 'all 0.2s',
               }}
             >
-              <span style={{ fontSize: 16 }}>{fiscalReceiptRequested ? '✓' : '🧾'}</span>
+              <Icon
+                name={fiscalReceiptRequested ? 'check' : 'receipt'}
+                size={20}
+                strokeWidth={1.5}
+              />
               {fiscalReceiptRequested
                 ? T(lang, 'fiscal_requested')
                 : T(lang, 'need_fiscal_receipt')}
@@ -632,13 +637,14 @@ function ThumbButton({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontSize: 26,
+        // Butonul are doar pictogramă, deci conturul ei trece pragul de contrast.
+        color: active ? readableTextOn(color, PUB.text) : legibleOn(color, '#FFFFFF'),
         transition: 'all 0.2s',
         transform: active ? 'scale(1.1)' : 'scale(1)',
       }}
       aria-label={direction === 'up' ? T(lang, 'fb_thumb_up') : T(lang, 'fb_thumb_down')}
     >
-      {direction === 'up' ? '👍' : '👎'}
+      <Icon name={direction === 'up' ? 'thumbsUp' : 'thumbsDown'} size={28} />
     </button>
   )
 }
