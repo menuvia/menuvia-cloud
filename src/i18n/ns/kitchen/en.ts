@@ -32,8 +32,6 @@ const en: Translation<typeof ro> = {
   sync_dismiss: 'Dismiss the error message',
 
   col_new: 'New orders',
-  col_preparing: 'Preparing',
-  col_ready: 'Ready to serve',
   empty_title: 'No orders',
   empty_newHint: 'QR orders will show up here automatically.',
 

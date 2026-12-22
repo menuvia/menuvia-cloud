@@ -35,8 +35,6 @@ const de: Translation<typeof ro> = {
   sync_dismiss: 'Fehlermeldung schließen',
 
   col_new: 'Neue Bestellungen',
-  col_preparing: 'In Zubereitung',
-  col_ready: 'Bereit zum Servieren',
   empty_title: 'Keine Bestellungen',
   empty_newHint: 'Bestellungen per QR erscheinen hier automatisch.',
 

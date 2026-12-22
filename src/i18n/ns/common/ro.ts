@@ -58,6 +58,38 @@ const ro = {
   lang_name_en: 'English',
   lang_name_fr: 'Français',
   lang_name_de: 'Deutsch',
+  // ── NUMELE STĂRILOR — SURSA UNICĂ (lotul C2f). Aceeași stare are același
+  //    nume pe ORICE ecran de personal (Ospătar, Bucătărie, Stadiu mese, harta
+  //    sălii, Rezervări). Se citesc DOAR prin `lib/statusLabels.ts`; clichetul
+  //    NR1–NR4 (`tests/functions/status-labels-ratchet.test.js`) pică pe o
+  //    etichetă de stare definită în alt namespace sau într-o hartă din cod. ──
+  // Comanda (enum `order_status`). „În pregătire” = coloana Bucătăriei și
+  // butonul „Marchează în pregătire”; cardul ospătarului spunea „În preparare”.
+  status_order_new: 'Nou',
+  status_order_confirmed: 'Confirmat',
+  status_order_preparing: 'În pregătire',
+  status_order_ready: 'Gata de servit',
+  status_order_served: 'Servit',
+  status_order_paid: 'Plătit',
+  status_order_cancelled: 'Anulat',
+  status_order_closed: 'Închis',
+  // Masa (harta sălii + „Stadiu mese”). „Cheamă ospătar” pe ambele ecrane
+  // (harta spunea doar „Cheamă”). „De servit” = masa are o comandă gata.
+  status_table_free: 'Liberă',
+  status_table_occupied: 'Ocupată',
+  status_table_calling: 'Cheamă ospătar',
+  status_table_reserved: 'Rezervată',
+  status_table_ready: 'De servit',
+  status_table_bill: 'Cere nota',
+  // Rezervarea (enum `reservation_status`, cu `expired` din mig 289 — distinctă
+  // de „Anulată” și de „No-show”, decizia D1).
+  status_resv_pending: 'În așteptare',
+  status_resv_confirmed: 'Confirmată',
+  status_resv_seated: 'La masă',
+  status_resv_completed: 'Finalizată',
+  status_resv_cancelled: 'Anulată',
+  status_resv_no_show: 'No-show',
+  status_resv_expired: 'Expirată',
   items_count: { one: '{n} produs', few: '{n} produse', other: '{n} de produse' },
 }
 

@@ -126,17 +126,6 @@ export type OrderSource = 'qr' | 'waiter' | 'pickup'
 export type PaymentMethod = 'cash' | 'card_pos' | 'other' | 'meal_voucher' | 'card_online'
 export type MemberRole = 'owner' | 'manager' | 'waiter' | 'kitchen'
 
-export const STATUS_META: Record<OrderStatus, { label: string; color: string; bg: string }> = {
-  new: { label: 'Nou', color: D.t2, bg: D.s3 },
-  confirmed: { label: 'Confirmat', color: D.amber, bg: D.amberA },
-  preparing: { label: 'În preparare', color: D.goldL, bg: D.goldA },
-  ready: { label: 'Gata de servit', color: D.green, bg: D.greenA },
-  served: { label: 'Servit', color: D.info, bg: D.infoA },
-  paid: { label: 'Plătit', color: D.t2, bg: D.s2 },
-  cancelled: { label: 'Anulat', color: D.red, bg: D.redA },
-  closed: { label: 'Închis', color: D.t2, bg: D.s2 },
-}
-
 // Numele COMERCIALE ale planurilor (taxonomia din 3 concepte — vezi
 // lib/features.ts planTier). Intern rămân free/starter/growth/pro/enterprise.
 // 'business' (legacy pre-rebranding) NU mai există: mig 062 a migrat toate

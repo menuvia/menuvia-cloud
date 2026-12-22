@@ -48,10 +48,9 @@ const ro = {
   sync_error: 'Nu am putut sincroniza comenzile. Verifică conexiunea și reîncearcă.',
   sync_dismiss: 'Închide mesajul de eroare',
 
-  // ── Coloanele tabloului (new+confirmed / preparing / ready) ──
+  // ── Coloanele tabloului: „Noi” (new+confirmed) aici; celelalte două poartă
+  //    numele stării din `common.status_order_*` (sursa unică, lotul C2f) ──
   col_new: 'Comenzi noi',
-  col_preparing: 'În pregătire',
-  col_ready: 'Gata de servit',
   empty_title: 'Nicio comandă',
   empty_newHint: 'Comenzile prin QR vor apărea aici automat.',
 
