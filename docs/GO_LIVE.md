@@ -92,13 +92,11 @@ primul boot); testul manual ÎNAINTE de merge (singura verificare umană a serie
 🤖 după deploy, la un cuvânt: rulez advisors (securitate + performanță) pe prod
 și verific logurile funcțiilor prin MCP când e conectat.
 
-## FAZA 3 — Cloudflare Pages (opțional, când vrei — ~15 min)
+## FAZA 3 — Cloudflare
 
-Frontend static pe CDN edge gratuit; funcțiile + cron-urile RĂMÂN pe Netlify,
-proxate transparent. Codul e gata (`src/lib/fn.ts` + `functions/_fn/[[name]].js`);
-pașii click-cu-click + checklist + **rollback DNS instant** în
-`docs/CLOUDFLARE_PAGES.md`. Beneficiu: taie costul de bandwidth Netlify și
-accelerează scanările QR pe 4G. Nu bloca lansarea pe asta — e pasul de după.
+Varianta cu Cloudflare Pages (doar partea statică, cu funcțiile proxate spre
+Netlify) a fost scoasă. O înlocuiește un Worker care servește și pagina, și
+funcțiile, și cron-urile: `docs/CLOUDFLARE_RUNBOOK.md`.
 
 ## FAZA 4 — Praguri de scalare (numere MĂSURATE, nu intuiții)
 

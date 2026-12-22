@@ -1,0 +1,40 @@
+{
+  "secrets": {
+    "SUPABASE_URL": "Supabase, Settings, API: Project URL",
+    "SUPABASE_SERVICE_ROLE_KEY": "Supabase, Settings, API: cheia service_role",
+    "SUPABASE_ANON_KEY": "Supabase, Settings, API: cheia anon (accesul agentului de vânzări la importul AI)",
+    "RESEND_API_KEY": "Resend, API Keys: emailurile",
+    "WEBHOOK_SECRET": "același șir ca în webhook-urile de bază din Supabase (send-push, welcome-email); NU e secretul Stripe",
+    "HEALTH_DIAG_TOKEN": "șir aleator, același ca secretul HEALTH_DIAG_TOKEN din GitHub: deblochează diagnosticul din /health",
+    "CRON_TRIGGER_KEY": "șir aleator: pornirea manuală a unui cron prin HTTP. Nepus, pornirea manuală nu există",
+    "AI_CONFIG_SECRET": "cheia cu care sunt criptate cheile AI ale clienților. Dacă există deja rânduri criptate, trebuie valoarea VECHE, altfel nu se mai pot citi",
+    "PLATFORM_OPENAI_KEY": "cheia OpenAI a platformei: importul AI de meniu"
+  },
+  "optional": {
+    "STRIPE_SECRET_KEY": "doar cheia LIVE, când se deschid plățile; fără ea funcțiile Stripe refuză cererile",
+    "STRIPE_WEBHOOK_SECRET": "împreună cu STRIPE_SECRET_KEY, după crearea endpoint-ului de abonamente",
+    "STRIPE_CONNECT_WEBHOOK_SECRET": "endpoint-ul conturilor conectate (plata online la masă)",
+    "STRIPE_PUBLISHABLE_KEY": "plata online la masă",
+    "STRIPE_STARTER_PRICE_ID": "împreună cu STRIPE_SECRET_KEY: webhook-ul cere toate cele patru prețuri",
+    "STRIPE_GROWTH_PRICE_ID": "împreună cu STRIPE_SECRET_KEY",
+    "STRIPE_PRO_PRICE_ID": "împreună cu STRIPE_SECRET_KEY",
+    "STRIPE_ENTERPRISE_PRICE_ID": "împreună cu STRIPE_SECRET_KEY",
+    "STRIPE_TRIAL_DAYS": "lipsă înseamnă 30 de zile de probă",
+    "SMSO_API_KEY": "SMS-urile către oaspeți; fără ea se sar",
+    "SMSO_SENDER": "expeditor alfanumeric, doar după aprobarea SMSO",
+    "SLACK_WEBHOOK_URL": "alertele în Slack; fără ea se sar",
+    "VAPID_PUBLIC_KEY": "notificările push ale personalului; fără chei se sar",
+    "VAPID_PRIVATE_KEY": "împreună cu VAPID_PUBLIC_KEY",
+    "VAPID_EMAIL": "adresa de contact din notificări; are valoare implicită",
+    "EMAIL_FROM": "expeditorul emailurilor; are valoare implicită",
+    "EMAIL_REPLY_TO": "adresa de răspuns; are valoare implicită",
+    "RECRUTARE_NOTIFY_EMAIL": "unde ajung cererile de pe site; are valoare implicită",
+    "CODVIA_ORDERS_OPEN": "comenzile Codvia sunt închise fără valoarea exactă true",
+    "DB_SIZE_LIMIT_BYTES": "plafonul de stocare al planului Supabase, în octeți; lipsă înseamnă 500 MB",
+    "PLATFORM_ANTHROPIC_KEY": "alt furnizor AI al platformei",
+    "PLATFORM_GEMINI_KEY": "alt furnizor AI al platformei",
+    "PLATFORM_CUSTOM_KEY": "NU se pune niciodată: ar pleca la serverul AI ales de client",
+    "VITE_SUPABASE_URL": "rezervă pentru SUPABASE_URL; inutilă când aceea e pusă",
+    "VITE_SUPABASE_ANON_KEY": "rezervă pentru SUPABASE_ANON_KEY; inutilă când aceea e pusă"
+  }
+}
