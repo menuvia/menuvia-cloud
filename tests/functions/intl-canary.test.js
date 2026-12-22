@@ -11,9 +11,11 @@
 //
 //   IC1  canarul e verde pe Node-ul de aici și nu depinde de datele de română.
 //   IC2  fiecare defect simulat îl înroșește: limbă greșită, ceas de 12 ore,
-//        miezul nopții „24", fus ignorat, sv-SE lipsă, Intl care aruncă (fără
-//        ca vreo excepție să scape).
-//        [PICĂ: CLOCK_CASES sau DAY_CASES golite; `safely` scos]
+//        miezul nopții „24", fus ignorat, altă dată de schimbare a orei, sv-SE
+//        lipsă (în oricare dintre cele două forme), Intl care aruncă (fără ca
+//        vreo excepție să scape).
+//        [PICĂ: CLOCK_CASES sau DAY_CASES golite; rândurile de schimbare a orei
+//         scoase; oricare set din DAY_OPTION_SETS scos; `safely` scos]
 //   IC3  ora, ziua și ziua săptămânii pe o tabelă de instante (miezul nopții,
 //        ambele schimbări de oră, schimbarea anului), valori scrise de mână.
 //   IC4  fiecare tick de 15 minute din 2026 dă EXACT ce dădea vechea formulă.
@@ -21,7 +23,9 @@
 //   IC5  gate-urile din automation-cron, prin handler: aceleași ore ca înainte,
 //        atât pe un runtime sănătos, cât și pe unul fără română.
 //        [PICĂ pe codul vechi, runtime fără română: ștergerile GDPR rulează la
-//         15:35, raportul zilnic la 20:05, cel săptămânal niciodată]
+//         15:35, raportul zilnic la 20:05, cel săptămânal niciodată, iar
+//         batch-ul de comisioane și la 17:45. PICĂ: fereastra `day <= 2 &&
+//         hour < 6` lărgită pe oră sau pe zi]
 //   IC6  canar roșu → 500 `intl_canary_failed`, log clar și NICIUN apel la baza
 //        de date. [PICĂ: verificarea canarului scoasă din handler]
 //
@@ -41,7 +45,7 @@ const RealDTF = Intl.DateTimeFormat
 // de formatorul real, cum ar face un build ICU redus.
 function runtime({ locale = (l) => l, options = (o) => o }) {
   return function DateTimeFormat(l, o) {
-    return new RealDTF(locale(l), options({ ...o }))
+    return new RealDTF(locale(l, { ...o }), options({ ...o }))
   }
 }
 const without = (key) => (o) => {
@@ -54,7 +58,14 @@ const BROKEN = {
   'ceas de 12 ore (hourCycle ignorat)': runtime({ options: without('hourCycle') }),
   'miezul nopții ca „24"': runtime({ options: (o) => (o.hourCycle ? { ...o, hourCycle: 'h24' } : o) }),
   'fusul ignorat (UTC)': runtime({ options: (o) => ({ ...o, timeZone: 'UTC' }) }),
+  // Beirutul are aceleași +2/+3 ca Bucureștiul, dar schimbă ora la alt moment al
+  // zilei: se vede DOAR pe rândurile de schimbare a orei.
+  'altă dată de schimbare a orei': runtime({ options: (o) => ({ ...o, timeZone: 'Asia/Beirut' }) }),
   'sv-SE lipsă': runtime({ locale: (l) => (/^sv\b/.test(l) ? 'en-US' : l) }),
+  // Câte un defect pentru fiecare set de opțiuni al zilei (cel cu câmpuri
+  // explicite și cel doar cu fusul, din oblio-generator).
+  'sv-SE greșit cu câmpuri explicite': runtime({ locale: (l, o) => (/^sv\b/.test(l) && o.year ? 'en-US' : l) }),
+  'sv-SE greșit doar cu fusul': runtime({ locale: (l, o) => (/^sv\b/.test(l) && !o.year ? 'en-US' : l) }),
   'Intl aruncă': function DateTimeFormat() {
     throw new RangeError('Invalid time zone specified: Europe/Bucharest')
   },
@@ -186,7 +197,8 @@ describe('automation-cron: gate-urile de timp și canarul', () => {
       error: null,
     })
     state.fromHandlers.email_queue = () => ({ data: [], error: null })
-    state.fromHandlers.affiliate_payouts = () => ({ data: null, count: 1, error: null })
+    // Niciun draft de plată pe luna curentă: în fereastra lui, batch-ul rulează.
+    state.fromHandlers.affiliate_payouts = () => ({ data: null, count: 0, error: null })
     for (const rpc of ['compute_weekly_report', 'compute_daily_report']) {
       state.rpcHandlers[rpc] = () => ({ data: { orders: 0 }, error: null })
     }
@@ -212,6 +224,7 @@ describe('automation-cron: gate-urile de timp și canarul', () => {
   const GATED = [
     'cleanup_old_rate_limits',
     'process_account_deletions',
+    'run_affiliate_payout_batch',
     'compute_weekly_report',
     'detect_winback_inactive',
     'detect_nps_due',
@@ -237,6 +250,13 @@ describe('automation-cron: gate-urile de timp și canarul', () => {
     ['2026-09-04T16:45:00Z', 'vin. 19:45', ['compute_weekly_report']],
     ['2026-10-30T04:05:00Z', 'vin. 06:05', []],
     ['2026-10-29T16:05:00Z', 'joi 18:05', []],
+    // Batch-ul de comisioane: zilele 1–2 ale lunii din ROMÂNIA, înainte de 06:00.
+    // Primul tick e încă 31 octombrie în UTC, ultimul e încă 2 noiembrie.
+    ['2026-10-31T22:05:00Z', 'dum. 00:05', ['run_affiliate_payout_batch']],
+    ['2026-11-01T03:45:00Z', 'dum. 05:45', ['run_affiliate_payout_batch']],
+    ['2026-11-01T04:05:00Z', 'dum. 06:05', []],
+    ['2026-11-01T15:45:00Z', 'dum. 17:45', []],
+    ['2026-11-02T22:05:00Z', 'mar. 00:05', []],
   ]
 
   for (const [runtimeName, DTF] of [['sănătos', RealDTF], ['fără română', NO_ROMANIAN]]) {
@@ -245,6 +265,7 @@ describe('automation-cron: gate-urile de timp și canarul', () => {
       // fiecare fereastră mutată, nu doar prima.
       const ran = {}
       const labels = []
+      const payoutPeriods = []
       for (const [iso, label] of TICKS) {
         state.rpcCalls = []
         const res = await runAt(iso, DTF)
@@ -252,11 +273,14 @@ describe('automation-cron: gate-urile de timp și canarul', () => {
         Intl.DateTimeFormat = RealDTF
         assert.equal(res.statusCode, 200, `${label}: ${res.body}`)
         ran[label] = GATED.filter((rpc) => rpcCallsFor(rpc).length > 0)
+        payoutPeriods.push(...rpcCallsFor('run_affiliate_payout_batch').map((c) => c.args.p_period_month))
         const body = JSON.parse(res.body)
         labels.push(`${body.weekday} ${body.bucharest_time}`)
       }
       assert.deepEqual(ran, Object.fromEntries(TICKS.map(([, label, expected]) => [label, expected])))
       assert.deepEqual(labels, TICKS.map(([, label]) => label))
+      // Luna plății e cea din România, și în primele două ore ale zilei de 1.
+      assert.deepEqual(payoutPeriods, ['2026-11-01', '2026-11-01'])
     })
   }
 

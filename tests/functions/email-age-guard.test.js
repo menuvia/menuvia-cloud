@@ -18,9 +18,11 @@
 //   AG4  prin handler: proaspătul pleacă, vechiul sensibil la timp se închide
 //        `cancelled` cu motiv (rândul NU se șterge, dedup_key și contorul de
 //        încercări neatinse), vechiul care nu depinde de timp pleacă.
-//        [PICĂ pe worker-ul vechi: toate patru pleacă la Resend]
+//        [PICĂ pe worker-ul vechi: toate cinci pleacă la Resend]
 //   AG5  retrimiterea cerută de fondator (admin_retry_email mută scheduled_for
 //        pe acum) pleacă, oricât de vechi e rândul. [PICĂ: vârstă pe created_at]
+//        Excepție: rezervarea trecută și trialul încheiat se închid și la
+//        retrimitere. [PICĂ: momentul ignorat pe un rând retrimis]
 //   AG6  închiderea care eșuează în DB nu trimite emailul și se numără la
 //        `failed`. [PICĂ: eroarea UPDATE-ului ignorată]
 //
@@ -250,6 +252,19 @@ describe('AG4–AG6: prin handler', () => {
     ])
     assert.deepEqual(resend, ['retry@x.test'])
     assert.equal(body.expired, 0)
+  })
+
+  it('AG5: retrimiterea nu învie o rezervare trecută sau un trial încheiat', async () => {
+    const retried = { created_at: iso(NOW - 120 * DAY), scheduled_for: iso(NOW - 60_000) }
+    const past = NOW - 100 * DAY
+    const body = await run([
+      { id: 'rez', template_kind: 'reservation_created', template_data: { starts_at: iso(past) }, ...retried },
+      { id: 'trial', template_kind: 'trial_ending_3d', template_data: { ends_at: Math.floor(past / 1000) }, ...retried },
+    ])
+    assert.deepEqual(resend, [])
+    assert.equal(body.expired, 2)
+    assert.deepEqual(updatesOf('rez').map((u) => u.last_error), ['Expirat înainte de trimitere: ora rezervării a trecut'])
+    assert.deepEqual(updatesOf('trial').map((u) => u.last_error), ['Expirat înainte de trimitere: perioada de probă s-a încheiat'])
   })
 
   it('AG6: închiderea eșuată în DB → emailul NU pleacă, se numără la failed', async () => {

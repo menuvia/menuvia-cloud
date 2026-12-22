@@ -20,7 +20,9 @@
 // Vârsta se măsoară de la `scheduled_for`, ca sonda de coadă din /health (mig
 // 271), nu de la `created_at`: un email programat pentru mai târziu nu e vechi,
 // iar `admin_retry_email` (butonul fondatorului) mută `scheduled_for` pe acum,
-// deci o retrimitere cerută de om pleacă.
+// deci o retrimitere cerută de om pleacă. EXCEPȚIE: tipurile cu `momentKey`. O
+// rezervare trecută sau un trial încheiat nu redevin adevărate la retrimitere,
+// deci rândul se închide și atunci, cu motiv (AG5).
 'use strict'
 
 const HOUR_MS = 60 * 60_000

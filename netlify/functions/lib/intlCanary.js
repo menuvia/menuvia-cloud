@@ -9,7 +9,8 @@
 // NU rulează joburile de timp și întoarce 500 (vezi automation-cron.js).
 //
 // Pur (nicio citire de ceas, rețea sau mediu), nu aruncă niciodată și e ieftin:
-// unsprezece formatări, în jur de 1 ms, o dată per invocare.
+// unsprezece formatări, sub 1 ms, o dată per invocare. (La pornire rece, prima
+// formatare încarcă datele ICU, ~10 ms: cost plătit și de vechiul cod.)
 'use strict'
 
 const { bucharestClock } = require('./bucharestClock')
