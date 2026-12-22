@@ -295,7 +295,9 @@ test('BZ5 bucla pe PC-ul doar de bucătărie nu revendică bonuri fiscale', () =
         );
         process.env.MENUVIA_BRIDGE_CONFIG = file;
         const cfg = loadConfig();
-        const n = await runCycle(cfg);
+        // Fără pauza reală de poll (5 s) — dacă ciclul doarme se verifică în
+        // kitchenCycle.test.js (KQ2/KQ3).
+        const n = await runCycle(cfg, async () => {});
         return { n, cfg, state, fns: state.calls.map((c) => c.fn) };
       } finally {
         supa.close();
