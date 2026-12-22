@@ -210,6 +210,15 @@ export interface Category {
   products: Product[]
   // Traduceri manuale per limbă (cheia = cod de limbă). Vezi src/lib/i18nMenu.ts.
   translations?: Translations | null
+  // Programul categoriei (mig 335, lotul C4b): „HH:MM:SS” / zile ISO 1–7.
+  // Lipsă/null = mereu. Oaspetele o ascunde în afara ferestrei
+  // (lib/categorySchedule.ts); ospătarul o vede mereu.
+  available_from?: string | null
+  available_until?: string | null
+  available_days?: number[] | null
+  // Starea calculată de server la încărcare (informativă: pagina reevaluează
+  // regula la fiecare minut din câmpurile de mai sus).
+  available_now?: boolean
 }
 
 export interface ResolvedQrToken {
@@ -493,6 +502,9 @@ interface RawCategoryRow {
   display_order: number
   meta_text: string | null
   translations: Translations | null
+  available_from?: string | null
+  available_until?: string | null
+  available_days?: number[] | null
 }
 interface RawProductRow {
   id: string
@@ -564,17 +576,32 @@ export async function fetchMenuForRestaurant(restaurantId: string): Promise<Cate
   return fetchMenuLayered(restaurantId)
 }
 
+// Categoriile pentru fallback-ul pe straturi, CU programul (mig 335): paginile
+// oaspetelui aplică aceeași regulă ca pe calea RPC. Pe o bază fără 335
+// coloanele lipsesc (42703) → a doua cerere, fără ele: categoria rămâne
+// „mereu disponibilă”, exact ca înainte.
+const CATEGORY_COLS = 'id, name, display_order, restaurant_id, meta_text, translations'
+async function fetchLayeredCategoryRows(restaurantId: string) {
+  const withSchedule = await supabase
+    .from('categories')
+    .select(`${CATEGORY_COLS}, available_from, available_until, available_days`)
+    .eq('restaurant_id', restaurantId)
+    .order('display_order', { ascending: true })
+  if (withSchedule.error?.code !== '42703') return withSchedule
+  return supabase
+    .from('categories')
+    .select(CATEGORY_COLS)
+    .eq('restaurant_id', restaurantId)
+    .order('display_order', { ascending: true })
+}
+
 async function fetchMenuLayered(restaurantId: string): Promise<Category[]> {
   // ── Layer 1: categories + products în PARALEL ──────────────────
   // Ambele depind DOAR de restaurantId (nu una de alta). Serial degeaba →
   // pe 4G de restaurant, un round-trip Supabase e ~100-300ms. Rezultatul e
   // identic; păstrăm early-exit-urile de mai jos.
   const [catRes, prodRes] = await Promise.all([
-    supabase
-      .from('categories')
-      .select('id, name, display_order, restaurant_id, meta_text, translations')
-      .eq('restaurant_id', restaurantId)
-      .order('display_order', { ascending: true }),
+    fetchLayeredCategoryRows(restaurantId),
     supabase
       .from('products')
       .select(

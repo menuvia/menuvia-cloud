@@ -34,6 +34,9 @@ const HINT_KEYS: Readonly<Record<string, PublicMenuStringKey>> = {
   duplicate_extras: 'err_invalid_options',
   // create_order (mig 317): un extra indisponibil e respins, nu sărit tăcut.
   invalid_extras: 'err_invalid_extras',
+  // create_order (mig 335): categoria produsului e în afara programului ei
+  // (ex. „Mic dejun” după 11:00; pe ridicare — la ora aleasă).
+  category_unavailable: 'err_category_unavailable',
   notes_too_long: 'err_notes_too_long',
   item_notes_too_long: 'err_notes_too_long',
   // sesiunea mesei / tokenul QR (mig 088/092/191)
@@ -191,6 +194,9 @@ const STALE_MENU_KEYS: ReadonlySet<PublicMenuStringKey> = new Set<PublicMenuStri
   'err_missing_required_group',
   'err_invalid_options',
   'err_invalid_extras',
+  // mig 335: meniul reîncărcat ascunde categoria închisă → linia din coș apare
+  // „Nu mai e în meniu” (lotul C4b).
+  'err_category_unavailable',
 ])
 
 export function isStaleMenuGuestError(err: unknown): boolean {

@@ -55,6 +55,39 @@ const ro = {
   saving: 'Se salvează…',
   saveError: 'Nu s-a putut salva categoria: {error}',
 
+  // ── Programul categoriei (lotul C4b, mig 335) ──
+  sched_title: 'Program de afișare',
+  sched_toggle: 'Doar în anumite ore sau zile',
+  sched_always: 'Vizibilă mereu',
+  sched_from: 'De la',
+  sched_until: 'Până la',
+  sched_days: 'Zile',
+  // {from}/{until} = „07:00”; {days} = „L–V”, „S, D”.
+  sched_sumWindow: 'Vizibilă {from}–{until}',
+  sched_sumWindowDays: 'Vizibilă {from}–{until}, {days}',
+  sched_sumDays: 'Vizibilă {days}',
+  sched_overnight: 'Peste miezul nopții: după 00:00 contează ziua în care a început seara.',
+  sched_errBoth: 'Completează ambele ore sau lasă-le goale pe amândouă.',
+  sched_errSame: 'Ora de început și cea de sfârșit nu pot fi egale.',
+  sched_errDays: 'Alege cel puțin o zi.',
+  sched_hint:
+    'În afara programului, clienții nu văd categoria și nu o pot comanda din meniul QR sau la ridicare. Ospătarul o poate adăuga oricând. Orele sunt în fusul orar al localului.',
+  // Zilele, ISO: 1 = luni … 7 = duminică (scurt pe butoane, întreg pentru cititorul de ecran).
+  day_1: 'L',
+  day_2: 'Ma',
+  day_3: 'Mi',
+  day_4: 'J',
+  day_5: 'V',
+  day_6: 'S',
+  day_7: 'D',
+  dayAria_1: 'Luni',
+  dayAria_2: 'Marți',
+  dayAria_3: 'Miercuri',
+  dayAria_4: 'Joi',
+  dayAria_5: 'Vineri',
+  dayAria_6: 'Sâmbătă',
+  dayAria_7: 'Duminică',
+
   // ── Ștergerea ──
   del_title: 'Șterge categorie',
   del_checking: 'Verific produsele categoriei…',
