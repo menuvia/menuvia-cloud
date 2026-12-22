@@ -11,8 +11,8 @@
 //       statusul optimist]
 //   UW2 control POZITIV: 1 rând → rezolvă și statusul nou rămâne (altfel UW1
 //       ar trece și cu o scriere ruptă de tot).
-//   UW3 seat cu 0 rânduri → respinge și revine; assignTable cu 0 rânduri →
-//       respinge.
+//   UW3 seat refuzat pe drepturi (RPC-ul 343 → 42501) → respinge și revine;
+//       assignTable cu 0 rânduri → respinge.
 //   UW4 eroarea Supabase reală trece mai departe, cu rollback.
 //
 // Rollback-ul nu are voie să suprascrie o listă MAI NOUĂ (recenzie CodeRabbit
@@ -190,8 +190,32 @@ const h = vi.hoisted(() => {
     }
     return builder
   }
+  // `seat` trece prin RPC-ul `seat_reservation` (mig 343), nu prin UPDATE: aceeași
+  // coadă de rezultate și porți ca scrierile de mai sus (consumate la `await`,
+  // deci în ordinea apelurilor). Zero rânduri = refuz de drepturi — pe RPC
+  // serverul îl dă ca EROARE 42501, nu ca 200 gol.
+  function rpcCall(): PromiseLike<QueryResult> {
+    return {
+      then: (onFulfilled, onRejected) => {
+        const w = state.writeResults.shift() ?? state.writeResult
+        const res: QueryResult = w.error
+          ? { data: null, error: w.error }
+          : (w.data ?? []).length > 0
+            ? { data: { ok: true }, error: null }
+            : {
+                data: null,
+                error: { message: 'Rolul tău nu poate așeza rezervări', code: '42501' },
+              }
+        const gate = state.writeGates.shift() ?? state.writeGate
+        return (gate ?? Promise.resolve())
+          .then(() => res)
+          .then(onFulfilled, onRejected)
+      },
+    }
+  }
   const supabase = {
     from: () => makeBuilder(),
+    rpc: () => rpcCall(),
     channel: (): FakeChannel => {
       const ch: FakeChannel = {
         on: (_event, _filter, cb) => {

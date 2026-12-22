@@ -340,6 +340,7 @@
     "migration_339_table_sessions_member_funnel",
     "migration_340_staff_reservation",
     "migration_341_served_order_new_round",
-    "migration_342_order_cancelled_by"
+    "migration_342_order_cancelled_by",
+    "migration_343_waiter_seat_reservation"
   ]
 }

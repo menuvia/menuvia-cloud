@@ -86,6 +86,17 @@ const fr: Translation<typeof ro> = {
   resv_titleEmpty: 'Réservations du jour',
   resv_modulesLoadError:
     'Impossible de vérifier si le module de réservations est actif — l’ajout de réservations est masqué jusqu’à la nouvelle tentative.',
+  resv_titleNext: 'Réservations du jour ({n}) · prochaine à {time}',
+  resv_showAll: 'Toutes ({n})',
+  resv_showDue: 'Seulement les 2 prochaines heures',
+  resv_noneDue: 'Aucune réservation dans les 2 prochaines heures.',
+  resv_finish: 'Terminer',
+  resv_noShowDesc: 'Cette action ne peut pas être annulée depuis l’application.',
+  resv_pickTableLabel: 'Table pour {name}',
+  resv_tableTakenSuffix: ' · occupée',
+  resv_err_tableTaken: 'Cette table est occupée par une autre réservation sur le même créneau. Choisissez une autre table.',
+  resv_err_tableInvalid: 'Cette table n’existe plus ou n’est pas active. Rechargez la liste des tables.',
+  resv_err_notSeatable: 'Cette réservation ne peut plus être marquée comme installée (annulée ou terminée).',
 
   section_ready: 'Prêtes à servir',
   section_calls: 'Appels serveur',
@@ -99,6 +110,7 @@ const fr: Translation<typeof ro> = {
   call_billBadge: 'ADDITION DEMANDÉE',
   call_tip: '· pourboire proposé {amount} lei',
   call_take: 'J’y vais',
+  call_takeErr: 'L’appel n’a pas pu être pris en charge. Réessayez.',
 
   reprint_ok: 'Le ticket a été mis dans la file de la cuisine.',
   reprint_noPrinter: 'Aucune imprimante de cuisine n’est connectée (Paramètres → Bridge).',
