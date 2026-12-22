@@ -9,6 +9,10 @@
 //       [PICĂ: fără treapta de compatibilitate (deploy înaintea migrației)]
 //   RS4 orice altă eroare NU cade pe UPDATE (altfel un refuz legitim ar fi
 //       ocolit pe calea directă). Control pozitiv al lui RS3.
+//   RS5 calea de compatibilitate își numără rândurile: UPDATE-ul refuzat de
+//       RLS (200 + zero rânduri) → `Error` cu `code` 42501, nu succes fals.
+//       Control pozitiv: RS3 (un rând atins → rezolvă). [PICĂ: UPDATE-ul fără
+//       `.select('id')` + `zeroRowsAsDenied` — „Așezat” pe un rând neatins]
 //   TT1 mesele ocupate oglindesc EXCLUDE-ul 121/289: suprapunere activă (și
 //       `completed`) ocupă; `expired`/`cancelled`/`no_show`, rândul propriu și
 //       intervalul adiacent `[)` NU. [PICĂ: `expired` lipsă din listă;
@@ -66,6 +70,14 @@ describe('seatReservationOnTable (mig 343)', () => {
     expect(h.update).toHaveBeenCalledWith({ status: 'seated', table_id: 'tbl-3' })
     expect(h.eq).toHaveBeenCalledWith('id', 'res-1')
     expect(h.select).toHaveBeenCalledWith('id')
+  })
+
+  it('RS5 calea veche: zero rânduri atinse = refuz de drepturi', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } })
+    h.select.mockResolvedValue({ data: [], error: null })
+    const err = await seatReservationOnTable('res-1', 'tbl-3').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error & { code?: string }).code).toBe('42501')
   })
 
   it('RS4 altă eroare nu ocolește RPC-ul pe UPDATE', async () => {

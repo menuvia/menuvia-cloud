@@ -11,7 +11,8 @@
 //       statusul optimist]
 //   UW2 control POZITIV: 1 rând → rezolvă și statusul nou rămâne (altfel UW1
 //       ar trece și cu o scriere ruptă de tot).
-//   UW3 seat refuzat pe drepturi (RPC-ul 343 → 42501) → respinge și revine;
+//   UW3 seat refuzat pe drepturi (RPC-ul 343 → 42501; calea veche pe UPDATE cu
+//       0 rânduri e RS5, `reservations-seat.test.ts`) → respinge și revine;
 //       assignTable cu 0 rânduri → respinge.
 //   UW4 eroarea Supabase reală trece mai departe, cu rollback.
 //
@@ -661,12 +662,18 @@ describe('useReservations — rollback-ul e al scrierii care deține rândul', (
     expect(view.result.current.reservations.find((r) => r.id === 'r1')?.status).toBe('seated')
 
     // Control pozitiv: după B, re-citirea amânată rulează din nou și rândul
-    // poartă valoarea serverului.
-    h.state.singleRow = { ...row('r1'), status: 'seated' }
+    // poartă valoarea serverului. `updated_at` diferit: statusul singur e deja
+    // `seated` din patch-ul optimist, deci n-ar dovedi că a doua re-citire s-a
+    // APLICAT (observație din recenzia #429).
+    const serverAt = '2026-10-01T18:05:00.000Z'
+    h.state.singleRow = { ...row('r1'), status: 'seated', updated_at: serverAt }
     const eb = await settle(w.b, g2.release)
     expect(eb).toBeNull()
     await waitFor(() => expect(h.state.singleReads).toBe(2))
-    await waitFor(() => expect(view.result.current.reservations.find((r) => r.id === 'r1')?.status).toBe('seated'))
+    await waitFor(() =>
+      expect(view.result.current.reservations.find((r) => r.id === 'r1')?.updated_at).toBe(serverAt),
+    )
+    expect(view.result.current.reservations.find((r) => r.id === 'r1')?.status).toBe('seated')
   })
 
   it('UW8: valoare autoritară egală cu cea optimistă sosită pe realtime → fără rollback', async () => {

@@ -63,6 +63,32 @@
 //        useReservations.ts (în `commitReservations`) — o scriere directă ar
 //        ocoli ref-ul listei (USR8). Control pozitiv: apelul din
 //        `commitReservations` e găsit. [PICĂ: orice `setReservations(...)` nou]
+// Unirea cu scrierile optimiste ale #429 + recenziile rămase pe #404:
+//   USR11 re-citirea de după așezare, sosită DUPĂ un eveniment realtime mai nou
+//        pe ACELAȘI rând, nu-l rescrie: așezarea lui A reușește, re-citirea lui
+//        (A `seated`) întârzie, între timp un coleg o încheie (`completed`,
+//        realtime) → A rămâne `completed`, iar rândul se re-citește, ca numele
+//        mesei noi să vină din join. Control pozitiv: USR1 (fără eveniment →
+//        re-citirea se aplică). [PICĂ: re-citirea aplicată fără revizia pe rând
+//        (`touchedAt > startedAt` scos din `rereadRow`) → A redevine `seated`]
+//   USR12 `updateStatus` refuzat de RLS (200 + zero rânduri) aruncă 42501 și
+//        rândul revine. Control pozitiv: USR9 (un rând atins → rămâne).
+//        [PICĂ: scrierea fără `.select('id')` + `zeroRowsAsDenied`]
+//   USR13 o scriere pornită cât un refetch era în zbor, apoi REFUZATĂ după ce
+//        refetch-ul s-a aplicat: rândul (păstrat de reconciliere pe patch-ul
+//        optimist, USR9) revine la valoarea dinainte. [PICĂ: registrul golit cu
+//        totul la aplicarea fetch-ului (`optimisticRef.current.clear()`, codul
+//        #429) → A rămâne `completed` deși serverul a refuzat]
+//   USR14 un refetch pornit DUPĂ scriere, dar citit înaintea commit-ului ei, se
+//        aplică (serverul e autoritar, USR9), însă când scrierea reușește rândul
+//        se RE-CITEȘTE. [PICĂ: fără `deferRereadIfInFlight` în aplicarea
+//        fetch-ului → A rămâne `confirmed` deși serverul are `completed`]
+//   USR15 o re-citire pornită cât o scriere era în zbor și sosită DUPĂ succesul
+//        ei (rândul citit înaintea commit-ului) nu readuce starea veche: rândul
+//        se re-citește. [PICĂ: `markTouched` scos la încheierea scrierii]
+//   USR16 o re-citire pornită ÎNAINTEA unui refetch integral deja aplicat e mai
+//        veche decât lista de pe ecran → aruncată, fără altă citire. [PICĂ:
+//        `lastFullRef.current > startedAt` scos din `rereadRow`]
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -101,9 +127,13 @@ const h = vi.hoisted(() => {
     /** Când e setat, răspunsul listei (instantaneu la apel) se livrează abia după poartă. */
     listGate: null as Promise<void> | null,
     singleRow: null as unknown,
+    /** Când e setat, re-citirea unui rând (instantaneu la apel) așteaptă poarta. */
+    singleGate: null as Promise<void> | null,
     updateError: null as { message: string } | null,
     /** Rândurile atinse de UPDATE (PostgREST cu `.select`); gol = refuz RLS. */
     updateRows: [{ id: 'atins' }] as unknown[],
+    /** Când e setat, UPDATE-ul răspunde abia după poartă. */
+    updateGate: null as Promise<void> | null,
     overlapRows: [] as unknown[],
     queries: [] as Call[][],
     handler: null as ((payload: unknown) => void) | null,
@@ -122,7 +152,7 @@ const h = vi.hoisted(() => {
         const res: QueryResult = state.updateError
           ? { data: null, error: state.updateError }
           : { data: state.updateRows, error: null }
-        return Promise.resolve(res)
+        return (state.updateGate ?? Promise.resolve()).then(() => res)
       }
       if (calls.some((c) => c.method === 'gt')) {
         return Promise.resolve({ data: state.overlapRows, error: null })
@@ -146,7 +176,8 @@ const h = vi.hoisted(() => {
       update: record('update'),
       maybeSingle: () => {
         calls.push({ method: 'maybeSingle', args: [] })
-        return Promise.resolve({ data: state.singleRow, error: null })
+        const snapshot = state.singleRow
+        return (state.singleGate ?? Promise.resolve()).then(() => ({ data: snapshot, error: null }))
       },
       then: (onFulfilled, onRejected) => result().then(onFulfilled, onRejected),
     }
@@ -219,8 +250,10 @@ beforeEach(() => {
   h.state.holdLists = false
   h.state.listGate = null
   h.state.singleRow = null
+  h.state.singleGate = null
   h.state.updateError = null
   h.state.updateRows = [{ id: 'atins' }]
+  h.state.updateGate = null
   h.state.overlapRows = []
   h.state.queries = []
   h.state.handler = null
@@ -424,6 +457,196 @@ describe('useReservations — scrierile locale față de refetch', () => {
       await view.result.current.refetch()
     })
     expect(byId(view, 'A')?.status).toBe('no_show')
+  })
+
+  it('USR11 re-citirea de după așezare nu rescrie un eveniment realtime mai nou', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+    const singleReads = () =>
+      h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'maybeSingle')).length
+
+    h.seatRpc.mockResolvedValue(undefined)
+    // Re-citirea de după așezare pleacă și întârzie, cu starea de ATUNCI.
+    let open: () => void = () => undefined
+    h.state.singleGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    h.state.singleRow = row('A', 'seated', 't2', 'Masa 2')
+    let seating: Promise<void> = Promise.resolve()
+    act(() => {
+      seating = view.result.current.seat('A', 't2')
+    })
+    await waitFor(() => expect(singleReads()).toBe(1))
+    expect(byId(view, 'A')?.status).toBe('seated')
+    // Până la re-citire rândul nu arată numele mesei VECHI („Masa 1”).
+    expect(byId(view, 'A')?.table_id).toBe('t2')
+    expect(byId(view, 'A')?.table).toBeNull()
+
+    // Între timp un coleg o încheie: evenimentul e mai nou decât re-citirea.
+    h.state.singleRow = row('A', 'completed', 't2', 'Masa 2')
+    act(() =>
+      handler({ eventType: 'UPDATE', new: { id: 'A', status: 'completed', table_id: 't2' }, old: {} }),
+    )
+    expect(byId(view, 'A')?.status).toBe('completed')
+    h.state.singleGate = null
+    await act(async () => {
+      open()
+      await seating
+    })
+    expect(byId(view, 'A')?.status).toBe('completed')
+    // Rândul s-a re-citit: numele mesei noi vine din join, nu din eveniment.
+    expect(singleReads()).toBe(2)
+    expect(byId(view, 'A')?.table?.name).toBe('Masa 2')
+  })
+
+  it('USR12 updateStatus pe zero rânduri (refuz RLS) aruncă 42501 și rândul revine', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    h.state.updateRows = []
+    let caught: unknown = null
+    await act(async () => {
+      try {
+        await view.result.current.updateStatus('A', 'completed')
+      } catch (e) {
+        caught = e
+      }
+    })
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as { code?: string }).code).toBe('42501')
+    expect(byId(view, 'A')?.status).toBe('confirmed')
+  })
+
+  it('USR13 scriere pornită în timpul unui refetch, refuzată după el → rândul revine', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+
+    let openList: () => void = () => undefined
+    h.state.listGate = new Promise<void>((ok) => {
+      openList = ok
+    })
+    let refetching: Promise<void> = Promise.resolve()
+    act(() => {
+      refetching = view.result.current.refetch()
+    })
+    let answer: () => void = () => undefined
+    h.state.updateGate = new Promise<void>((ok) => {
+      answer = ok
+    })
+    h.state.updateError = { message: 'boom' }
+    let writing: Promise<void> = Promise.resolve()
+    act(() => {
+      writing = view.result.current.updateStatus('A', 'completed')
+      writing.catch(() => undefined)
+    })
+    await act(async () => {
+      openList()
+      await refetching
+    })
+    // Refetch-ul e de dinaintea scrierii: rândul rămâne pe patch-ul optimist.
+    expect(byId(view, 'A')?.status).toBe('completed')
+
+    await act(async () => {
+      answer()
+      await expect(writing).rejects.toThrow('boom')
+    })
+    expect(byId(view, 'A')?.status).toBe('confirmed')
+  })
+
+  it('USR14 refetch pornit după scriere, citit înaintea commit-ului ei → rândul se re-citește', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    let answer: () => void = () => undefined
+    h.state.updateGate = new Promise<void>((ok) => {
+      answer = ok
+    })
+    let writing: Promise<void> = Promise.resolve()
+    act(() => {
+      writing = view.result.current.updateStatus('A', 'completed')
+    })
+    expect(byId(view, 'A')?.status).toBe('completed')
+    // Serverul încă nu a comis scrierea: lista o dă pe A `confirmed`.
+    await act(async () => {
+      await view.result.current.refetch()
+    })
+    expect(byId(view, 'A')?.status).toBe('confirmed')
+
+    h.state.singleRow = row('A', 'completed', 't1', 'Masa 1')
+    await act(async () => {
+      answer()
+      await writing
+    })
+    await waitFor(() => expect(byId(view, 'A')?.status).toBe('completed'))
+    expect(byId(view, 'A')?.table?.name).toBe('Masa 1')
+  })
+
+  it('USR15 re-citire pornită în timpul unei scrieri, sosită după succesul ei → se reia', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+    const singleReads = () =>
+      h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'maybeSingle')).length
+
+    let answer: () => void = () => undefined
+    h.state.updateGate = new Promise<void>((ok) => {
+      answer = ok
+    })
+    let writing: Promise<void> = Promise.resolve()
+    act(() => {
+      writing = view.result.current.updateStatus('A', 'completed')
+    })
+    // Re-citirea vede rândul de DINAINTEA commit-ului și întârzie.
+    let open: () => void = () => undefined
+    h.state.singleGate = new Promise<void>((ok) => {
+      open = ok
+    })
+    h.state.singleRow = row('A', 'confirmed', 't1', 'Masa 1')
+    act(() => handler({ eventType: 'INSERT', new: { id: 'A' }, old: {} }))
+    expect(singleReads()).toBe(1)
+    await act(async () => {
+      answer()
+      await writing
+    })
+    expect(byId(view, 'A')?.status).toBe('completed')
+
+    h.state.singleGate = null
+    h.state.singleRow = row('A', 'completed', 't1', 'Masa 1')
+    await act(async () => {
+      open()
+    })
+    await waitFor(() => expect(singleReads()).toBe(2))
+    expect(byId(view, 'A')?.status).toBe('completed')
+  })
+
+  it('USR16 re-citirea mai veche decât un refetch aplicat e aruncată', async () => {
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'A')).toBeDefined())
+    const handler = h.state.handler
+    if (!handler) throw new Error('canalul nu are handler')
+    const singleReads = () =>
+      h.state.queries.filter((q: Call[]) => q.some((c: Call) => c.method === 'maybeSingle')).length
+
+    const gate: { p: Promise<void>; open: () => void } = { p: Promise.resolve(), open: () => undefined }
+    gate.p = new Promise<void>((ok) => {
+      gate.open = ok
+    })
+    h.state.singleGate = gate.p
+    h.state.singleRow = row('A', 'confirmed', 't1', 'Masa 1')
+    act(() => handler({ eventType: 'INSERT', new: { id: 'A' }, old: {} }))
+    // Refetch-ul pornește după ea și se aplică întâi.
+    h.state.listRows = [row('A', 'no_show', 't1', 'Masa 1'), row('B', 'confirmed', 't3', 'Masa 3')]
+    await act(async () => {
+      await view.result.current.refetch()
+    })
+    expect(byId(view, 'A')?.status).toBe('no_show')
+    await act(async () => {
+      gate.open()
+      await gate.p
+    })
+    expect(byId(view, 'A')?.status).toBe('no_show')
+    expect(singleReads()).toBe(1)
   })
 
   it('USR10 toate scrierile listei trec prin commitReservations', () => {
