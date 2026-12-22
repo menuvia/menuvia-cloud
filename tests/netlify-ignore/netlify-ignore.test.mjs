@@ -1,8 +1,10 @@
 // tests/netlify-ignore/netlify-ignore.test.mjs
-// NI1–NI10: comanda `ignore` din netlify.toml (scripts/netlify-ignore.sh), pe un
+// NI1–NI16: comanda `ignore` din netlify.toml (scripts/netlify-ignore.sh), pe un
 // repo git de TEST construit aici (fără rețea). Contractul Netlify e inversat:
 // exit 0 = build ANULAT, exit 1 = build RULEAZĂ — o greșeală poate opri
-// producția, deci fiecare caz incert trebuie să ducă la BUILD.
+// producția, deci fiecare caz incert trebuie să ducă la BUILD. Producția se
+// publică la CERERE (NI12–NI16), deci regula „ce fișiere intră în build” se
+// verifică pe un branch deploy (NI4–NI6, NI9, NI11): acolo decide ea.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs'
@@ -45,10 +47,10 @@ test('NI1: deploy-preview → SKIP mereu, chiar cu cod schimbat', () => {
   const head = commit({ 'src/a.ts': '2' })
   assert.equal(run({ CONTEXT: 'deploy-preview', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, SKIP)
 })
-test('NI2: producție cu cod schimbat → BUILD', () => {
+test('NI2: branch deploy cu cod schimbat → BUILD', () => {
   const base = g('rev-parse', 'HEAD~1')
   const head = g('rev-parse', 'HEAD')
-  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
+  assert.equal(run({ CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
 })
 test('NI3: doar docs/tests/.github/supabase/*.md din rădăcină → SKIP pe producție și pe branch deploy', () => {
   const base = g('rev-parse', 'HEAD')
@@ -61,19 +63,19 @@ test('NI3: doar docs/tests/.github/supabase/*.md din rădăcină → SKIP pe pro
 test('NI4: menuvia-pack/ INTRĂ în build (LegalPage îl importă) → BUILD', () => {
   const base = g('rev-parse', 'HEAD')
   const head = commit({ 'menuvia-pack/02-DRAFT-TERMENI.md': 'x' })
-  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
+  assert.equal(run({ CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
 })
 test('NI5: netlify.toml / funcții / package.json → BUILD', () => {
   for (const f of ['netlify.toml', 'netlify/functions/health.js', 'package.json', 'index.html', 'public/x.png']) {
     const base = g('rev-parse', 'HEAD')
     const head = commit({ [f]: String(Math.random()) })
-    assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD, f)
+    assert.equal(run({ CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD, f)
   }
 })
 test('NI6: un singur fișier relevant printre multe irelevante → BUILD', () => {
   const base = g('rev-parse', 'HEAD')
   const head = commit({ 'docs/z.md': String(Math.random()), 'src/b.ts': String(Math.random()) })
-  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
+  assert.equal(run({ CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
 })
 test('NI7: fără bază / bază necunoscută / aceeași bază (redeploy manual) → BUILD', () => {
   const head = g('rev-parse', 'HEAD')
@@ -89,7 +91,7 @@ test('NI8: [skip ignore] în mesaj → BUILD chiar dacă s-au schimbat doar docs
 test('NI9: subdirector cu nume asemănător (docs-site/, testsuite/) NU e ignorat', () => {
   const base = g('rev-parse', 'HEAD')
   const head = commit({ 'docs-site/a.md': String(Math.random()), 'testsuite/a.ts': '1' })
-  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
+  assert.equal(run({ CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
 })
 test('NI11: mutarea unui fișier din src/ în docs/ (rename) → BUILD, nu SKIP', () => {
   // Fără --no-renames, `git diff --name-only` listează doar calea NOUĂ (docs/…),
@@ -100,10 +102,40 @@ test('NI11: mutarea unui fișier din src/ în docs/ (rename) → BUILD, nu SKIP'
   g('mv', 'src/moved.ts', 'docs/moved.ts')
   g('commit', '-q', '-m', 'mută src → docs')
   const head = g('rev-parse', 'HEAD')
-  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
+  assert.equal(run({ CONTEXT: 'branch-deploy', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
 })
 test('NI10: netlify.toml folosește scriptul ca `ignore` în [build]', () => {
   const toml = readFileSync(join(ROOT, 'netlify.toml'), 'utf8')
   const buildBlock = toml.split(/^\[/m).find((b) => b.startsWith('build]'))
   assert.match(buildBlock, /^\s*ignore\s*=\s*"bash scripts\/netlify-ignore\.sh"\s*$/m)
+})
+test('NI12: producție cu cod schimbat, fără cerere → SKIP, iar logul spune cum se publică', () => {
+  const base = g('rev-parse', 'HEAD')
+  const head = commit({ 'src/p.ts': String(Math.random()) }, 'Meniu: ceva nou (#1)')
+  const r = run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head })
+  assert.equal(r.code, SKIP, r.out)
+  assert.match(r.out, /\[deploy\]/)
+})
+test('NI13: [deploy] în TITLU → BUILD pe producție, cu tot ce s-a strâns de la ultima publicare', () => {
+  const base = g('rev-parse', 'HEAD')
+  commit({ 'src/p1.ts': '1' }, 'unu')
+  const head = commit({ 'docs/p2.md': '1' }, 'doi [deploy]')
+  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, BUILD)
+})
+test('NI14: [deploy] doar în CORP → SKIP (descrierea unui PR poate pomeni marcajul)', () => {
+  const base = g('rev-parse', 'HEAD')
+  const head = commit({ 'src/p3.ts': '1' }, 'titlu\n\nPublicarea se cere cu [deploy].')
+  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: base, COMMIT_REF: head }).code, SKIP)
+})
+test('NI15: build hook (INCOMING_HOOK_TITLE) → BUILD; pe deploy-preview tot SKIP', () => {
+  const base = g('rev-parse', 'HEAD~1')
+  const head = g('rev-parse', 'HEAD')
+  const env = { CACHED_COMMIT_REF: base, COMMIT_REF: head, INCOMING_HOOK_TITLE: 'publica' }
+  assert.equal(run({ ...env, CONTEXT: 'production' }).code, BUILD)
+  assert.equal(run({ ...env, CONTEXT: 'deploy-preview' }).code, SKIP)
+})
+test('NI16: cererea nu se moștenește: commit-ul de după [deploy] nu mai publică singur', () => {
+  const published = commit({ 'src/p4.ts': '1' }, 'publică [deploy]')
+  const head = commit({ 'src/p5.ts': '1' }, 'următorul merge')
+  assert.equal(run({ CONTEXT: 'production', CACHED_COMMIT_REF: published, COMMIT_REF: head }).code, SKIP)
 })
