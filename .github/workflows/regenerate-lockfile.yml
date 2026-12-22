@@ -43,13 +43,29 @@ jobs:
           node-version: '22'
 
       - name: Reconciliază lockfile-ul cu package.json
-        # Regenerare DE LA ZERO: reconcilierea incrementală contra unui lockfile
-        # stale (placeholder din main) pică pe ERESOLVE — npm ține versiunile
-        # vechi din arbore în conflict cu range-urile noi (dovedit pe vite 8).
+        # Implicit: regenerare DE LA ZERO — reconcilierea incrementală contra unui
+        # lockfile stale (placeholder din main) pică pe ERESOLVE: npm ține
+        # versiunile vechi din arbore în conflict cu range-urile noi (dovedit pe
+        # vite 8).
+        # Mod ȚINTIT, pe ramurile `regen-lock/targeted/**`: lockfile-ul e cel din
+        # main, la zi, iar package.json schimbă un singur lucru (tipic un
+        # override de securitate). Reconcilierea incrementală atinge atunci DOAR
+        # pachetele cerute de schimbare; o regenerare de la zero ar re-rezolva tot
+        # arborele (sute de pachete) ca să repare unul singur. Avizul dompurify
+        # GHSA-hrxw-jjj6-2g2j (dec 2026) a cerut modul acesta.
         # --package-lock-only: nu instalează nimic; --ignore-scripts: fără husky.
+        env:
+          TARGET_REF: ${{ inputs.branch || github.ref_name }}
         run: |
-          rm -f package-lock.json
-          npm install --package-lock-only --ignore-scripts
+          case "$TARGET_REF" in
+            regen-lock/targeted/*)
+              npm install --package-lock-only --ignore-scripts
+              ;;
+            *)
+              rm -f package-lock.json
+              npm install --package-lock-only --ignore-scripts
+              ;;
+          esac
 
       - name: Commit + push dacă s-a schimbat
         run: |
