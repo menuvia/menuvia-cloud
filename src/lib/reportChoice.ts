@@ -6,15 +6,28 @@
 // dată stricată, un număr de zile pe care ecranul nu-l oferă).
 import { isValidYmd } from './dates'
 import type { ReportPeriod } from './reportsExport'
+import {
+  ANALYTICS_DEFAULT_PERIOD,
+  ANALYTICS_LAST_DAYS,
+  type AnalyticsPeriod,
+  type YmdRange,
+} from './analyticsPeriod'
 
 export const REPORTS_CHOICE_KEY = 'menuvia:reports:period'
-export const ANALYTICS_DAYS_KEY = 'menuvia:analytics:days'
+export const ANALYTICS_CHOICE_KEY = 'menuvia:analytics:period'
 
 const REPORT_PERIODS: readonly ReportPeriod[] = ['today', 'week', 'month', 'custom']
 
 export interface ReportsChoice {
   period: ReportPeriod
-  custom: { from: string; to: string }
+  custom: YmdRange
+}
+
+/** Un interval salvat valid: două date REALE cu `from` ≤ `to` ≤ azi. */
+function parseRange(raw: unknown, todayYmd: string): YmdRange | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { from, to } = raw as Record<string, unknown>
+  return isValidYmd(from) && isValidYmd(to) && from <= to && to <= todayYmd ? { from, to } : null
 }
 
 /** Implicitul filei Vânzări: „Azi”, cu intervalul personalizat pe ziua de azi. */
@@ -34,18 +47,33 @@ export function parseReportsChoice(raw: unknown, todayYmd: string): ReportsChoic
   const r = raw as Record<string, unknown>
   const period = REPORT_PERIODS.find((p) => p === r.period)
   if (!period) return null
-  const c = r.custom && typeof r.custom === 'object' ? (r.custom as Record<string, unknown>) : {}
-  const from = c.from
-  const to = c.to
-  if (isValidYmd(from) && isValidYmd(to) && from <= to && to <= todayYmd) return { period, custom: { from, to } }
+  const custom = parseRange(r.custom, todayYmd)
+  if (custom) return { period, custom }
   return period === 'custom' ? null : { period, custom: { from: todayYmd, to: todayYmd } }
 }
 
-/** Intervalele oferite de Statistici (zile). */
-export const ANALYTICS_DAY_OPTIONS: readonly number[] = [7, 14, 30]
-export const ANALYTICS_DEFAULT_DAYS = 30
+// ── Statistici: „Azi”, 7/14/30 de zile sau un interval ales (lotul C6b) ──
+const ANALYTICS_PERIODS: readonly AnalyticsPeriod[] = ['today', ...ANALYTICS_LAST_DAYS, 'custom']
 
-/** Numărul de zile citit din stocare: doar unul dintre butoanele ecranului. */
-export function parseAnalyticsDays(raw: unknown): number | null {
-  return typeof raw === 'number' && ANALYTICS_DAY_OPTIONS.includes(raw) ? raw : null
+export interface AnalyticsChoice {
+  period: AnalyticsPeriod
+  custom: YmdRange
+}
+
+/** Implicitul filei Statistici: ultimele 30 de zile, intervalul pe ziua de azi. */
+export function defaultAnalyticsChoice(todayYmd: string): AnalyticsChoice {
+  return { period: ANALYTICS_DEFAULT_PERIOD, custom: { from: todayYmd, to: todayYmd } }
+}
+
+/** Alegerea citită din stocare, cu ACEEAȘI regulă ca `parseReportsChoice`: doar
+ *  una dintre perioadele ecranului (zilele ca NUMĂR), iar un interval invalid
+ *  invalidează doar „Alt interval” (null → implicitul). */
+export function parseAnalyticsChoice(raw: unknown, todayYmd: string): AnalyticsChoice | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const period = ANALYTICS_PERIODS.find((p) => p === r.period)
+  if (period === undefined) return null
+  const custom = parseRange(r.custom, todayYmd)
+  if (custom) return { period, custom }
+  return period === 'custom' ? null : { period, custom: { from: todayYmd, to: todayYmd } }
 }
