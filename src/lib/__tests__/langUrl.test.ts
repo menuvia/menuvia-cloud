@@ -18,6 +18,14 @@
 //         apoi browserul (dacă e una din cele 7), apoi BAZA localului — nu EN;
 //         un robot sare peste browser. [PICĂ: fallback-ul vechi pe 'en'; robotul
 //         care primește limba browserului]
+//   HRF5  clichet pe /m/:slug: ORICE schimbare a limbii afișate
+//         (`setPickedLang`) scrie și adresa, în aceeași ramură. Singura excepție
+//         e resetul la schimbarea restaurantului (calea adresei e deja alta).
+//         Prins la unirea C8a (limba salvată cu coșul) cu C8e: ramura de
+//         restaurare schimba limba, iar adresa rămânea fără `?lang=`. [PICĂ:
+//         `replaceUrlLang` scos din ramura limbii restaurate]
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
   searchWithLang,
@@ -101,5 +109,22 @@ describe('initialReservePageLang', () => {
     // Robotul: baza, chiar cu browserul în engleză; `?lang=` rămâne respectat.
     expect(initialReservePageLang({ ...base, crawler: true, search: '' })).toBe('ro')
     expect(initialReservePageLang({ ...base, crawler: true, search: '?lang=de' })).toBe('de')
+  })
+})
+
+describe('PublicMenuPage — adresa urmează limba afișată', () => {
+  it('HRF5 fiecare setPickedLang scrie și `?lang=`, mai puțin resetul pe restaurant', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/pages/PublicMenuPage.tsx'), 'utf8')
+    // Ramura = de la apel până la primul `return` sau acolada care o închide.
+    const branches = src
+      .split(/^\s*setPickedLang\(/m)
+      .slice(1)
+      .map((rest) => rest.split(/^\s*(?:return\b|\})/m)[0])
+    // Control pozitiv: alegerea manuală, `?lang=`, limba salvată cu coșul,
+    // resetul defensiv, auto-detectul și resetul pe restaurant.
+    expect(branches).toHaveLength(6)
+    const silent = branches.filter((b) => !b.includes('replaceUrlLang('))
+    expect(silent).toHaveLength(1)
+    expect(silent[0]).toContain('hydratedCartRef.current = null')
   })
 })
