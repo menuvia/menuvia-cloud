@@ -34,6 +34,12 @@
 //          pică: numărarea doar cu `!inner` (fără comparația totalului cu
 //          plățile cu sesiune vizibilă). Control pozitiv: C2cT2 (toate egale cu
 //          0) și C2cT6 (totaluri egale, 2 pe masă → avertisment cu numărul).
+//   C2cT10 „Șterge” pe o masă cu comenzi deschise / plăți online DEJA numărate
+//          nu trimite DELETE-ul (pe o bază fără mig 336 serverul nu refuză, iar
+//          cascada ar șterge plățile despre care dialogul spune că rămân), ci
+//          oferă dezactivarea, cu blocanții numiți. Mutația care pică:
+//          `handleDelete` fără garda pe numărători („Masă ștearsă”). Control
+//          pozitiv: C2cT2 (zero peste tot → ștergerea pleacă).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -280,6 +286,28 @@ describe('Mese & QR — ștergerea unei mese cu plăți online', () => {
     expect(
       await screen.findByText(/Nu am putut verifica dacă masa are plăți online/),
     ).toBeInTheDocument()
+  })
+})
+
+describe('Mese & QR — „Șterge” pe o masă știută folosită', () => {
+  it.each([
+    ['comenzi deschise', 2, 0, 'comenzi deschise'],
+    ['plăți online', 0, 2, 'plăți online (în curs sau încasate)'],
+    ['amândouă', 1, 1, 'comenzi deschise, plăți online (în curs sau încasate)'],
+  ])('C2cT10: %s → fără DELETE, se oferă dezactivarea', async (_name, orders, pays, list) => {
+    h.openCount = orders
+    h.payCount = pays
+    const user = await openDelete()
+    const del = screen.getByRole('button', { name: 'Șterge' })
+    await waitFor(() => expect(del).toBeEnabled())
+    await user.click(del)
+    await waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+    const opts = h.confirm.mock.calls[0]![0]
+    expect(opts.title).toBe('Masa „Masa 1” e folosită acum')
+    expect(opts.description).toContain(`Nu poate fi ștearsă cât timp are: ${list}.`)
+    expect(h.deletes).toBe(0)
+    expect(h.updates).toEqual([])
+    expect(screen.queryByText('Masă ștearsă')).not.toBeInTheDocument()
   })
 })
 
