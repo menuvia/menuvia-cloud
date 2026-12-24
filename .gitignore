@@ -21,3 +21,7 @@ test-results/
 .idea/
 /supabase/schema.sql
 /supabase/_migration_backups/
+
+# Wrangler (Worker-ul Cloudflare): starea locală și cheile de dezvoltare
+.wrangler/
+.dev.vars*

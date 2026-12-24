@@ -1,0 +1,33 @@
+{
+  "name": "menuvia-probe",
+  "main": "index.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": [
+      "*/5 * * * *",
+      "*/15 * * * *",
+      "7,22,37,52 * * * *",
+      "*/30 * * * *",
+      "5,35 * * * *",
+      "3,18,33,48 * * * *"
+    ]
+  },
+  "vars": {
+    "CRON_ENABLED": "true",
+    "CRON_TRIGGER_KEY": "probe-cron-key",
+    "SUPABASE_URL": "http://127.0.0.1:8799",
+    "SUPABASE_SERVICE_ROLE_KEY": "probe-service-role",
+    "RESEND_API_KEY": "probe-resend",
+    "SMSO_API_KEY": "probe-smso",
+    "SLACK_WEBHOOK_URL": "http://127.0.0.1:8799/slack",
+    "STRIPE_SECRET_KEY": "sk_test_probe",
+    "STRIPE_WEBHOOK_SECRET": "whsec_probe",
+    "STRIPE_STARTER_PRICE_ID": "price_probe_starter",
+    "STRIPE_GROWTH_PRICE_ID": "price_probe_growth",
+    "STRIPE_PRO_PRICE_ID": "price_probe_pro",
+    "STRIPE_ENTERPRISE_PRICE_ID": "price_probe_enterprise"
+  }
+}

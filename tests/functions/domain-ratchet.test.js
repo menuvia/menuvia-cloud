@@ -15,8 +15,8 @@
 //        face DR1/DR2 trivial adevărate) și vede sursa unică.
 //   DR4  CLICHET D3 (pachetul 5): `menuvia.com` NU ne aparține. Niciun URL
 //        (`https://menuvia.com`, `//www.menuvia.com/...`, `http://app.menuvia.com`)
-//        nu apare în NICIUN fișier livrat (src, funcții, index.html, public/,
-//        netlify.toml) — NICI în comentarii. Domeniul rămâne doar ca nume de
+//        nu apare în NICIUN fișier livrat (src, funcții, cloudflare/, index.html,
+//        public/, netlify.toml) — NICI în comentarii. Domeniul rămâne doar ca nume de
 //        host pentru DETECȚIE (registrul DR2), nu ca URL generabil.
 //   DR5  nicio piesă din afara sursei unice nu citește `SITE_HOSTS.com`/`COM_APP_URL`
 //        (singura cale prin care un URL .com ar putea fi GENERAT din hostname).
@@ -123,6 +123,7 @@ describe('domain-ratchet — domeniul scris într-un singur loc', () => {
     const files = [
       ...walk(path.join(ROOT, 'src'), ['.ts', '.tsx', '.css', '.json'], []),
       ...walk(path.join(ROOT, 'netlify', 'functions'), ['.js', '.json'], []),
+      ...walk(path.join(ROOT, 'cloudflare'), ['.json', '.cjs', '.mjs', '_headers', '_redirects'], []),
       ...walk(path.join(ROOT, 'public'), ['.html', '.xml', '.txt', '.json', '.webmanifest', '.js'], []),
       ...['index.html', 'netlify.toml'].map((f) => path.join(ROOT, f)).filter((f) => fs.existsSync(f)),
     ]
@@ -138,6 +139,7 @@ describe('domain-ratchet — domeniul scris într-un singur loc', () => {
     // anti-vacuitate: scanarea chiar vede ambele surse unice
     assert.ok(files.some((f) => f.endsWith(path.join('src', 'lib', 'domain.ts'))))
     assert.ok(files.some((f) => f.endsWith(path.join('lib', 'appUrl.js'))))
+    assert.ok(files.some((f) => f.endsWith(path.join('cloudflare', 'wrangler.json'))))
     // controlul pozitiv al regexului
     assert.ok(URL_COM.test('x = "https://menuvia.com/q/abc"'))
     assert.ok(URL_COM.test('href="//www.menuvia.com"'))
