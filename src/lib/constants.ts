@@ -143,32 +143,32 @@ export const PLAN_LABELS: Record<string, string> = {
 // Toți 14 alergeni obligatorii conform legislației europene.
 // Afișarea în meniu digital este obligatorie. Risc: amendă ANPC.
 export const ALLERGENS = [
-  { id: 'gluten', label: 'Gluten', emoji: '🌾', desc: 'grâu, secară, orz, ovăz' },
-  { id: 'crustacee', label: 'Crustacee', emoji: '🦐', desc: 'creveți, crab, homar' },
-  { id: 'oua', label: 'Ouă', emoji: '🥚', desc: 'toate preparatele cu ouă' },
-  { id: 'peste', label: 'Pește', emoji: '🐟', desc: 'inclusiv sosuri cu pește' },
-  { id: 'arahide', label: 'Arahide', emoji: '🥜', desc: 'inclusiv ulei de arahide' },
-  { id: 'soia', label: 'Soia', emoji: '🫘', desc: 'inclusiv tofu, lapte soia' },
-  { id: 'lapte', label: 'Lapte', emoji: '🥛', desc: 'inclusiv lactate, unt' },
-  { id: 'nuci', label: 'Nuci', emoji: '🌰', desc: 'migdale, nuci, alune, caju' },
-  { id: 'telina', label: 'Țelină', emoji: '🌿', desc: 'frunze, tulpini, semințe' },
-  { id: 'mustar', label: 'Muștar', emoji: '🟡', desc: 'semințe, frunze, pulbere' },
-  { id: 'susan', label: 'Susan', emoji: '🌱', desc: 'semințe și ulei de susan' },
-  { id: 'sulfiti', label: 'Sulfiți', emoji: '🍷', desc: 'vin, oțet, fructe uscate' },
-  { id: 'lupin', label: 'Lupin', emoji: '🌼', desc: 'făină și semințe de lupin' },
-  { id: 'molusce', label: 'Moluște', emoji: '🐚', desc: 'scoici, caracatițe, calmar' },
+  { id: 'gluten', label: 'Gluten', desc: 'grâu, secară, orz, ovăz' },
+  { id: 'crustacee', label: 'Crustacee', desc: 'creveți, crab, homar' },
+  { id: 'oua', label: 'Ouă', desc: 'toate preparatele cu ouă' },
+  { id: 'peste', label: 'Pește', desc: 'inclusiv sosuri cu pește' },
+  { id: 'arahide', label: 'Arahide', desc: 'inclusiv ulei de arahide' },
+  { id: 'soia', label: 'Soia', desc: 'inclusiv tofu, lapte soia' },
+  { id: 'lapte', label: 'Lapte', desc: 'inclusiv lactate, unt' },
+  { id: 'nuci', label: 'Nuci', desc: 'migdale, nuci, alune, caju' },
+  { id: 'telina', label: 'Țelină', desc: 'frunze, tulpini, semințe' },
+  { id: 'mustar', label: 'Muștar', desc: 'semințe, frunze, pulbere' },
+  { id: 'susan', label: 'Susan', desc: 'semințe și ulei de susan' },
+  { id: 'sulfiti', label: 'Sulfiți', desc: 'vin, oțet, fructe uscate' },
+  { id: 'lupin', label: 'Lupin', desc: 'făină și semințe de lupin' },
+  { id: 'molusce', label: 'Moluște', desc: 'scoici, caracatițe, calmar' },
 ] as const
 
 // ── Taguri dietetice (opționale, dar valoroase comercial) ────
 export const DIETARY_TAGS = [
-  { id: 'signature', label: 'Signature', emoji: '★', color: '#C56B5A' },
-  { id: 'nou', label: 'Nou', emoji: '✦', color: '#9A8C7A' },
-  { id: 'vegetarian', label: 'Vegetarian', emoji: '🥗', color: '#4CAF6E' },
-  { id: 'vegan', label: 'Vegan', emoji: '🌱', color: '#388E3C' },
-  { id: 'fara-gluten', label: 'Fără gluten', emoji: '🚫🌾', color: '#E8A020' },
-  { id: 'fara-lactoza', label: 'Fără lactoză', emoji: '🚫🥛', color: '#E8A020' },
-  { id: 'picant', label: 'Picant', emoji: '🌶️', color: '#E05555' },
-  { id: 'raw', label: 'Raw', emoji: '🥬', color: '#66BB6A' },
+  { id: 'signature', label: 'Signature', color: '#C56B5A' },
+  { id: 'nou', label: 'Nou', color: '#9A8C7A' },
+  { id: 'vegetarian', label: 'Vegetarian', color: '#4CAF6E' },
+  { id: 'vegan', label: 'Vegan', color: '#388E3C' },
+  { id: 'fara-gluten', label: 'Fără gluten', color: '#E8A020' },
+  { id: 'fara-lactoza', label: 'Fără lactoză', color: '#E8A020' },
+  { id: 'picant', label: 'Picant', color: '#E05555' },
+  { id: 'raw', label: 'Raw', color: '#66BB6A' },
 ] as const
 
 // ── Amenities (afișate ca pills în hero meniu public) ────────

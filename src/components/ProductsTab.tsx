@@ -1485,7 +1485,7 @@ function ProductModal({
                     transition: 'all .15s',
                   }}
                 >
-                  {tag.emoji} {t(dietKey(tag.id))}
+                  {t(dietKey(tag.id))}
                 </button>
               )
             })}
@@ -1524,9 +1524,6 @@ function ProductModal({
                     cursor: 'pointer',
                     outline: 'none',
                     textAlign: 'left',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
                     background: active ? D.redA : 'transparent',
                     color: active ? D.red : D.t3,
                     border: `1px solid ${active ? D.redBorder : D.border}`,
@@ -1534,8 +1531,7 @@ function ProductModal({
                     transition: 'all .15s',
                   }}
                 >
-                  <span>{a.emoji}</span>
-                  <span>{t(allergenKey(a.id))}</span>
+                  {t(allergenKey(a.id))}
                 </button>
               )
             })}
@@ -1572,7 +1568,7 @@ function ProductModal({
                           border: `1px dashed ${D.amberBorder}`,
                         }}
                       >
-                        + {a.emoji} {t(allergenKey(a.id))}
+                        + {t(allergenKey(a.id))}
                       </button>
                     )
                   })}
