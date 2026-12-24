@@ -19,7 +19,9 @@
 //     tab remontează QrMenuPage, App.tsx);
 //   * comparația pe id-ul produsului e după `trim()`, ca `allergenEntries`;
 //   * absența alergenilor pe un produs NU e o garanție — UI-ul spune asta
-//     (`allergen_filter_disclaimer`): datele le declară localul.
+//     (`allergen_filter_disclaimer`): datele le declară localul. Cu filtrul
+//     pornit, un produs FĂRĂ alergeni declarați e marcat „neconfirmat”
+//     (`allergensUnconfirmed`): nemarcat, ar arăta exact ca unul verificat.
 // Funcții PURE peste storage, fără React.
 // ─────────────────────────────────────────────────────────────
 import { ALLERGENS } from './constants'
@@ -51,6 +53,25 @@ export function allergenConflicts(
   if (avoid.length === 0 || !productAllergens || productAllergens.length === 0) return []
   const has = new Set(productAllergens.map((a) => (typeof a === 'string' ? a.trim() : '')))
   return avoid.filter((id) => has.has(id))
+}
+
+/**
+ * true = filtrul NU poate judeca produsul: localul nu a declarat niciun alergen
+ * sau a declarat unul pe care nu-l recunoaștem. Coloana are implicit `{}`, iar
+ * importul din CSV și cel cu AI nu o completează, deci „nu conține” și „nimeni
+ * nu a completat” arată la fel în date. Un astfel de produs nu e în conflict,
+ * dar nici sigur: rămâne în listă, marcat „neconfirmat”. Fără filtru → false.
+ * Funcție PURĂ.
+ */
+export function allergensUnconfirmed(
+  productAllergens: readonly string[] | null | undefined,
+  avoid: readonly string[],
+): boolean {
+  if (avoid.length === 0 || allergenConflicts(productAllergens, avoid).length > 0) return false
+  const ids = (productAllergens ?? [])
+    .map((a) => (typeof a === 'string' ? a.trim() : ''))
+    .filter((a) => a !== '')
+  return ids.length === 0 || ids.some((id) => !KNOWN.includes(id))
 }
 
 /** Produsele rămase după filtru: pe „ascunde” scoate conflictele, altfel nimic. */

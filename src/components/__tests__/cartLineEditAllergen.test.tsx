@@ -54,6 +54,27 @@
 //   WR1  cablajul pe /q și /m: lista randată e cea FILTRATĂ, linia editată trece
 //        prin `replaceCartLine`, iar /m are cantitate în coș.
 //        [PICĂ: `activeProducts.map(` readus pe /q — filtrul n-ar ascunde nimic]
+//   AUN1 produs pe care filtrul nu-l poate judeca (fără alergeni declarați):
+//        nota „Alergeni neconfirmați”, FĂRĂ marcajul de conflict; control: fără
+//        `unconfirmed` cardul rămâne neatins.
+//        [PICĂ: `unconfirmed` ignorat în AllergenMark — pâinea fără date arăta
+//        exact ca un produs fără gluten]
+//   AUN2 cu filtrul pornit și panoul ÎNCHIS, avertismentul „declarați de local”
+//        rămâne pe ecran (o singură dată și cu panoul deschis); control: fără
+//        filtru, bara închisă nu-l arată.
+//        [PICĂ: avertismentul doar în panou]
+//   AUN3 cablajul: ORICE `<AllergenMark` din /q, /m și coș primește
+//        `unconfirmed` (o suprafață nouă care îl uită pică).
+//   ACL1 coșul QR arată alergenii FIECĂREI linii, cu sau fără filtru; cu
+//        filtrul pornit, linia mai veche decât el e avertizată („Conține: …”),
+//        iar cea fără date e „neconfirmată”; control: fără filtru, o linie fără
+//        alergeni declarați nu primește nimic.
+//        [PICĂ: `<CartLineAllergens` scos din QrCartSheet]
+//   ACL2 la fel în coșul de ridicare și în „Lista mea” de pe /m (cablaj), iar
+//        MyListSheet chiar randează nota sub linie.
+//   AF3  panoul filtrului nu are emoji (decizia fondatorului; NE1–NE5 nu văd
+//        emoji-urile citite din DATE).
+//        [PICĂ: `{a.emoji}` readus pe butoanele de alergeni]
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect, vi } from 'vitest'
@@ -61,6 +82,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ProductSheet from '../ProductSheet'
 import QrCartSheet, { type QrCartSheetProps } from '../QrCartSheet'
+import MyListSheet from '../MyListSheet'
 import { AllergenFilterBar, AllergenMark } from '../menu/AllergenFilter'
 import { ALLERGENS } from '../../lib/constants'
 import { lineTotal, type CartItem } from '../../lib/orders'
@@ -288,6 +310,67 @@ describe('Filtrul de alergeni — bara și marcajul', () => {
     expect(screen.getByText('Ausgeblendete Gerichte: 4')).toBeInTheDocument()
   })
 
+  it('AF3 panoul filtrului nu are emoji, doar numele alergenilor', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <AllergenFilterBar
+        {...barProps}
+        filter={{ avoid: ['gluten'], hide: false }}
+        onToggle={vi.fn()}
+        hiddenCount={0}
+        lang="ro"
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: /Alergeni de evitat/ }))
+    // Control pozitiv: panoul e deschis, cu toate butoanele.
+    expect(container.querySelectorAll('[data-allergen]')).toHaveLength(ALLERGENS.length)
+    expect(container.textContent).toContain('Gluten')
+    expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
+  })
+
+  it('AUN1 fără alergeni declarați → „neconfirmați”, nu conflict; control: cardul neatins', () => {
+    const { container, rerender } = render(
+      <AllergenMark conflicts={[]} unconfirmed lang="de" PUB={PUB}>
+        <span>Brot</span>
+      </AllergenMark>,
+    )
+    expect(screen.getByText('Brot')).toBeInTheDocument()
+    expect(screen.getByText('Allergene nicht bestätigt: Frag bitte das Personal')).toBeInTheDocument()
+    expect(container.querySelector('[data-allergen-conflict]')).toBeNull()
+    expect(container.querySelector('[style*="outline"]')).toBeNull()
+
+    rerender(
+      <AllergenMark conflicts={[]} lang="de" PUB={PUB}>
+        <span>Brot</span>
+      </AllergenMark>,
+    )
+    expect(screen.queryByText(/nicht bestätigt/)).toBeNull()
+    expect(container.querySelector('[data-allergen-unconfirmed]')).toBeNull()
+  })
+
+  it('AUN2 filtrul pornit ține avertismentul pe ecran și cu panoul închis', async () => {
+    const user = userEvent.setup()
+    const note = /Alergenii sunt declarați de local/
+    const bar = (avoid: string[]) => (
+      <AllergenFilterBar
+        {...barProps}
+        filter={{ avoid, hide: true }}
+        onToggle={vi.fn()}
+        hiddenCount={0}
+        lang="ro"
+      />
+    )
+    const { rerender } = render(bar([]))
+    expect(screen.queryByText(note)).toBeNull()
+
+    rerender(bar(['gluten']))
+    expect(screen.getByRole('button', { name: /Alergeni de evitat/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText(note)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Alergeni de evitat/ }))
+    expect(screen.getAllByText(note)).toHaveLength(1)
+  })
+
   it('AF2 conflict → „Enthält: …” + estompat; fără conflict → cardul neatins', () => {
     const { container, rerender } = render(
       <AllergenMark conflicts={['gluten', 'lapte']} lang="de" PUB={PUB}>
@@ -445,7 +528,84 @@ describe('QrCartSheet — sugestiile urmează filtrul de alergeni', () => {
   })
 })
 
+describe('alergenii pe liniile din coș', () => {
+  const cart = [
+    makeCartItem({ _key: 'a', product_id: 'p-paine', product_name_snapshot: 'Pâine' }),
+    makeCartItem({ _key: 'b', product_id: 'p-supa', product_name_snapshot: 'Supă' }),
+  ]
+  const categories = [
+    makeCategory({
+      id: 'c1',
+      products: [
+        makeProduct({ id: 'p-paine', name: 'Pâine', allergens: ['gluten', 'lapte'] }),
+        makeProduct({ id: 'p-supa', name: 'Supă', allergens: [] }),
+      ],
+    }),
+  ]
+  const notes = (): string[] =>
+    screen.queryAllByTestId('cart-line-allergens').map((el) => el.textContent ?? '')
+
+  it('ACL1 coșul QR: lista pe linie, conflictul și lipsa datelor când filtrul e pornit', () => {
+    // Fără filtru: lista declarată; linia fără alergeni declarați nu primește nimic.
+    renderCart({ cart, categories })
+    expect(notes()).toEqual(['Alergeni: Gluten, Lapte'])
+    cleanup()
+
+    renderCart({ cart, categories, allergenFilter: { avoid: ['gluten'], hide: true } })
+    expect(notes()).toEqual([
+      'Alergeni: Gluten, LapteConține: Gluten',
+      'Alergeni neconfirmați: întreabă personalul',
+    ])
+  })
+
+  it('ACL2 /m: coșul de ridicare și „Lista mea”', () => {
+    const pub = read('src/pages/PublicMenuPage.tsx')
+    const uses = pub.match(
+      /<CartLineAllergens\s+allergens=\{menuIndex\.get\(item\.product_id\)\?\.allergens\}\s+avoid=\{allergenFilter\.filter\.avoid\}/g,
+    )
+    expect(uses).toHaveLength(2)
+    expect(pub).toMatch(/lineNote=\{\(item\) => \(\s*<CartLineAllergens/)
+
+    render(
+      <MyListSheet
+        items={cart}
+        total={20}
+        currency="RON"
+        lang="ro"
+        accent="#C8963C"
+        PUB={PUB}
+        fonts={{ heading: 'serif', body: 'sans-serif' }}
+        titleStyle={{}}
+        errorColor="#B3261E"
+        onRemove={vi.fn()}
+        onClear={vi.fn()}
+        onClose={vi.fn()}
+        lineNote={(item) => <em>nota {item.product_id}</em>}
+      />,
+    )
+    expect(screen.getByText('nota p-paine')).toBeInTheDocument()
+    expect(screen.getByText('nota p-supa')).toBeInTheDocument()
+  })
+})
+
 describe('cablajul pe /q și /m', () => {
+  it('AUN3 orice AllergenMark primește și semnalul „neconfirmat”', () => {
+    for (const [file, count] of [
+      ['src/pages/QrMenuPage.tsx', 5],
+      ['src/pages/PublicMenuPage.tsx', 4],
+      ['src/components/QrCartSheet.tsx', 1],
+    ] as const) {
+      const src = read(file)
+      const marks = src.match(/<AllergenMark\b/g) ?? []
+      const wired =
+        src.match(
+          /<AllergenMark\s+key=\{\w+\.id\}\s+conflicts=\{allergenConflicts\((\w+)\.allergens, ([\w.]+)\)\}\s+unconfirmed=\{allergensUnconfirmed\(\1\.allergens, \2\)\}/g,
+        ) ?? []
+      expect(marks.length, file).toBe(count)
+      expect(wired.length, file).toBe(count)
+    }
+  })
+
   it('WR2 asocierile filtrate înainte de plafon, tile marcat, coșul primește filtrul', () => {
     const qr = read('src/pages/QrMenuPage.tsx')
     expect(qr).toMatch(

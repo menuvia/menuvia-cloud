@@ -16,10 +16,11 @@ import { editableLineProduct } from '../lib/cartEdit'
 import {
   allergenBlocksOffer,
   allergenConflicts,
+  allergensUnconfirmed,
   EMPTY_ALLERGEN_FILTER,
   type AllergenFilterState,
 } from '../lib/allergenFilter'
-import { AllergenMark } from './menu/AllergenFilter'
+import { AllergenMark, CartLineAllergens } from './menu/AllergenFilter'
 import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { thumbUrlFor } from '../lib/images'
 import { T } from '../lib/publicMenuStrings'
@@ -614,6 +615,12 @@ export default function QrCartSheet({
                       „{item.notes}"
                     </div>
                   )}
+                  <CartLineAllergens
+                    allergens={prod?.allergens}
+                    avoid={allergenFilter.avoid}
+                    lang={lang}
+                    PUB={PUB}
+                  />
                   <div style={{ color: PUB.text2, fontSize: 13, fontStyle: 'italic' }}>
                     {fmtPrice(onLineTotal(item), currency, lang)}
                   </div>
@@ -809,6 +816,7 @@ export default function QrCartSheet({
                 <AllergenMark
                   key={s.id}
                   conflicts={allergenConflicts(s.allergens, allergenFilter.avoid)}
+                  unconfirmed={allergensUnconfirmed(s.allergens, allergenFilter.avoid)}
                   lang={lang}
                   PUB={PUB}
                   radius={16}

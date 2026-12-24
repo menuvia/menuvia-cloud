@@ -26,6 +26,13 @@
 //        pe „ascunde” conflictele NU se oferă, altfel rămân cu alergenii în
 //        conflict alături; ordinea se păstrează; control: fără filtru, tot.
 //        [PICĂ: `hide` ignorat — fereastra de asocieri oferea produsul evitat]
+//   AVD10 allergensUnconfirmed: cu filtrul pornit, un produs FĂRĂ alergeni
+//        declarați (implicitul `{}` din bază, null, șiruri goale) sau cu un id
+//        necunoscut e „neconfirmat”, nu sigur; controale: un conflict nu e
+//        „neconfirmat”, un produs cu alergeni declarați care nu se ating de
+//        filtru e curat, iar fără filtru nimic nu se marchează.
+//        [PICĂ: `return false` pe lista goală — importul CSV/AI nu completează
+//        alergenii, deci pâinea importată arăta ca un produs fără gluten]
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   ALLERGEN_FILTER_KEY,
@@ -33,6 +40,7 @@ import {
   allergenBlocksOffer,
   allergenConflicts,
   allergenOffers,
+  allergensUnconfirmed,
   applyAllergenFilter,
   loadAllergenFilter,
   normalizeAvoid,
@@ -63,6 +71,22 @@ describe('normalizeAvoid / allergenConflicts', () => {
     expect(allergenConflicts(['gluten'], [])).toEqual([])
     expect(allergenConflicts([], ['gluten'])).toEqual([])
     expect(allergenConflicts(null, ['gluten'])).toEqual([])
+  })
+})
+
+describe('allergensUnconfirmed — lipsa datelor nu e o garanție', () => {
+  it('AVD10 gol sau necunoscut → neconfirmat; declarat sau conflict → nu', () => {
+    for (const empty of [[], null, undefined, ['', '  ']]) {
+      expect(allergensUnconfirmed(empty, ['gluten']), JSON.stringify(empty)).toBe(true)
+    }
+    // Un id pe care nu-l recunoaștem poate fi chiar alergenul evitat.
+    expect(allergensUnconfirmed(['Grâu'], ['gluten'])).toBe(true)
+    expect(allergensUnconfirmed(['lapte', 'Grâu'], ['gluten'])).toBe(true)
+    // Controale.
+    expect(allergensUnconfirmed(['lapte'], ['gluten'])).toBe(false)
+    expect(allergensUnconfirmed([' lapte '], ['gluten'])).toBe(false)
+    expect(allergensUnconfirmed(['gluten', 'Grâu'], ['gluten'])).toBe(false)
+    expect(allergensUnconfirmed([], [])).toBe(false)
   })
 })
 

@@ -2893,6 +2893,15 @@ export const GUEST_STRINGS = {
     hu: 'Tartalmazza: {list}',
     es: 'Contiene: {list}',
   },
+  allergen_unconfirmed: {
+    ro: 'Alergeni neconfirmați: întreabă personalul',
+    en: 'Allergens not confirmed: ask the staff',
+    de: 'Allergene nicht bestätigt: Frag bitte das Personal',
+    fr: 'Allergènes non confirmés : demandez au personnel',
+    it: 'Allergeni non confermati: chiedi al personale',
+    hu: 'Nem megerősített allergének: kérdezd a személyzetet',
+    es: 'Alérgenos sin confirmar: pregunta al personal',
+  },
   allergen_hidden_count: {
     ro: 'Produse ascunse: {n}',
     en: 'Hidden dishes: {n}',

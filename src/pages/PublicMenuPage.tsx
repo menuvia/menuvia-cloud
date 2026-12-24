@@ -110,9 +110,9 @@ import ProductCard from '../components/menu/ProductCard'
 import ProductGridCard from '../components/menu/ProductGridCard'
 import ProductMinimalRow from '../components/menu/ProductMinimalRow'
 import ProductPhotoCard from '../components/menu/ProductPhotoCard'
-import { AllergenFilterBar, AllergenMark } from '../components/menu/AllergenFilter'
+import { AllergenFilterBar, AllergenMark, CartLineAllergens } from '../components/menu/AllergenFilter'
 import { useAllergenFilter } from '../hooks/useAllergenFilter'
-import { allergenConflicts, applyAllergenFilter } from '../lib/allergenFilter'
+import { allergenConflicts, allergensUnconfirmed, applyAllergenFilter } from '../lib/allergenFilter'
 import { changeCartLineQty, editableLineProduct, replaceCartLine } from '../lib/cartEdit'
 
 // Lazy-load modalele grele — nu fac parte din bundle-ul inițial. Funcțiile de
@@ -1168,6 +1168,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                     <AllergenMark
                       key={product.id}
                       conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                      unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                       lang={lang}
                       PUB={PUB}
                       radius={Math.min(theme.radius, 16)}
@@ -1202,6 +1203,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                     <AllergenMark
                       key={product.id}
                       conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                      unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                       lang={lang}
                       PUB={PUB}
                       radius={product.image_url ? Math.min(theme.radius, 18) : undefined}
@@ -1228,6 +1230,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                     <AllergenMark
                       key={product.id}
                       conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                      unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                       lang={lang}
                       PUB={PUB}
                     >
@@ -1253,6 +1256,7 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                     <AllergenMark
                       key={product.id}
                       conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                      unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                       lang={lang}
                       PUB={PUB}
                     >
@@ -1403,6 +1407,14 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
           errorColor={theme.colors.error}
           onRemove={removeFromCart}
           onClear={clearList}
+          lineNote={(item) => (
+            <CartLineAllergens
+              allergens={menuIndex.get(item.product_id)?.allergens}
+              avoid={allergenFilter.filter.avoid}
+              lang={lang}
+              PUB={PUB}
+            />
+          )}
           onClose={closeCart}
         />
       )}
@@ -1543,6 +1555,12 @@ export default function PublicMenuPage({ slug, onBack }: Props) {
                         „{item.notes}"
                       </div>
                     )}
+                    <CartLineAllergens
+                      allergens={menuIndex.get(item.product_id)?.allergens}
+                      avoid={allergenFilter.filter.avoid}
+                      lang={lang}
+                      PUB={PUB}
+                    />
                     {editableLineProduct(item, localizedProductIndex, menuLoaded) && (
                       <button
                         type="button"

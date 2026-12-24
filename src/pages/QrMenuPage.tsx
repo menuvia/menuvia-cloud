@@ -98,7 +98,12 @@ import LoyaltyIdentityForm, { type LoyaltyIdentity } from '../components/Loyalty
 import MenuHeader from '../components/menu/MenuHeader'
 import { AllergenFilterBar, AllergenMark } from '../components/menu/AllergenFilter'
 import { useAllergenFilter } from '../hooks/useAllergenFilter'
-import { allergenConflicts, allergenOffers, applyAllergenFilter } from '../lib/allergenFilter'
+import {
+  allergenConflicts,
+  allergenOffers,
+  allergensUnconfirmed,
+  applyAllergenFilter,
+} from '../lib/allergenFilter'
 import { changeCartLineQty, editableLineProduct, replaceCartLine } from '../lib/cartEdit'
 import { MenuLoading, MenuError, MenuCatalogEmpty } from '../components/menu/MenuStates'
 
@@ -1214,6 +1219,7 @@ export default function QrMenuPage({ token }: Props) {
               <AllergenMark
                 key={product.id}
                 conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
                 PUB={PUB}
                 radius={Math.min(theme.radius, 16)}
@@ -1241,6 +1247,7 @@ export default function QrMenuPage({ token }: Props) {
               <AllergenMark
                 key={product.id}
                 conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
                 PUB={PUB}
                 radius={product.image_url ? Math.min(theme.radius, 18) : undefined}
@@ -1267,6 +1274,7 @@ export default function QrMenuPage({ token }: Props) {
               <AllergenMark
                 key={product.id}
                 conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
                 PUB={PUB}
               >
@@ -1292,6 +1300,7 @@ export default function QrMenuPage({ token }: Props) {
               <AllergenMark
                 key={product.id}
                 conflicts={allergenConflicts(product.allergens, allergenFilter.filter.avoid)}
+                unconfirmed={allergensUnconfirmed(product.allergens, allergenFilter.filter.avoid)}
                 lang={lang}
                 PUB={PUB}
               >
@@ -1900,6 +1909,7 @@ export default function QrMenuPage({ token }: Props) {
                 <AllergenMark
                   key={p.id}
                   conflicts={allergenConflicts(p.allergens, allergenFilter.filter.avoid)}
+                  unconfirmed={allergensUnconfirmed(p.allergens, allergenFilter.filter.avoid)}
                   lang={lang}
                   PUB={PUB}
                   radius={12}

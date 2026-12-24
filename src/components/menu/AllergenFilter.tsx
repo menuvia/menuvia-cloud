@@ -1,7 +1,11 @@
 import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { ALLERGENS } from '../../lib/constants'
-import { allergenEntries } from '../../lib/allergens'
-import type { AllergenFilterState } from '../../lib/allergenFilter'
+import { allergenEntries, allergenListLabel } from '../../lib/allergens'
+import {
+  allergenConflicts,
+  allergensUnconfirmed,
+  type AllergenFilterState,
+} from '../../lib/allergenFilter'
 import { allergenLabel, Tf } from '../../lib/guestI18n'
 import { T } from '../../lib/publicMenuStrings'
 import { legibleOn, readableTextOn } from '../../lib/themes'
@@ -14,7 +18,8 @@ import { Icon } from '../ui/Icon'
 //     panou INLINE (nu un dialog: rămâne în fluxul paginii, fără capcană de
 //     focus) cu cei 14 alergeni ca butoane comutabile (`aria-pressed`),
 //     comutatorul „Ascunde produsele care îi conțin”, golirea filtrului și
-//     avertismentul că datele le declară localul;
+//     avertismentul că datele le declară localul — care rămâne pe ecran și cu
+//     panoul închis cât timp filtrul e pornit (AUN2);
 //   * `AllergenMark`: învelișul cardului. Fără conflict → cardul neatins; cu
 //     conflict → DOAR imaginea produsului se estompează (regula
 //     `[data-allergen-conflict] img` din styles/global.css), iar sub card apare
@@ -24,7 +29,11 @@ import { Icon } from '../ui/Icon'
 //     (PUB.error), trecută prin `legibleOn` pe PUB.bg — un hex, nu un var().
 //     Învelișul are și un CONTUR în aceeași culoare: semnalul care rămâne pe
 //     layout-urile fără imagine (rândul minimal, produse fără poză), unde
-//     estomparea imaginii nu are pe ce acționa (AMK3).
+//     estomparea imaginii nu are pe ce acționa (AMK3). Un produs pe care filtrul
+//     nu-l poate judeca (`allergensUnconfirmed`) primește nota neutră „Alergeni
+//     neconfirmați”, fără contur: nu e conflict, dar nici sigur (AUN1);
+//   * `CartLineAllergens`: alergenii unei linii din coș (/q, /m, „Lista mea”) —
+//     lista întreagă, plus aceleași două semnale când filtrul e pornit (ACL1).
 // Toate textele trec prin T()/Tf() și `allergenLabel` (GI2, cele 7 limbi).
 // ─────────────────────────────────────────────────────────────
 
@@ -117,6 +126,11 @@ export function AllergenFilterBar({
           </span>
         )}
       </div>
+      {!open && n > 0 && (
+        <div style={{ fontSize: 12, lineHeight: 1.5, color: PUB.text2 }}>
+          {T(lang, 'allergen_filter_disclaimer')}
+        </div>
+      )}
       {open && (
         <div
           id={panelId}
@@ -148,7 +162,6 @@ export function AllergenFilterBar({
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 6,
                     minHeight: 40,
                     padding: '6px 12px',
                     borderRadius: 999,
@@ -161,8 +174,7 @@ export function AllergenFilterBar({
                     cursor: 'pointer',
                   }}
                 >
-                  <span aria-hidden>{a.emoji}</span>
-                  <span>{allergenLabel(lang, a.id, a.label)}</span>
+                  {allergenLabel(lang, a.id, a.label)}
                 </button>
               )
             })}
@@ -220,6 +232,7 @@ export function AllergenFilterBar({
 
 export function AllergenMark({
   conflicts,
+  unconfirmed = false,
   lang = 'ro',
   PUB,
   radius = 10,
@@ -228,9 +241,11 @@ export function AllergenMark({
 }: {
   /** Alergenii evitați pe care îi conține produsul (`allergenConflicts`). */
   conflicts: readonly string[]
+  /** Filtrul e pornit, dar nu poate judeca produsul (`allergensUnconfirmed`). */
+  unconfirmed?: boolean
   lang?: string
   /** `error` = `theme.colors.error` (hex): tokenul de eroare al temei. */
-  PUB: { bg: string; error: string }
+  PUB: { bg: string; error: string; text2?: string }
   /**
    * Raza conturului = raza EXACTĂ a cardului învelit (ex. `Math.min(theme.radius, 16)`),
    * ca avertismentul să urmeze colțul cardului pe orice temă (rază mare sau 0).
@@ -241,7 +256,20 @@ export function AllergenMark({
   style?: CSSProperties
   children: ReactNode
 }) {
-  if (conflicts.length === 0) return <>{children}</>
+  if (conflicts.length === 0) {
+    if (!unconfirmed) return <>{children}</>
+    return (
+      <div
+        data-allergen-unconfirmed="true"
+        style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, ...style }}
+      >
+        <div>{children}</div>
+        <div style={{ fontSize: 12, color: PUB.text2, lineHeight: 1.4, padding: '0 4px' }}>
+          {T(lang, 'allergen_unconfirmed')}
+        </div>
+      </div>
+    )
+  }
   const list = allergenEntries(conflicts, lang)
     .map((e) => e.label)
     .join(', ')
@@ -279,6 +307,47 @@ export function AllergenMark({
         <Icon name="alert" size={16} />
         {Tf(lang, 'allergen_contains', { list })}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Alergenii unei linii din coș. Coșul e ultimul ecran dinaintea trimiterii, iar
+ * linia poate fi mai veche decât filtrul (adăugată întâi, alergia aleasă după),
+ * deci cardul marcat din meniu nu ajunge. Lista e cea ÎNTREAGĂ, cu sau fără
+ * filtru; cu filtrul pornit se adaugă „Conține: …” sau „neconfirmați”. Un produs
+ * fără alergeni declarați și fără filtru nu primește nimic, ca pe card.
+ */
+export function CartLineAllergens({
+  allergens,
+  avoid,
+  lang = 'ro',
+  PUB,
+}: {
+  /** Alergenii produsului din meniul de acum; lipsă = produsul nu mai e în meniu. */
+  allergens: readonly string[] | null | undefined
+  /** Alergenii evitați de oaspete (`filter.avoid`). */
+  avoid: readonly string[]
+  lang?: string
+  PUB: { bg: string; error: string; text2: string }
+}) {
+  const list = allergenListLabel(allergens, lang)
+  const conflicts = allergenEntries(allergenConflicts(allergens, avoid), lang)
+  const unconfirmed = allergensUnconfirmed(allergens, avoid)
+  if (list === null && !unconfirmed) return null
+  return (
+    <div
+      data-testid="cart-line-allergens"
+      style={{ fontSize: 12, lineHeight: 1.45, color: PUB.text2, marginTop: 3 }}
+    >
+      {list !== null && <div>{list}</div>}
+      {conflicts.length > 0 && (
+        <div style={{ display: 'flex', gap: 4, fontWeight: 700, color: legibleOn(PUB.error, PUB.bg) }}>
+          <Icon name="alert" size={16} />
+          {Tf(lang, 'allergen_contains', { list: conflicts.map((e) => e.label).join(', ') })}
+        </div>
+      )}
+      {unconfirmed && <div>{T(lang, 'allergen_unconfirmed')}</div>}
     </div>
   )
 }
