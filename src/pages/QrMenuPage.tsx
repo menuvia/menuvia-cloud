@@ -75,6 +75,7 @@ import {
   resolveHideBranding,
   resolveEffectiveMenuLayout,
   resolveFlipbookPages,
+  legibleOn,
   readableTextOn,
 } from '../lib/themes'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
@@ -98,6 +99,7 @@ import ProductPhotoCard from '../components/menu/ProductPhotoCard'
 import LoyaltyIdentityForm, { type LoyaltyIdentity } from '../components/LoyaltyIdentityForm'
 import MenuHeader from '../components/menu/MenuHeader'
 import { AllergenFilterBar, AllergenMark } from '../components/menu/AllergenFilter'
+import { AllergenNames } from '../components/menu/AllergenNames'
 import { useAllergenFilter } from '../hooks/useAllergenFilter'
 import {
   allergenConflicts,
@@ -1851,6 +1853,9 @@ export default function QrMenuPage({ token }: Props) {
               borderRadius: '20px 20px 0 0',
               width: '100%',
               maxWidth: 480,
+              // Cu toți alergenii scriși, ofertele pot depăși un telefon mic.
+              maxHeight: '88vh',
+              overflowY: 'auto',
               padding: '20px 22px 26px',
               display: 'flex',
               flexDirection: 'column',
@@ -1865,6 +1870,7 @@ export default function QrMenuPage({ token }: Props) {
                 borderRadius: 2,
                 background: PUB.borderStrong,
                 margin: '-8px auto 4px',
+                flexShrink: 0,
               }}
             />
 
@@ -1997,6 +2003,13 @@ export default function QrMenuPage({ token }: Props) {
                   >
                     {p.name}
                   </div>
+                  {/* „+” adaugă fără foaia produsului: alergenii stau aici. */}
+                  <AllergenNames
+                    allergens={p.allergens}
+                    lang={lang}
+                    color={legibleOn(PUB.text2, PUB.surface)}
+                    fontFamily={theme.fonts.body}
+                  />
                   <div
                     style={{
                       display: 'flex',

@@ -31,11 +31,30 @@
 //        sub panoul cardului-poză. Mutația care pică: `PUB.border` ca text,
 //        panoul poate fi `rgba(0,0,0,0.45)`, `#6B4E10` readus în foaie (2:1 pe
 //        tema închisă).
+//   AL8b la fel pentru cele 8 etichete dietetice („Fără gluten” e tot un semnal
+//        pentru cineva cu intoleranță, iar fără pictogramă e singurul), oriunde
+//        apar: carduri, foaie (rândul de sus și lista) și butonul de filtru
+//        activ. Mutația care pică: `color: tag.color` readus oriunde (2,0:1),
+//        rândul de sus al foii fără `legibleOn` („Vegetarian”, 2,6:1).
 //   AL9  cardul-poză CREȘTE cu textul: conținutul stă în flux într-o zonă cu
 //        minimum 4:3, iar imaginea o umple. Ancorat absolut, 14 alergeni
 //        depășeau poza pe un telefon de 320px, iar cardul (overflow hidden) le
 //        tăia primele rânduri. Mutația care pică: `position: 'absolute'` readus
 //        pe conținut.
+//   AL10 cardul-poză EPUIZAT: pastila stă în flux, iar straturile absolute (poza,
+//        gradientul, estomparea) sunt înaintea textului, deci se pictează sub el.
+//        AL3 nu vedea asta: verifică stilul listei, nu ce stă peste ea. Mutația
+//        care pică: pastila centrată într-un strat `inset: 0` după conținut
+//        (acoperea până la 7 nume la 320px, iar butonul e dezactivat).
+//   AL11 foaia: un nume brut foarte lung se rupe, ca pe card. Mutația care
+//        pică: `overflowWrap` scos de pe un alergen (capătul tăiat la 320px).
+//   AL12 „+” adaugă fără foaia produsului, deci și sugestiile din coș, și
+//        ofertele de asociere au alergenii. Clichet pe sursă: fiecare buton
+//        `add_named` are un <AllergenNames> în același fișier; fereastra de
+//        asocieri se poate derula. Mutația care pică: <AllergenNames> scos din
+//        QrCartSheet sau QrMenuPage.
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
 import ProductCard from '../menu/ProductCard'
@@ -44,9 +63,14 @@ import ProductPhotoCard from '../menu/ProductPhotoCard'
 import ProductMinimalRow from '../menu/ProductMinimalRow'
 import { allergenEntries } from '../../lib/allergens'
 import ProductSheet from '../ProductSheet'
-import { ALLERGENS } from '../../lib/constants'
+import QrCartSheet from '../QrCartSheet'
+import { FilterChipsRow } from '../../pages/PublicMenuPage'
+import { ALLERGENS, DIETARY_TAGS } from '../../lib/constants'
+import { dietaryLabel } from '../../lib/guestI18n'
+import { lineTotal } from '../../lib/orders'
+import { T } from '../../lib/publicMenuStrings'
 import { getTheme, resolveTheme, THEMES, type MenuTheme } from '../../lib/themes'
-import { makeProduct } from './fixtures'
+import { makeCartItem, makeCategory, makeProduct } from './fixtures'
 import type { Product } from '../../lib/qr'
 
 const PUB = {
@@ -105,7 +129,9 @@ function visibleLine(): string {
 function rgba(color: string): [number, number, number, number] {
   if (color.startsWith('#')) {
     const h = color.length === 4 ? color.replace(/[0-9a-f]/gi, '$&$&') : color
-    return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(1) as [
+    // `#rrggbbaa` (sufixul de alfa al fundalurilor) rămâne translucid.
+    const a = h.length === 9 ? parseInt(h.slice(7, 9), 16) / 255 : 1
+    return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(a) as [
       number,
       number,
       number,
@@ -235,18 +261,22 @@ describe('alergenii pe cardurile oaspetelui', () => {
     for (const name of names()) expect(name.closest('[aria-hidden="true"]')).not.toBeNull()
   })
 
-  function openSheet(theme: MenuTheme): { items: HTMLElement[]; unmount: () => void } {
+  function openSheet(
+    theme: MenuTheme,
+    product = makeProduct({ name: 'Supă', allergens: ['xyz', 'lapte', 'gluten'] }),
+    lang = 'en',
+  ): { items: HTMLElement[]; unmount: () => void } {
     const { unmount } = render(
       <ProductSheet
-        product={makeProduct({ name: 'Supă', allergens: ['xyz', 'lapte', 'gluten'] })}
+        product={product}
         accent="#C8963C"
         theme={theme}
         onAdd={vi.fn()}
         onClose={vi.fn()}
-        lang="en"
+        lang={lang}
       />,
     )
-    const toggle = screen.getByRole('button', { name: 'More info' })
+    const toggle = screen.getByRole('button', { name: T(lang, 'more_info') })
     if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
     const items = Array.from(document.querySelectorAll<HTMLElement>('[data-allergen]'))
     return { items, unmount }
@@ -258,18 +288,29 @@ describe('alergenii pe cardurile oaspetelui', () => {
     expect(items.map((el) => el.textContent)).toEqual(['Gluten', 'Milk', 'xyz'])
   })
 
+  // Fundalul REAL de sub textul fiecărui card.
+  const under: Record<(typeof CARDS)[number][0], (t: MenuTheme) => string> = {
+    ProductCard: (t) => t.colors.bg,
+    ProductMinimalRow: (t) => t.colors.bg,
+    ProductGridCard: (t) => t.colors.surface,
+    // Cel mai rău caz: o poză complet albă, fără ajutorul gradientului.
+    ProductPhotoCard: () => '#FFFFFF',
+  }
+
+  /** Rândul „unde: raport” când textul elementului pică AA, altfel nimic. */
+  function failsAA(where: string, el: HTMLElement, bg: string): string[] {
+    // Culoarea poate sta pe părinte (rândul de sus al foii).
+    let ink: HTMLElement | null = el
+    while (ink && !ink.style.color) ink = ink.parentElement
+    if (!ink) throw new Error(`${where}: text fără culoare`)
+    const ratio = contrast(ink.style.color, ink.style.background || 'rgba(0,0,0,0)', bg)
+    return ratio < 4.5 ? [`${where}: ${ratio.toFixed(2)}`] : []
+  }
+
   it('AL8 contrast AA pe toate temele, pe fundalul real al fiecărui card și al foii', () => {
-    const under: Record<(typeof CARDS)[number][0], (t: MenuTheme) => string> = {
-      ProductCard: (t) => t.colors.bg,
-      ProductMinimalRow: (t) => t.colors.bg,
-      ProductGridCard: (t) => t.colors.surface,
-      // Cel mai rău caz: o poză complet albă, fără ajutorul gradientului.
-      ProductPhotoCard: () => '#FFFFFF',
-    }
     const fails: string[] = []
     const check = (where: string, el: HTMLElement, bg: string): void => {
-      const ratio = contrast(el.style.color, el.style.background || 'rgba(0,0,0,0)', bg)
-      if (ratio < 4.5) fails.push(`${where}: ${ratio.toFixed(2)}`)
+      fails.push(...failsAA(where, el, bg))
     }
     expect(THEMES.length).toBeGreaterThanOrEqual(8)
     for (const theme of THEMES) {
@@ -292,6 +333,71 @@ describe('alergenii pe cardurile oaspetelui', () => {
     expect(fails).toEqual([])
   })
 
+  it('AL8b etichetele dietetice: contrast AA pe toate temele, oriunde apar', () => {
+    const label = (tag: (typeof DIETARY_TAGS)[number]): string =>
+      dietaryLabel('ro', tag.id, tag.label)
+    const fails: string[] = []
+    let checked = 0
+    const check = (where: string, els: HTMLElement[], bg: string): void => {
+      expect(els.length, where).toBeGreaterThan(0)
+      checked += els.length
+      for (const el of els) fails.push(...failsAA(where, el, bg))
+    }
+    for (const theme of THEMES) {
+      const PUBT = theme.colors
+      for (const [name, Card] of CARDS) {
+        // Cardurile arată cel mult două etichete, deci perechi.
+        for (let i = 0; i < DIETARY_TAGS.length; i += 2) {
+          const pair = DIETARY_TAGS.slice(i, i + 2)
+          const { unmount } = renderCard(
+            Card,
+            makeProduct({ image_url: IMG, dietary_tags: pair.map((t) => t.id) }),
+            'ro',
+            theme,
+            PUBT,
+          )
+          for (const t of pair) {
+            check(`${theme.id}/${name}/${t.id}`, screen.getAllByText(label(t)), under[name](theme))
+          }
+          unmount()
+        }
+      }
+      // Foaia: lista completă, plus rândul de sus („Vegan” sau, fără el,
+      // „Vegetarian”, și „Alergeni”).
+      const all = [...DIETARY_TAGS]
+      for (const tags of [all, all.filter((t) => t.id !== 'vegan')]) {
+        const { unmount } = openSheet(
+          theme,
+          makeProduct({ dietary_tags: tags.map((t) => t.id), allergens: ['gluten'] }),
+          'ro',
+        )
+        for (const t of tags) {
+          check(`${theme.id}/ProductSheet/${t.id}`, screen.getAllByText(label(t)), PUBT.surface)
+        }
+        const title = screen.getAllByText(T('ro', 'allergens_title'))
+        expect(title.length).toBe(2)
+        check(`${theme.id}/ProductSheet/titlu`, title, PUBT.surface)
+        unmount()
+      }
+      const chips = render(
+        <FilterChipsRow
+          activeFilters={new Set(DIETARY_TAGS.map((t) => t.id))}
+          onToggle={vi.fn()}
+          theme={theme}
+          PUB={PUBT}
+          lang="ro"
+        />,
+      )
+      for (const t of DIETARY_TAGS) {
+        check(`${theme.id}/filtru/${t.id}`, [screen.getByTestId(`filter-${t.id}`)], PUBT.bg)
+      }
+      chips.unmount()
+    }
+    // 8 etichete × (4 carduri + foaia + filtrul), pe fiecare temă, cel puțin.
+    expect(checked).toBeGreaterThanOrEqual(THEMES.length * DIETARY_TAGS.length * 6)
+    expect(fails).toEqual([])
+  }, 20_000)
+
   it('AL9 cardul-poză crește cu lista: textul în flux, imaginea umple zona', () => {
     const { container } = renderCard(
       ProductPhotoCard,
@@ -305,5 +411,107 @@ describe('alergenii pe cardurile oaspetelui', () => {
     expect(area?.style.overflow).toBe('')
     expect(area?.contains(container.querySelector('img'))).toBe(true)
     expect(container.querySelector('img')?.style.position).toBe('absolute')
+  })
+
+  it('AL10 cardul-poză epuizat: nimic nu acoperă lista, pastila stă în flux', () => {
+    renderCard(
+      ProductPhotoCard,
+      makeProduct({ image_url: IMG, allergens: ALLERGENS.map((a) => a.id), is_sold_out: true }),
+      'ro',
+    )
+    const content = screen.getByTestId('allergen-names').parentElement
+    const area = content?.parentElement
+    if (!content || !area) throw new Error('zona pozei lipsește')
+    const pill = screen.getByText(T('ro', 'sold_out'))
+    expect(area.contains(pill)).toBe(true)
+    for (let el: HTMLElement | null = pill; el && el !== area; el = el.parentElement) {
+      expect(el.style.position).not.toBe('absolute')
+    }
+    const layers = Array.from(area.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.style.position === 'absolute',
+    )
+    // Anti-vacuitate: poza, gradientul și estomparea chiar sunt straturi.
+    expect(layers).toHaveLength(3)
+    for (const layer of layers) {
+      const follows = layer.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING
+      expect(follows, layer.outerHTML.slice(0, 80)).not.toBe(0)
+      expect(layer.style.zIndex).toBe('')
+    }
+  })
+
+  it('AL11 foaia: numele brut foarte lung se rupe, nu e tăiat', () => {
+    const raw = 'gluten,lapte,oua,peste,arahide,soia,nuci,mustar'
+    const { items } = openSheet(resolveTheme(null), makeProduct({ allergens: ['gluten', raw] }))
+    expect(items.map((el) => el.textContent)).toEqual(['Gluten', raw])
+    for (const el of items) {
+      expect(el.style.overflowWrap).toBe('anywhere')
+      expect(el.style.whiteSpace).toBe('')
+    }
+  })
+
+  it('AL12 și ofertele cu „+” au alergenii: sugestiile din coș și asocierile', () => {
+    for (const theme of THEMES) {
+      const inCart = makeProduct({ id: 'p-cart', name: 'Espresso', category_id: 'c1' })
+      const offer = makeProduct({
+        id: 'p-sug',
+        name: 'Tort de casă',
+        category_id: 'c2',
+        allergens: ['xyz', 'lapte', 'gluten'],
+      })
+      const { unmount } = render(
+        <QrCartSheet
+          cart={[makeCartItem({ product_id: 'p-cart', product_name_snapshot: 'Espresso' })]}
+          cartTotal={10}
+          notes=""
+          submitting={false}
+          submitError={null}
+          categories={[
+            makeCategory({ id: 'c1', products: [inCart] }),
+            makeCategory({ id: 'c2', products: [offer] }),
+          ]}
+          checkoutSuggestionSettings={{ enabled: true }}
+          PUB={theme.colors}
+          accent="#C8963C"
+          accentGradient="#C8963C"
+          onClose={vi.fn()}
+          onNotesChange={vi.fn()}
+          onUpdateQty={vi.fn()}
+          onRemove={vi.fn()}
+          onLineTotal={lineTotal}
+          onSubmit={vi.fn()}
+          onOpenProduct={vi.fn()}
+          onAddToCart={vi.fn()}
+          lang="en"
+        />,
+      )
+      const tile = screen.getByTestId('checkout-suggestion')
+      expect(tile.contains(screen.getByTestId('allergen-names'))).toBe(true)
+      expect(visibleLine()).toBe('Gluten · Milk · xyz')
+      expect(
+        failsAA(`${theme.id}/sugestie`, screen.getByTestId('allergen-names'), theme.colors.surface),
+      ).toEqual([])
+      unmount()
+    }
+
+    const root = resolve(process.cwd(), 'src')
+    const files = (readdirSync(root, { recursive: true }) as string[]).filter(
+      (f) => f.endsWith('.tsx') && !f.includes('__tests__'),
+    )
+    const count = (src: string, re: RegExp): number => [...src.matchAll(re)].length
+    const withPlus = files
+      .map((f) => ({ file: f.replace(/\\/g, '/'), src: readFileSync(resolve(root, f), 'utf8') }))
+      .filter(({ src }) => src.includes("'add_named'"))
+    // Anti-vacuitate: cele patru carduri și cele două oferte.
+    expect(withPlus.map(({ file }) => file)).toEqual(
+      expect.arrayContaining(['components/QrCartSheet.tsx', 'pages/QrMenuPage.tsx']),
+    )
+    expect(withPlus.length).toBeGreaterThanOrEqual(6)
+    for (const { file, src } of withPlus) {
+      expect(count(src, /<AllergenNames\s/g), file).toBe(count(src, /'add_named'/g))
+    }
+    // Cu toți alergenii scriși, ofertele depășesc un telefon mic: foaia se derulează.
+    const qr = readFileSync(resolve(root, 'pages/QrMenuPage.tsx'), 'utf8')
+    const popup = qr.slice(qr.indexOf('{pairingPopup != null && ('), qr.indexOf('pairingPopup.pairings.map('))
+    expect(popup).toMatch(/maxHeight: '88vh',\s*overflowY: 'auto'/)
   })
 })

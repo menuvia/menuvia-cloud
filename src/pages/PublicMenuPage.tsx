@@ -2383,7 +2383,8 @@ export function FilterChipsRow({ activeFilters, onToggle, theme, PUB, lang }: Fi
             style={{
               background: active ? tag.color + '14' : 'transparent',
               border: `1px solid ${active ? tag.color : PUB.border}`,
-              color: active ? tag.color : PUB.text2,
+              // Culoarea etichetei stă pe chenar și pe fundal: ca text avea ~2:1.
+              color: active ? PUB.text : PUB.text2,
               // Padding vertical mărit + minHeight → țintă de atingere confortabilă.
               padding: '9px 12px',
               minHeight: 40,

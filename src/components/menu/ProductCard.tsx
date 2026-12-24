@@ -304,7 +304,7 @@ function ProductCard({
               />
             )}
             {shownTags.map((tagId) => (
-              <TagBadge key={tagId} tagId={tagId} fonts={theme.fonts} lang={lang} />
+              <TagBadge key={tagId} tagId={tagId} bg={PUB.bg} fonts={theme.fonts} lang={lang} />
             ))}
             {extraTags > 0 && (
               <Badge label={`+${extraTags}`} color={metaColor} fonts={theme.fonts} />
@@ -480,10 +480,13 @@ function Badge({
 // ── Badge dietetic (eticheta din DIETARY_TAGS) ────────────────────
 function TagBadge({
   tagId,
+  bg,
   fonts,
   lang,
 }: {
   tagId: string
+  /** Fundalul pe care stă textul (pagina). */
+  bg: string
   fonts: MenuTheme['fonts']
   lang: string
 }) {
@@ -495,7 +498,9 @@ function TagBadge({
         fontFamily: fonts.body,
         fontSize: 10,
         fontWeight: 600,
-        color: tag.color,
+        // Textul e singurul semnal („Fără gluten”), iar culorile etichetelor au
+        // ~2:1 pe temele deschise; culoarea lor rămâne pe chenar.
+        color: legibleOn(tag.color, bg),
         padding: '3px 8px',
         borderRadius: 100,
         border: `1px solid ${tag.color}55`,

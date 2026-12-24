@@ -217,7 +217,7 @@ function ProductMinimalRow({
               <MinBadge label={`-${Math.round(pct)}%`} color={theme.colors.success} fonts={theme.fonts} />
             )}
             {shownTags.map((tagId) => (
-              <MinTagBadge key={tagId} tagId={tagId} fonts={theme.fonts} lang={lang} />
+              <MinTagBadge key={tagId} tagId={tagId} bg={PUB.bg} fonts={theme.fonts} lang={lang} />
             ))}
             {hasRequiredMods && !isSoldOut && (
               <span
@@ -308,10 +308,13 @@ function MinBadge({ label, color, fonts }: { label: string; color: string; fonts
 
 function MinTagBadge({
   tagId,
+  bg,
   fonts,
   lang,
 }: {
   tagId: string
+  /** Fundalul pe care stă textul (pagina). */
+  bg: string
   fonts: MenuTheme['fonts']
   lang: string
 }) {
@@ -323,7 +326,9 @@ function MinTagBadge({
         fontFamily: fonts.body,
         fontSize: 10,
         fontWeight: 600,
-        color: tag.color,
+        // Textul e singurul semnal („Fără gluten”), iar culorile etichetelor au
+        // ~2:1 pe temele deschise; culoarea lor rămâne pe chenar.
+        color: legibleOn(tag.color, bg),
         padding: '3px 8px',
         borderRadius: 100,
         border: `1px solid ${tag.color}55`,

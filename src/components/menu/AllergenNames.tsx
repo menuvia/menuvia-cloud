@@ -3,13 +3,14 @@ import { allergenEntries, allergenListLabel } from '../../lib/allergens'
 
 // ─────────────────────────────────────────────────────────────
 // AllergenNames — alergenii produsului, cu NUMELE lor scurte în limba
-// oaspetelui („Gluten · Lapte · Ouă”), pe FIECARE card din meniu (decizia
+// oaspetelui („Gluten · Lapte · Ouă”), oriunde un produs are „+” (decizia
 // fondatorului: nume, nu pictograme și nu numere — cel mai sigur pentru un
-// oaspete cu alergie).
+// oaspete cu alergie): cele patru carduri din meniu, sugestiile din coș
+// (QrCartSheet) și ofertele de asociere (QrMenuPage).
 //
 // Regulamentul UE 1169/2011 cere ca informația să fie disponibilă ÎNAINTE de
-// comandă, iar butonul „+” de pe card adaugă în coș fără să treacă prin foaia
-// produsului.
+// comandă, iar „+” adaugă în coș fără să treacă prin foaia produsului. O
+// suprafață nouă cu „+” montează componenta asta (clichet: AL12).
 //
 // Reguli:
 //   - TOȚI alergenii, fără plafon, fără „+N” și fără trunchiere: textul trece
@@ -23,7 +24,8 @@ import { allergenEntries, allergenListLabel } from '../../lib/allergens'
 //     `aria-label` pe buton (Grid, Photo) pun ACEEAȘI listă și în el
 //     (`allergenListLabel`): acolo eticheta butonului înlocuiește conținutul;
 //   - culoarea vine de la card, care știe fundalul (`legibleOn`); pe poză,
-//     `backdrop` pune sub text un panou întunecat;
+//     `backdrop` pune sub text un panou întunecat, iar nimic nu se așază
+//     PESTE listă, nici pe produs epuizat (AL10);
 //   - foaia produsului folosește aceeași listă (`allergenEntries`), deci un id
 //     necunoscut nu apare pe card și dispare în foaie.
 // ─────────────────────────────────────────────────────────────

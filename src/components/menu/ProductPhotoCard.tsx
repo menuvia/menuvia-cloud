@@ -65,6 +65,11 @@ const FS_MICRO = 11
 const FS_SMALL = 13
 const FS_PRICE = 22
 
+// Panoul de sub textele mici de pe poză (alergeni, etichete dietetice,
+// reducere): textul alb trece AA (4,5:1) și peste o poză complet albă, unde
+// gradientul nu ajunge. Sub ~0,55 nu mai trece.
+const PHOTO_PANEL = 'rgba(0,0,0,0.62)'
+
 function ProductPhotoCard({
   product,
   onOpen,
@@ -210,6 +215,33 @@ function ProductPhotoCard({
             }}
           />
 
+          {/* „Epuizat”: estomparea stă SUB text, iar pastila în flux, sus.
+              Centrată peste poză, acoperea numele alergenilor — iar butonul e
+              dezactivat, deci oaspetele nu le putea citi nici în foaie. */}
+          {isSoldOut && (
+            <span
+              aria-hidden
+              style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.35)' }}
+            />
+          )}
+          {isSoldOut && (
+            <span
+              style={{
+                ...t.label,
+                position: 'relative',
+                alignSelf: 'flex-start',
+                // `auto` jos: pastila rămâne sus, textul rămâne ancorat jos.
+                margin: '12px 14px auto',
+                color: '#fff',
+                background: PHOTO_PANEL,
+                padding: '5px 12px',
+                borderRadius: 100,
+              }}
+            >
+              {T(lang, 'sold_out')}
+            </span>
+          )}
+
           {/* Nume + preț + badge-uri PE poză, ancorate jos. paddingRight lasă
               loc quick-add-ului circular din colțul din dreapta-jos. */}
           <span
@@ -236,14 +268,12 @@ function ProductPhotoCard({
               </span>
             )}
 
-            {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). Panoul e
-                mai opac decât badge-urile: textul alb trece AA (4,5:1) și peste
-                o poză complet albă. */}
+            {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
             <AllergenNames
               allergens={product.allergens}
               lang={lang}
               color="#fff"
-              backdrop="rgba(0,0,0,0.62)"
+              backdrop={PHOTO_PANEL}
               fontFamily={theme.fonts.body}
             />
 
@@ -337,32 +367,6 @@ function ProductPhotoCard({
               </span>
             </span>
           </span>
-
-          {/* Overlay „Epuizat" — identic ca intenție cu ProductGridCard. */}
-          {isSoldOut && (
-            <span
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'rgba(0,0,0,0.35)',
-              }}
-            >
-              <span
-                style={{
-                  ...t.label,
-                  color: '#fff',
-                  background: 'rgba(0,0,0,0.55)',
-                  padding: '5px 12px',
-                  borderRadius: 100,
-                }}
-              >
-                {T(lang, 'sold_out')}
-              </span>
-            </span>
-          )}
         </span>
       </button>
 
@@ -428,7 +432,7 @@ function PhotoBadge({
         fontSize: 10,
         fontWeight: 700,
         color,
-        background: 'rgba(0,0,0,0.45)',
+        background: PHOTO_PANEL,
         padding: '3px 8px',
         borderRadius: 100,
         border: '1px solid rgba(255,255,255,0.28)',
@@ -461,7 +465,7 @@ function PhotoTagBadge({
         fontSize: 10,
         fontWeight: 600,
         color: '#fff',
-        background: 'rgba(0,0,0,0.45)',
+        background: PHOTO_PANEL,
         padding: '3px 8px',
         borderRadius: 100,
         border: '1px solid rgba(255,255,255,0.28)',

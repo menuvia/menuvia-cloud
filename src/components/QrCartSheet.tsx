@@ -21,6 +21,7 @@ import {
   type AllergenFilterState,
 } from '../lib/allergenFilter'
 import { AllergenMark, CartLineAllergens } from './menu/AllergenFilter'
+import { AllergenNames } from './menu/AllergenNames'
 import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { thumbUrlFor } from '../lib/images'
 import { monogramOf } from '../lib/monogram'
@@ -885,6 +886,13 @@ export default function QrCartSheet({
                     >
                       {s.name}
                     </div>
+                    {/* „+” adaugă fără foaia produsului: alergenii stau aici. */}
+                    <AllergenNames
+                      allergens={s.allergens}
+                      lang={lang}
+                      color={legibleOn(PUB.text2, PUB.surface)}
+                      fontFamily="DM Sans, sans-serif"
+                    />
                     <div
                       style={{
                         display: 'flex',

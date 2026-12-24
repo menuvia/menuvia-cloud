@@ -284,7 +284,7 @@ function ProductGridCard({
                 <GridBadge label={`-${Math.round(pct)}%`} color={theme.colors.success} fonts={theme.fonts} />
               )}
               {shownTags.map((tagId) => (
-                <GridTagBadge key={tagId} tagId={tagId} fonts={theme.fonts} lang={lang} />
+                <GridTagBadge key={tagId} tagId={tagId} bg={PUB.surface} fonts={theme.fonts} lang={lang} />
               ))}
               {hasRequiredMods && !isSoldOut && (
                 <span
@@ -459,10 +459,13 @@ function GridBadge({ label, color, fonts }: { label: string; color: string; font
 // ── Badge dietetic (eticheta din DIETARY_TAGS) ─────────────────────
 function GridTagBadge({
   tagId,
+  bg,
   fonts,
   lang,
 }: {
   tagId: string
+  /** Fundalul pe care stă textul (suprafața cardului). */
+  bg: string
   fonts: MenuTheme['fonts']
   lang: string
 }) {
@@ -474,7 +477,9 @@ function GridTagBadge({
         fontFamily: fonts.body,
         fontSize: 10,
         fontWeight: 600,
-        color: tag.color,
+        // Textul e singurul semnal („Fără gluten”), iar culorile etichetelor au
+        // ~2:1 pe temele deschise; culoarea lor rămâne pe chenar.
+        color: legibleOn(tag.color, bg),
         padding: '3px 8px',
         borderRadius: 100,
         border: `1px solid ${tag.color}55`,
