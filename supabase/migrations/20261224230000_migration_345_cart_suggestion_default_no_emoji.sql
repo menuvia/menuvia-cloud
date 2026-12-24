@@ -10,12 +10,18 @@
 --
 -- Ce face:
 --   1. implicitul coloanei: același obiect, cu mesajul fără emoji;
---   2. rândurile existente al căror `message` e EXACT vechiul implicit primesc
---      textul nou, prin `jsonb_set` pe o singură cheie: `enabled`, `categories`
---      și `max_suggestions` rămân cum le-a pus localul. Potrivirea e pe tot
---      șirul: un mesaj scris sau modificat de restaurant, inclusiv unul care
---      începe cu un emoji, nu se atinge. Idempotent: a doua rulare nu mai
---      găsește niciun rând.
+--   2. rândurile existente al căror `message` e EXACT vechiul implicit, pe un
+--      local cu meniul de bază în română, primesc textul nou, prin `jsonb_set`
+--      pe o singură cheie: `enabled`, `categories` și `max_suggestions` rămân
+--      cum le-a pus localul. Potrivirea e pe tot șirul: un mesaj scris sau
+--      modificat de restaurant, inclusiv unul care începe cu un emoji, nu se
+--      atinge. Idempotent: a doua rulare nu mai găsește niciun rând.
+--
+-- De ce doar `language = 'ro'`: pe un meniu cu altă limbă de bază, textul nostru
+-- românesc nu e bun de arătat oaspetelui. Clientul publicat înaintea acestui PR
+-- îl recunoaște numai cu emoji (și pune textul tradus); rescris, l-ar fi luat
+-- drept mesajul localului și l-ar fi arătat în română. Rândurile acelea rămân
+-- cum sunt, iar ambele versiuni ale clientului le recunosc.
 --
 -- Efectele UPDATE-ului pe `restaurants` (verificate pe replay, SGD3/SGD4):
 --   * auditul (`audit_restaurants`, 044) scrie UN rând per restaurant schimbat,
@@ -26,10 +32,13 @@
 --     altă coloană, deci nu se declanșează: `hide_branding` al unui local
 --     coborât de pe planul lui (225/281) NU e rescris.
 --
--- Clientul merge și cu baza veche, și cu cea nouă, deci ordinea față de
--- publicarea site-ului e liberă. Celelalte șase limbi salvate cândva din Setări
--- cu același emoji rămân în seama clientului (lista înghețată din
--- lib/upsellMessage.ts).
+-- Ordinea față de publicarea site-ului: clientul nou merge cu ambele baze, iar
+-- rândurile existente arată corect și pe clientul vechi. Rămâne o fereastră
+-- îngustă, cât timp baza e migrată și site-ul încă nu: un local creat ATUNCI, cu
+-- altă limbă de bază decât româna și cu sugestiile pornite fără să schimbe
+-- mesajul, îl arată în română. De aceea site-ul se publică imediat după unire.
+-- Cele șase implicite salvate cândva din Setări în alte limbi, cu același emoji,
+-- rămân în seama clientului (lista înghețată din lib/upsellMessage.ts).
 --
 -- Teste: tests/sql/auto/345_cart_suggestion_default_no_emoji.sql (SGD1–SGD5).
 
@@ -52,7 +61,8 @@ update public.restaurants
          '{message}',
          to_jsonb('Înainte să trimiți... ai vrea ceva în plus?'::text)
        )
- where checkout_suggestion_settings ->> 'message' = '🍰 Înainte să trimiți... ai vrea ceva în plus?';
+ where checkout_suggestion_settings ->> 'message' = '🍰 Înainte să trimiți... ai vrea ceva în plus?'
+   and language = 'ro';
 
 -- ── Asserții fail-closed ─────────────────────────────────────────────────────
 do $$
@@ -72,6 +82,7 @@ begin
   if exists (
     select 1 from public.restaurants
      where checkout_suggestion_settings ->> 'message' = '🍰 Înainte să trimiți... ai vrea ceva în plus?'
+       and language = 'ro'
   ) then
     raise exception 'mig 345: au rămas rânduri cu vechiul implicit';
   end if;

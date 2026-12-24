@@ -2,7 +2,7 @@
 -- =============================================================================
 -- SGD1–SGD5 — clichetul PERMANENT al mig 345: textul implicit al sugestiilor
 -- din coș nu mai are emoji, iar rescrierea atinge DOAR rândurile cu vechiul
--- implicit. Autonom, ROLLBACK la final.
+-- implicit, pe meniuri cu limba de bază româna. Autonom, ROLLBACK la final.
 --
 -- UPDATE-ul verificat e CEL din fișierul migrației, citit de acolo (`\set` cu
 -- comandă), nu o copie: o copie ar rămâne verde și dacă migrația s-ar schimba.
@@ -16,9 +16,12 @@
 --         [PICĂ: coloana înlocuită cu totul în loc de `jsonb_set`]
 --   SGD3  mesajul restaurantului nu se atinge: propriul text cu emoji,
 --         vechiul implicit cu un caracter în plus, implicitul german salvat din
---         Setări, setarea fără `message`, setarea NULL. Fără audit și fără
---         `updated_at` mutat pe rândurile astea.
---         [PICĂ: `like '🍰%'` în loc de egalitate / UPDATE fără `where`]
+--         Setări, setarea fără `message`, setarea NULL. La fel vechiul implicit
+--         pe un meniu cu altă limbă de bază: clientul publicat îl recunoaște doar
+--         cu emoji, deci rescris ar fi ajuns la oaspete în română. Fără audit și
+--         fără `updated_at` mutat pe rândurile astea.
+--         [PICĂ: `like '🍰%'` în loc de egalitate / UPDATE fără `where` /
+--         `and language = 'ro'` scos]
 --   SGD4  efectele pe rândul schimbat: UN rând de audit, care numește doar
 --         setarea; `hide_branding` al unui local coborât de pe planul lui rămâne
 --         cum era. [PICĂ: UPDATE care scrie și `theme_settings` (225/281 l-ar
@@ -70,6 +73,13 @@ insert into public.restaurants
   ('34510000-0000-4000-8000-000000000008', '34500000-0000-4000-8000-000000000001',
    'SGD null', 'sgd-345-null', 'Cluj', true, '2026-01-01', null);
 
+-- Vechiul implicit, neatins de local, pe un meniu cu limba de bază germana.
+insert into public.restaurants
+  (id, owner_id, name, slug, city, language, is_active, updated_at, checkout_suggestion_settings) values
+  ('34510000-0000-4000-8000-000000000010', '34500000-0000-4000-8000-000000000001',
+   'SGD bază germană', 'sgd-345-baza-de', 'Berlin', 'de', true, '2026-01-01',
+   '{"enabled": true, "categories": [], "max_suggestions": 2, "message": "🍰 Înainte să trimiți... ai vrea ceva în plus?"}');
+
 -- Brandingul ascuns pe un plan plătit, apoi coborârea pe free (scenariul 281).
 insert into public.restaurants
   (id, owner_id, name, slug, city, is_active, updated_at, theme_settings, checkout_suggestion_settings) values
@@ -103,12 +113,12 @@ declare
   v_keys text[];
   r record;
 begin
-  -- Anti-vacuitate: fixtura chiar are vechiul text pe cele trei rânduri.
-  if (select count(*) from sgd_before
-       where id in ('34510000-0000-4000-8000-000000000002', '34510000-0000-4000-8000-000000000003',
-                    '34510000-0000-4000-8000-000000000009')
-         and doc -> 'checkout_suggestion_settings' ->> 'message' = '🍰 ' || c_new) is distinct from 3 then
-    raise exception 'SGD: fixtura nu are cele 3 rânduri cu vechiul implicit';
+  -- Anti-vacuitate: fixtura chiar are vechiul text pe cele trei rânduri în
+  -- română și pe cel german.
+  if (select array_agg(doc ->> 'language' order by id) from sgd_before
+       where doc -> 'checkout_suggestion_settings' ->> 'message' = '🍰 ' || c_new)
+     is distinct from array['ro', 'ro', 'ro', 'de'] then
+    raise exception 'SGD: fixtura nu are cele 4 rânduri cu vechiul implicit';
   end if;
 
   -- SGD1: din instantaneul DINAINTEA rescrierii, altfel UPDATE-ul de mai sus ar
@@ -140,11 +150,12 @@ begin
   for r in
     select b.id, b.doc as before, f.doc as after, f.audits - b.audits as audits
       from sgd_before b join sgd_first f using (id)
-     where b.id::text >= '34510000-0000-4000-8000-000000000004'
-       and b.id::text <= '34510000-0000-4000-8000-000000000008'
+     -- Tot ce nu e verificat mai jos ca rescris (SGD2/SGD4).
+     where b.id not in ('34510000-0000-4000-8000-000000000002', '34510000-0000-4000-8000-000000000003',
+                        '34510000-0000-4000-8000-000000000009')
   loop
     if r.after is distinct from r.before or r.audits is distinct from 0 then
-      raise exception 'SGD3 FAIL: rând care nu avea vechiul implicit, dar s-a schimbat: % → % (audit %)',
+      raise exception 'SGD3 FAIL: rând care nu trebuia atins, dar s-a schimbat: % → % (audit %)',
         r.before -> 'checkout_suggestion_settings', r.after -> 'checkout_suggestion_settings', r.audits;
     end if;
   end loop;

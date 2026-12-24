@@ -5,10 +5,11 @@
 // ori un implicit pus de NOI: valoarea coloanei (mig 023, în română) sau ce
 // salva Setări la prima pornire a sugestiilor, în limba de bază a meniului.
 // Implicitele acelea începeau cu un emoji. Mig 345 l-a scos din implicitul
-// coloanei și din rândurile cu el, dar site-ul se publică separat de bază, iar
-// textele salvate în celelalte limbi au rămas. Le recunoaștem prin potrivire
-// EXACTĂ și le lăsăm deoparte: coșul cade pe textul tradus (`qc_upsell`). Orice
-// alt text e al restaurantului și rămâne neschimbat, cu tot cu emoji-urile lui.
+// coloanei și din rândurile localurilor cu meniul de bază în română; pe
+// celelalte, și în textele salvate din Setări, a rămas. Le recunoaștem prin
+// potrivire EXACTĂ și le lăsăm deoparte: coșul cade pe textul tradus
+// (`qc_upsell`). Orice alt text e al restaurantului și rămâne neschimbat, cu tot
+// cu emoji-urile lui.
 //
 // Lista e ÎNGHEȚATĂ: descrie ce s-a salvat deja, nu urmează implicitele de azi
 // din `lib/settingsLang.ts` (care nu mai au emoji).
