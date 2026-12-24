@@ -442,7 +442,7 @@ function PhotoBadge({
   )
 }
 
-// ── Badge dietetic glass (emoji + label din DIETARY_TAGS, alb pe poză) ──
+// ── Badge dietetic glass (eticheta din DIETARY_TAGS, alb pe poză) ──
 function PhotoTagBadge({
   tagId,
   fonts,
@@ -467,15 +467,9 @@ function PhotoTagBadge({
         border: '1px solid rgba(255,255,255,0.28)',
         textTransform: 'uppercase',
         letterSpacing: '0.08em',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ fontSize: 10 }}>
-        {tag.emoji}
-      </span>
       {dietaryLabel(lang, tag.id, tag.label)}
     </span>
   )

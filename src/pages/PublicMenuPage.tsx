@@ -2342,7 +2342,7 @@ function SearchInput({ value, onChange, placeholder, theme, PUB, accent, lang }:
 }
 
 // ═══════════════════════════════════════════════════════════════
-// FILTER CHIPS — multi-select dietary tags
+// FILTER CHIPS — multi-select dietary tags (exportat pentru test)
 // ═══════════════════════════════════════════════════════════════
 interface FilterChipsProps {
   activeFilters: Set<string>
@@ -2360,7 +2360,7 @@ interface FilterChipsProps {
   lang: string
 }
 
-function FilterChipsRow({ activeFilters, onToggle, theme, PUB, lang }: FilterChipsProps) {
+export function FilterChipsRow({ activeFilters, onToggle, theme, PUB, lang }: FilterChipsProps) {
   return (
     <div
       style={{
@@ -2394,13 +2394,9 @@ function FilterChipsRow({ activeFilters, onToggle, theme, PUB, lang }: FilterChi
               fontFamily: theme.fonts.body,
               whiteSpace: 'nowrap',
               flexShrink: 0,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
               transition: 'background 160ms ease, border-color 160ms ease, color 160ms ease',
             }}
           >
-            <span style={{ fontSize: 12 }}>{tag.emoji}</span>
             {dietaryLabel(lang, tag.id, tag.label)}
           </button>
         )

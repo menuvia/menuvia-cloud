@@ -295,7 +295,7 @@ function ProductSheet({
 
         {/* Scrollable content */}
         <div style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          {/* Hero image / emoji fallback — 16:9 */}
+          {/* Hero image / fallback cu pictogramă — 16:9 */}
           {product.image_url ? (
             <div style={{ position: 'relative', marginTop: 12 }}>
               <img
@@ -1081,7 +1081,7 @@ function ProductSheet({
                                   fontFamily: 'DM Sans, sans-serif',
                                 }}
                               >
-                                {tag.emoji} {dietaryLabel(lang, tag.id, tag.label)}
+                                {dietaryLabel(lang, tag.id, tag.label)}
                               </span>
                             )
                           })}

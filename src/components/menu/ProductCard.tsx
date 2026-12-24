@@ -477,7 +477,7 @@ function Badge({
   )
 }
 
-// ── Badge dietetic (emoji + label din DIETARY_TAGS) ────────────────────
+// ── Badge dietetic (eticheta din DIETARY_TAGS) ────────────────────
 function TagBadge({
   tagId,
   fonts,
@@ -501,15 +501,9 @@ function TagBadge({
         border: `1px solid ${tag.color}55`,
         textTransform: 'uppercase',
         letterSpacing: '0.08em',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ fontSize: 10 }}>
-        {tag.emoji}
-      </span>
       {dietaryLabel(lang, tag.id, tag.label)}
     </span>
   )
