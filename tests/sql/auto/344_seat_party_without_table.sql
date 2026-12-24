@@ -1,6 +1,6 @@
 -- tests/sql/auto/344_seat_party_without_table.sql
 -- =============================================================================
--- SR44-1…SR44-7 — clichetul PERMANENT al mig 344: un grup deja așezat FĂRĂ masă
+-- SR44-1…SR44-9 — clichetul PERMANENT al mig 344: un grup deja așezat FĂRĂ masă
 -- (walk-in „fără masă”, 340) primește o masă prin `seat_reservation`, cu exact
 -- aceleași gărzi ca o rezervare nesosită. Catalogul (o semnătură, DEFINER,
 -- grant-uri) îl ține SR9 din suita 343, pe starea finală a lanțului.
@@ -29,6 +29,15 @@
 --           fondatorul cu membership REAL alocă masa.
 --   SR44-7  doar `seated` s-a deschis: completed / cancelled / no_show /
 --           expired fără masă → `reservation_not_seatable`.
+--   SR44-8  o rezervare `confirmed` cu masa DEJA pre-alocată se așază pe masa ei:
+--           nu intră în conflict cu ea însăși. Cu altă rezervare pe masă rămâne
+--           refuzată. [PICĂ: verificarea de suprapunere fără `r.id <> v_res.id`]
+--   SR44-9  clichet STRUCTURAL, pe starea finală a lanțului: rândul e citit cu
+--           `for update`, iar lacătul per restaurant se ia ÎNAINTE de verificarea
+--           de suprapunere. Un test pe o singură sesiune nu poate exersa lacătele;
+--           fără primul, doi ospătari care aleg simultan mese diferite primesc
+--           amândoi `ok`, iar masa primului e suprascrisă tăcut (verificat cu două
+--           sesiuni). [PICĂ: oricare lacăt scos sau rămas doar într-un comentariu]
 -- =============================================================================
 
 begin;
@@ -277,6 +286,41 @@ begin
       raise exception 'SR44-7: rândul % s-a schimbat: %', v_s, pg_temp.st(v_id); end if;
   end loop;
   raise notice 'SR44-7 PASS: doar un grup așezat primește masă';
+end $$;
+
+-- ── SR44-8: masa pre-alocată ────────────────────────────────────────────────
+do $$
+declare v_id uuid; v_x uuid; v_err text;
+begin
+  v_id := pg_temp.resv('b30', 'confirmed', 'c1', 3000, 3100);
+  v_err := pg_temp.seat('a2', v_id, pg_temp.tid('c1'));
+  if v_err is not null or pg_temp.st(v_id) is distinct from 'seated@c1' then
+    raise exception 'SR44-8: rezervarea nu se poate așeza pe masa ei: % / %', v_err, pg_temp.st(v_id); end if;
+  -- Contrast: aceeași masă, altă rezervare suprapusă → refuz.
+  v_x := pg_temp.resv('b31', 'confirmed', null, 3050, 3150);
+  v_err := pg_temp.seat('a2', v_x, pg_temp.tid('c1'));
+  if v_err is distinct from 'table_unavailable' then
+    raise exception 'SR44-8: masa ocupată de altcineva trebuia refuzată, a dat %', v_err; end if;
+  raise notice 'SR44-8 PASS: masa pre-alocată nu e în conflict cu ea însăși';
+end $$;
+
+-- ── SR44-9: lacătele ────────────────────────────────────────────────────────
+do $$
+declare
+  -- Fără comentarii: un lacăt rămas doar în text nu blochează nimic.
+  v_src text := regexp_replace(
+    pg_get_functiondef('public.seat_reservation(uuid,uuid)'::regprocedure), '--[^\n]*', '', 'g');
+  v_lock int; v_overlap int;
+begin
+  if v_src !~ 'from\s+public\.reservations\s+where\s+id\s*=\s*p_reservation_id\s+for\s+update' then
+    raise exception 'SR44-9: rezervarea nu e citită cu FOR UPDATE'; end if;
+  v_lock := position('pg_advisory_xact_lock(hashtext(''reservation:'' || v_res.restaurant_id::text))' in v_src);
+  v_overlap := position('r.table_id = p_table_id' in v_src);
+  if v_lock = 0 then
+    raise exception 'SR44-9: lipsește lacătul per restaurant (cheia rezervărilor publice)'; end if;
+  if v_overlap = 0 or v_lock > v_overlap then
+    raise exception 'SR44-9: lacătul nu e înaintea verificării de suprapunere (% / %)', v_lock, v_overlap; end if;
+  raise notice 'SR44-9 PASS: rândul și restaurantul sunt blocate înainte de verificare';
 end $$;
 
 rollback;
