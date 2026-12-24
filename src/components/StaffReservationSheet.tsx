@@ -316,12 +316,13 @@ export default function StaffReservationSheet({
           </button>
         </div>
 
-        {/* Cât decizia `dup` e deschisă, formularul e BLOCAT (recenzie #434):
-            „Același grup — gata” raportează rândul existent, deci o valoare
-            schimbată acum (2 → 6 persoane) s-ar pierde tăcut. Închiderea foii
-            rămâne liberă; „Alt grup — adaugă” deblochează formularul. */}
+        {/* Formularul e BLOCAT cât cererea e în zbor ȘI cât decizia `dup` e
+            deschisă (recenzie #434, #451): „Același grup — gata” raportează
+            rândul trimis, deci o valoare schimbată între timp (2 → 6 persoane)
+            s-ar pierde tăcut. Închiderea foii rămâne liberă; „Alt grup —
+            adaugă” sau un refuz deblochează formularul. */}
         <fieldset
-          disabled={dup !== null}
+          disabled={busy || dup !== null}
           style={{
             border: 'none',
             padding: 0,
