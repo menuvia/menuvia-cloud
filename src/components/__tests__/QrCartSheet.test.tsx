@@ -22,6 +22,7 @@ const PUB = {
   text3: '#777',
   border: '#ddd',
   borderStrong: '#bbb',
+  error: '#C0392B',
 }
 
 // Produsul din coș al testelor de recomandări: e în meniu (lotul O4a — o linie
@@ -72,7 +73,7 @@ describe('QrCartSheet — coșul QR (bani + gating)', () => {
       ],
       cartTotal: 26.5,
     })
-    const cta = screen.getByRole('button', { name: /trimite comanda · 26\.50 lei/i })
+    const cta = screen.getByRole('button', { name: /trimite comanda · 26,50 lei/i })
     expect(cta).toBeEnabled()
   })
 
@@ -294,7 +295,7 @@ describe('QrCartSheet — nota Happy Hour din coș (lotul C8b)', () => {
   it('HHN1 regulă pe categoria liniei → nota apare, totalul rămâne prețul întreg', () => {
     renderSheet({ cart, categories, happyHour: [rule({})] })
     expect(screen.getByTestId('qc-hh-note')).toHaveTextContent(/Happy Hour se aplică automat/i)
-    expect(screen.getByRole('button', { name: /trimite comanda · 10\.00 lei/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /trimite comanda · 10,00 lei/i })).toBeEnabled()
   })
 
   it('HHN2 regulă pe altă categorie → fără notă', () => {

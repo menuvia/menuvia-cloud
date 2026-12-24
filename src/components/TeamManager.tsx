@@ -11,6 +11,7 @@ import { useIsMobile } from '../hooks/useIsMobile'
 import type { MemberRole } from '../lib/constants'
 import type { Restaurant } from '../hooks/useData'
 import { changeMemberRole, removeMember, revokeInvite } from '../lib/restaurants'
+import { alpha } from '../lib/color'
 // Locurile din echipă (lotul C7b): limita planului RESTAURANTULUI (regula 3).
 import { useFeatures } from '../hooks/useFeatures'
 import { teamSeats, inviteSeatBlocked, livePendingEmails, nextInviteExpiry } from '../lib/teamSeats'
@@ -432,7 +433,7 @@ export default function TeamManager({
       <div
         style={{
           background: D.s2,
-          border: `1px solid ${D.gold}33`,
+          border: `1px solid ${alpha(D.gold, 20)}`,
           borderRadius: 14,
           padding: 20,
           marginBottom: 24,

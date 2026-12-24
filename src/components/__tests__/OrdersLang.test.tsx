@@ -229,7 +229,7 @@ describe('dialogurile de comandă în limba personalului', () => {
     inLang('de', <ModifierSheet product={product} onAdd={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText('Zwischen 1 und 2 wählen')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Bitte wählen: Toppings')
-    expect(screen.getByRole('button', { name: 'Zur Bestellung hinzufügen — 10.00 lei' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zur Bestellung hinzufügen — 10,00 lei' })).toBeInTheDocument()
   })
 
   it('LO8: foaia de opțiuni în română — microcopy-ul e oglinda lui modifierGroupHint', () => {
@@ -266,7 +266,7 @@ describe('dialogurile de comandă în limba personalului', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Alege: Toppings')
     expect(screen.getByText('Cantitate')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Mențiuni (opțional)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Adaugă în comandă — 10.00 lei' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Adaugă în comandă — 10,00 lei' })).toBeDisabled()
   })
 
   it('LO6: editarea în engleză — hint cunoscut tradus, mesajul românesc al serverului nu apare', async () => {

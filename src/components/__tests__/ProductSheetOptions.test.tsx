@@ -42,10 +42,10 @@ describe('ProductSheet — opțiunile pe motorul comun', () => {
     const picant = screen.getByRole('radio', { name: /Picant/ })
     await user.click(picant)
     expect(picant).toHaveAttribute('aria-checked', 'true')
-    expect(addButton()).toHaveTextContent('23.00 lei')
+    expect(addButton()).toHaveTextContent('23,00 lei')
     await user.click(picant)
     expect(picant).toHaveAttribute('aria-checked', 'false')
-    expect(addButton()).toHaveTextContent('20.00 lei')
+    expect(addButton()).toHaveTextContent('20,00 lei')
   })
 
   it('PO2 butonul numește grupul care lipsește', async () => {
@@ -69,7 +69,7 @@ describe('ProductSheet — opțiunile pe motorul comun', () => {
   it('PO4 opțiunea care scade prețul își arată prețul', () => {
     const carne = makeGroup({ name: 'Carne', modifier_options: [makeOption({ name: 'Fără carne', price_delta: -5 })] })
     render(sheet(makeProduct({ modifier_groups: [carne] })))
-    expect(screen.getByRole('radio', { name: /Fără carne/ })).toHaveTextContent('−5.00 lei')
+    expect(screen.getByRole('radio', { name: /Fără carne/ })).toHaveTextContent('−5,00 lei')
   })
 
   it('PO5 opțiunea aleasă dispare la reîmprospătare → grupul cere din nou o alegere', async () => {
@@ -93,7 +93,7 @@ describe('ProductSheet — opțiunile pe motorul comun', () => {
     const plus = screen.getByRole('button', { name: 'Crește cantitatea' })
     for (let i = 0; i < MAX_LINE_QTY + 2; i++) await user.click(plus)
     expect(plus).toBeDisabled()
-    expect(addButton()).toHaveTextContent(`${MAX_LINE_QTY.toFixed(2)} lei`)
+    expect(addButton()).toHaveTextContent(`${MAX_LINE_QTY.toFixed(2).replace('.', ',')} lei`)
     expect(screen.getByRole('textbox')).toHaveAttribute('maxLength', String(MAX_ITEM_NOTE))
   })
 })
@@ -112,9 +112,9 @@ describe('ModifierSheet — aceleași reguli la ospătar', () => {
     expect(screen.queryByText('Alege: Blat')).toBeNull()
     const picant = screen.getByRole('radio', { name: /Picant/ })
     await user.click(picant)
-    expect(cta).toHaveTextContent('23.00 lei')
+    expect(cta).toHaveTextContent('23,00 lei')
     await user.click(picant)
     expect(picant).toHaveAttribute('aria-checked', 'false')
-    expect(cta).toHaveTextContent('20.00 lei')
+    expect(cta).toHaveTextContent('20,00 lei')
   })
 })

@@ -7,13 +7,12 @@
 // generează…”, „Se creează…” cu ellipsis, fiecare cum era), ghilimelele DREPTE
 // de închidere din exemplul extra-urilor („+5 lei brânză extra") și pluralele
 // false („2 extra-uri”, „20 ingrediente”, „✓ 1 produse importate”).
-// Sumele rămân `toFixed(2)` + „lei” (`money`, identic în cele patru limbi):
-// formatarea pe limba personalului e un lot separat (regula L3a).
+// Sumele trec prin `fmt.money` / `fmt.amount` (lotul M2): separatorii urmează
+// limba personalului, „lei” rămâne simbolul monedei în toate patru limbile.
 // NU sunt aici (din `common`): „Anulează”, „Salvează”, „Șterge”, „Editează”,
 // „Reîncearcă”. NU se traduc (date): numele produselor/categoriilor/grupurilor/
 // ingredientelor, eticheta și descrierea cotelor TVA, unitățile de măsură.
 const ro = {
-  money: '{amount} lei',
   loadingDots: 'Se încarcă...',
   optional: '(opțional)',
   saving: 'Se salvează…',
@@ -357,6 +356,25 @@ const ro = {
   order_up: 'Mută „{name}” mai sus',
   order_down: 'Mută „{name}” mai jos',
   order_save: 'Salvează ordinea',
+
+  // ── Acțiuni în lot (lotul C4e, ProductBulkBar) ──
+  bulk_toolbar: 'Acțiuni pe produsele selectate',
+  bulk_selectOne: 'Selectează „{name}”',
+  bulk_selectAll: 'Selectează tot ({n} afișate)',
+  bulk_selected: { one: '{n} produs selectat', few: '{n} produse selectate', other: '{n} de produse selectate' },
+  bulk_activate: 'Activează',
+  bulk_deactivate: 'Dezactivează',
+  bulk_moveTo: 'Mută în categoria…',
+  bulk_delete: 'Șterge',
+  bulk_clear: 'Renunță la selecție',
+  bulk_deleteTitle: { one: 'Ștergi {n} produs?', few: 'Ștergi {n} produse?', other: 'Ștergi {n} de produse?' },
+  bulk_deleteDesc: 'Produsele dispar din meniu și din panou. Comenzile vechi le păstrează numele. Acțiunea nu se poate anula.',
+  bulk_doneActivated: { one: '✓ {n} produs activat', few: '✓ {n} produse activate', other: '✓ {n} de produse activate' },
+  bulk_doneDeactivated: { one: '✓ {n} produs dezactivat', few: '✓ {n} produse dezactivate', other: '✓ {n} de produse dezactivate' },
+  bulk_doneMoved: { one: '✓ {n} produs mutat în „{cat}”', few: '✓ {n} produse mutate în „{cat}”', other: '✓ {n} de produse mutate în „{cat}”' },
+  bulk_doneDeleted: { one: '✓ {n} produs șters', few: '✓ {n} produse șterse', other: '✓ {n} de produse șterse' },
+  bulk_partial: 'Doar {done} din {total} produse au fost modificate.',
+  bulk_err: 'Acțiunea pe produsele selectate nu a reușit.',
 }
 
 export default ro

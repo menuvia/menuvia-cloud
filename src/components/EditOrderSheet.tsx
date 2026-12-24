@@ -26,6 +26,7 @@ import { OrderLineDetails } from './OrderLineDetails'
 import { useT } from '../i18n/useT'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
+import { alpha } from '../lib/color'
 
 interface Props {
   order: Order
@@ -378,7 +379,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                   key={item._key}
                   style={{
                     background: D.s2,
-                    border: `1px solid ${item._orphan ? D.red + '88' : D.s3}`,
+                    border: `1px solid ${item._orphan ? alpha(D.red, 53) : D.s3}`,
                     borderRadius: 10,
                     padding: 12,
                     display: 'flex',
@@ -411,7 +412,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ color: D.gold, fontWeight: 600, fontSize: 14 }}>
-                        {t('money', { amount: lineTotal(item, productsById).toFixed(2) })}
+                        {tc.fmt.money(lineTotal(item, productsById))}
                       </div>
                     </div>
                   </div>
@@ -474,7 +475,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                       title={tc.t('delete')}
                       style={{
                         background: 'transparent',
-                        border: `1px solid ${D.red}55`,
+                        border: `1px solid ${alpha(D.red, 33)}`,
                         borderRadius: 6,
                         color: D.red,
                         padding: '4px 10px',
@@ -522,7 +523,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                 width: '100%',
                 padding: '12px 0',
                 background: 'transparent',
-                border: `1px dashed ${D.gold}88`,
+                border: `1px dashed ${alpha(D.gold, 53)}`,
                 borderRadius: 10,
                 color: D.gold,
                 fontFamily: 'DM Sans, sans-serif',
@@ -557,12 +558,12 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                 color: D.gold,
               }}
             >
-              {t('money', { amount: cartTotal.toFixed(2) })}
+              {tc.fmt.money(cartTotal)}
             </span>
           </div>
           {order.discount_amount != null && order.discount_amount > 0 && (
             <div style={{ fontSize: 11, color: D.t3, textAlign: 'right' }}>
-              {t('edit_discountRecalc', { amount: Number(order.discount_amount).toFixed(2) })}
+              {t('edit_discountRecalc', { amount: tc.fmt.amount(Number(order.discount_amount)) })}
             </div>
           )}
           {submitError && (
@@ -571,7 +572,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
               style={{
                 fontSize: 12,
                 color: D.red,
-                background: `${D.red}11`,
+                background: alpha(D.red, 7),
                 padding: '8px 10px',
                 borderRadius: 6,
               }}
@@ -729,7 +730,7 @@ export default function EditOrderSheet({ order, onClose, onSaved, onNewRound }: 
                 >
                   <span style={{ color: D.t1, fontWeight: 600, fontSize: 13 }}>{p.name}</span>
                   <span style={{ color: p.is_sold_out ? D.red : D.gold, fontSize: 13 }}>
-                    {p.is_sold_out ? t('soldOut') : t('money', { amount: p.price.toFixed(2) })}
+                    {p.is_sold_out ? t('soldOut') : tc.fmt.money(p.price)}
                   </span>
                 </button>
               ))}

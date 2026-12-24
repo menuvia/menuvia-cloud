@@ -35,6 +35,7 @@ import { supabase } from '../lib/supabase'
 import { countMenuProducts } from '../lib/homeSetup'
 import { MOTION, useInView, revealStyle } from '../lib/motion'
 import React from 'react'
+import { alpha } from '../lib/color'
 
 // ── Lazy-loaded tab components ────────────────────────────────
 // TablesManager pulls in jsPDF (400KB) + qrcode + html2canvas (200KB)
@@ -313,7 +314,7 @@ function UpgradeModal({
           <div
             style={{
               background: D.goldA,
-              border: `1px solid ${D.gold}44`,
+              border: `1px solid ${alpha(D.gold, 27)}`,
               borderRadius: 10,
               padding: '12px 16px',
               textAlign: 'center',
@@ -1487,19 +1488,19 @@ export default function DashboardPage({
               minHeight: 44,
               padding: '10px 12px',
               borderRadius: 9,
-              border: `1px solid ${D.gold}55`,
+              border: `1px solid ${alpha(D.gold, 33)}`,
               cursor: 'pointer',
-              background: `${D.gold}11`,
+              background: alpha(D.gold, 7),
               color: D.gold,
               fontSize: '0.85rem',
               fontFamily: 'DM Sans,sans-serif',
               fontWeight: 600,
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.background = `${D.gold}22`
+              e.currentTarget.style.background = alpha(D.gold, 13)
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.background = `${D.gold}11`
+              e.currentTarget.style.background = alpha(D.gold, 7)
             }}
           >
             <Icon name="utensils" size={16} /> {t('sidebar_viewAsWaiter')}
@@ -1572,7 +1573,7 @@ export default function DashboardPage({
             gap: 10,
             padding: '8px 14px',
             background: D.goldA,
-            borderBottom: `1px solid ${D.gold}55`,
+            borderBottom: `1px solid ${alpha(D.gold, 33)}`,
             color: D.goldL,
             fontSize: '0.8rem',
             fontWeight: 600,
@@ -1595,7 +1596,7 @@ export default function DashboardPage({
               padding: '6px 14px',
               minHeight: 34,
               borderRadius: 100,
-              border: `1px solid ${D.gold}66`,
+              border: `1px solid ${alpha(D.gold, 40)}`,
               background: 'transparent',
               color: D.goldL,
               cursor: 'pointer',
@@ -1703,8 +1704,8 @@ export default function DashboardPage({
                 onClick={onViewWaiter}
                 title={t('sidebar_viewAsWaiter')}
                 style={{
-                  background: `${D.gold}11`,
-                  border: `1px solid ${D.gold}55`,
+                  background: alpha(D.gold, 7),
+                  border: `1px solid ${alpha(D.gold, 33)}`,
                   color: D.gold,
                   cursor: 'pointer',
                   display: 'flex',
@@ -1821,7 +1822,7 @@ export default function DashboardPage({
                             fontSize: '0.8rem',
                             fontFamily: 'DM Sans,sans-serif',
                             fontWeight: active ? 600 : 400,
-                            border: `1px solid ${active ? D.gold + '55' : D.border}`,
+                            border: `1px solid ${active ? alpha(D.gold, 33) : D.border}`,
                             borderRadius: 100,
                             cursor: 'pointer',
                             background: active ? D.goldA : 'transparent',

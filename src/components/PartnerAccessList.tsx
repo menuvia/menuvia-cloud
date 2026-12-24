@@ -25,6 +25,7 @@ import {
 } from '../lib/founder'
 import { describePartnerState } from '../lib/partnerAccess'
 import { toUserMessage } from '../lib/userMessages'
+import { alpha } from '../lib/color'
 
 export interface ClientSummary {
   attribution_id: string
@@ -214,7 +215,7 @@ export default function PartnerAccessList({
               ...goldBtn,
               background: 'transparent',
               color: D.gold,
-              border: `1px solid ${D.gold}55`,
+              border: `1px solid ${alpha(D.gold, 33)}`,
             }}
           >
             Reîncearcă

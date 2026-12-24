@@ -2,7 +2,6 @@ import type { Translation } from '../../core'
 import type ro from './ro'
 
 const de: Translation<typeof ro> = {
-  money: '{amount} lei',
   noTable: 'Ohne Tisch',
   seats: { one: '{n} Platz', other: '{n} Plätze' },
   loading: 'Wird geladen…',
@@ -58,9 +57,6 @@ const de: Translation<typeof ro> = {
   view_tables: 'Tischstatus',
 
   resv_title: 'Reservierungen heute ({n})',
-  resv_seated: 'PLATZIERT',
-  resv_confirmed: 'BESTÄTIGT',
-  resv_pending: 'AUSSTEHEND',
   resv_party: { one: '{n} Person', other: '{n} Personen' },
   resv_atTable: 'Tisch {table}',
   resv_noTable: 'ohne Tisch',
@@ -92,7 +88,6 @@ const de: Translation<typeof ro> = {
   resv_err_tableInvalid: 'Dieser Tisch existiert nicht mehr oder ist nicht aktiv. Laden Sie die Tischliste neu.',
   resv_err_notSeatable: 'Diese Reservierung kann nicht mehr als platziert markiert werden (storniert oder abgeschlossen).',
 
-  section_ready: 'Bereit zum Servieren',
   section_calls: 'Service-Rufe',
   section_open: 'Alle offenen Bestellungen',
   group_orders: { one: '{n} Bestellung', other: '{n} Bestellungen' },
@@ -166,11 +161,6 @@ const de: Translation<typeof ro> = {
   loyalty_inactive: 'Das Treueprogramm ist nicht aktiv.',
   loyalty_err: 'Der Code konnte nicht geprüft werden. Bitte erneut versuchen.',
 
-  state_bill: 'Möchte zahlen',
-  state_calling: 'Ruft den Service',
-  state_ready: 'Zu servieren',
-  state_occupied: 'Besetzt',
-  state_free: 'Frei',
   board_openMin: 'seit {n} Min.',
   board_openH: 'seit {h} Std.',
   board_openHM: 'seit {h} Std. {m} Min.',
@@ -190,7 +180,6 @@ const de: Translation<typeof ro> = {
   board_map: 'Plan',
   board_tapHint: 'Tippen Sie auf einen Tisch im Plan, um die Details zu sehen.',
   map_aria: 'Tischplan — Tischstatus',
-  state_reserved: 'Reserviert',
   board_reserved: 'Reserviert',
   board_resvAt: 'Reservierung um {time} · {name}',
   board_resvLate: 'Verspätete Reservierung ({time}) · {name}',

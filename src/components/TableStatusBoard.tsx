@@ -20,8 +20,11 @@ import { compareTableNames } from '../lib/tableSort'
 import TableStatusMap, { type MapTableState } from './TableStatusMap'
 import { useT } from '../i18n/useT'
 import { waiterNs } from '../i18n/ns/waiter'
-import type { StringKey, Translator } from '../i18n/core'
+import { commonNs } from '../i18n/ns/common'
+import { tableStateLabel } from '../lib/statusLabels'
+import type { Translator } from '../i18n/core'
 import type waiterRo from '../i18n/ns/waiter/ro'
+import { alpha } from '../lib/color'
 // Lotul C2c: mesele din afara listei, rezervările, etajele hărții.
 import {
   boardReservationsByTable,
@@ -66,19 +69,20 @@ interface TableStatusBoardProps {
 
 // Meta per stare: culoare, etichetă, icon. Ordinea de mai jos = și prioritatea
 // de sortare (worst-first): cere nota → cheamă → de servit → ocupată → liberă.
-// Eticheta e cheia din namespace-ul `waiter` (lotul L4b), tradusă la randare.
+// NUMELE stării vine din sursa unică `lib/statusLabels` (lotul C2f): același
+// nume ca pe harta sălii din editor.
 const STATE_META: Record<
   TableState,
-  { labelKey: StringKey<typeof waiterRo>; color: string; icon: IconName; priority: number }
+  { color: string; icon: IconName; priority: number }
 > = {
-  bill: { labelKey: 'state_bill', color: D.red, icon: 'receipt', priority: 0 },
-  calling: { labelKey: 'state_calling', color: D.amber, icon: 'bell', priority: 1 },
-  ready: { labelKey: 'state_ready', color: D.green, icon: 'check', priority: 2 },
-  occupied: { labelKey: 'state_occupied', color: D.gold, icon: 'utensils', priority: 3 },
+  bill: { color: D.red, icon: 'receipt', priority: 0 },
+  calling: { color: D.amber, icon: 'bell', priority: 1 },
+  ready: { color: D.green, icon: 'check', priority: 2 },
+  occupied: { color: D.gold, icon: 'utensils', priority: 3 },
   // Lotul C2c: masă fără comenzi, dar ținută de o rezervare (așezată sau care
   // începe în următoarele 2 ore) — nu e „Liberă” pentru un client nou.
-  reserved: { labelKey: 'state_reserved', color: D.info, icon: 'calendar', priority: 4 },
-  free: { labelKey: 'state_free', color: D.t3, icon: 'table', priority: 5 },
+  reserved: { color: D.info, icon: 'calendar', priority: 4 },
+  free: { color: D.t3, icon: 'table', priority: 5 },
 }
 
 // „de 45 min" / „de 1h 20m" din cel mai vechi created_at al rundelor.
@@ -145,14 +149,15 @@ const BoardTableCard = memo(function BoardTableCard({
   onAddToTable: (tableId: string | null) => void
   renderOrderCard: (order: Order) => ReactNode
 }) {
-  const { t, tp } = useT(waiterNs)
+  const { t, tp, fmt } = useT(waiterNs)
+  const tc = useT(commonNs)
   const meta = STATE_META[c.state]
   const occupied = c.rounds > 0
   return (
     <div
       style={{
         background: D.s2,
-        border: `1px solid ${occupied ? meta.color + '55' : D.border}`,
+        border: `1px solid ${occupied ? alpha(meta.color, 33) : D.border}`,
         borderRadius: 14,
         padding: 16,
         display: 'flex',
@@ -188,7 +193,7 @@ const BoardTableCard = memo(function BoardTableCard({
             display: 'inline-flex',
             alignItems: 'center',
             gap: 4,
-            background: meta.color + '1F',
+            background: alpha(meta.color, 12),
             color: meta.color,
             borderRadius: 20,
             padding: '2px 9px',
@@ -199,7 +204,7 @@ const BoardTableCard = memo(function BoardTableCard({
           }}
         >
           <Icon name={meta.icon} size={12} color={meta.color} />
-          {t(meta.labelKey)}
+          {tableStateLabel(tc, c.state)}
         </span>
       </div>
 
@@ -233,7 +238,7 @@ const BoardTableCard = memo(function BoardTableCard({
                 color: D.t1,
               }}
             >
-              {t('money', { amount: c.total.toFixed(2) })}
+              {fmt.money(c.total)}
             </span>
             <span style={{ fontSize: 12, color: D.t2 }}>
               {tp('board_rounds', c.rounds)}
@@ -310,6 +315,7 @@ export default function TableStatusBoard({
   tablesKnown = true,
 }: TableStatusBoardProps) {
   const { t } = useT(waiterNs)
+  const tc = useT(commonNs)
   // Rezervările apar pe mese DOAR cu modulul `reservations` pornit (default
   // OFF, mig 200). Modulele necitite (eroare de rețea) nu ascund informația:
   // rândurile vin oricum din RLS-ul personalului (mig 073) și sunt doar afișaj.
@@ -499,7 +505,7 @@ export default function TableStatusBoard({
     const meta = STATE_META[c.state]
     stateById.set(c.id, {
       color: meta.color,
-      label: t(meta.labelKey),
+      label: tableStateLabel(tc, c.state),
       occupied: c.rounds > 0,
       total: c.total,
     })
@@ -632,7 +638,7 @@ export default function TableStatusBoard({
                     key={c.key}
                     onClick={() => setSelectedKey(c.key)}
                     aria-pressed={active}
-                    aria-label={`${c.name} — ${t(meta.labelKey)}`}
+                    aria-label={`${c.name} — ${tableStateLabel(tc, c.state)}`}
                     style={{
                       ...ghostBtn,
                       minHeight: 38,

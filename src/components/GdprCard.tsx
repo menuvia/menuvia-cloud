@@ -30,6 +30,7 @@ import { commonNs } from '../i18n/ns/common'
 import { fillNodes } from '../i18n/fillNodes'
 import { isActiveSubscriptionRefusal } from '../lib/accountRefusals'
 import { track } from '../lib/analytics'
+import { alpha } from '../lib/color'
 
 /** Evenimentul pe care îl ascultă CookieBanner (redeschiderea preferințelor). */
 const OPEN_COOKIE_SETTINGS_EVENT = 'menuvia:open-cookie-settings'
@@ -37,7 +38,7 @@ const OPEN_COOKIE_SETTINGS_EVENT = 'menuvia:open-cookie-settings'
 const btnStyle = (variant: 'neutral' | 'danger' | 'safe'): React.CSSProperties => ({
   background: variant === 'danger' ? D.redA : D.s3,
   color: variant === 'danger' ? D.red : variant === 'safe' ? D.green : D.t1,
-  border: `1px solid ${variant === 'danger' ? `${D.red}44` : D.border}`,
+  border: `1px solid ${variant === 'danger' ? alpha(D.red, 27) : D.border}`,
   borderRadius: 8,
   padding: '10px 14px',
   minHeight: 42,

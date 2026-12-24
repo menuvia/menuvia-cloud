@@ -21,16 +21,17 @@ import { OrderLineDetails } from './OrderLineDetails'
 import { confirm as confirmDialog } from './ui/confirm'
 import { ActionErrorNote } from './ActionErrorNote'
 import { waiterForwardStep } from '../lib/waiterSteps'
+import { orderStatusLabel } from '../lib/statusLabels'
 import { useT } from '../i18n/useT'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { fillNodes } from '../i18n/fillNodes'
-import type { StringKey, Translator } from '../i18n/core'
+import type { Translator } from '../i18n/core'
 import type commonRo from '../i18n/ns/common/ro'
 import { elapsedT } from '../i18n/elapsed'
-import type ordersRo from '../i18n/ns/orders/ro'
 import { paymentsNs } from '../i18n/ns/payments'
 import { describeStaffError } from '../i18n/staffErrors'
+import { alpha } from '../lib/color'
 
 // FIX: vechiul cod calcula elapsed() o dată la render → timer înghețat
 // în WaiterPage (KitchenPage folosea deja ElapsedTimer). Hook partajat acum.
@@ -52,17 +53,17 @@ function useElapsed(anchor: string, tc: Translator<typeof commonRo>): string {
 // `advance_order` close_order (mig 270: new/confirmed/preparing/ready/served).
 const OPEN_STATUSES: readonly string[] = ['new', 'confirmed', 'preparing', 'ready', 'served']
 
-// STATUS_META — local display metadata for order status badges (eticheta e
-// cheia din `orders`, tradusă la randare)
-const STATUS_META: Record<string, { labelKey: StringKey<typeof ordersRo>; color: string; bg: string }> = {
-  new: { labelKey: 'card_status_new', color: D.t2, bg: D.s3 },
-  confirmed: { labelKey: 'card_status_confirmed', color: D.amber, bg: 'rgba(232,160,32,0.12)' },
-  preparing: { labelKey: 'card_status_preparing', color: D.goldL, bg: D.goldA },
-  ready: { labelKey: 'card_status_ready', color: D.green, bg: 'rgba(76,175,110,0.12)' },
-  served: { labelKey: 'card_status_served', color: '#7EB8F7', bg: 'rgba(126,184,247,0.12)' },
-  closed: { labelKey: 'card_status_closed', color: D.t3, bg: D.s2 },
-  paid: { labelKey: 'card_status_paid', color: D.t3, bg: D.s2 },
-  cancelled: { labelKey: 'card_status_cancelled', color: D.red, bg: 'rgba(224,85,85,0.10)' },
+// STATUS_COLORS — culorile insignei de stare (doar culoarea e locală: NUMELE
+// stării vine din sursa unică `lib/statusLabels`, lotul C2f — clichet NR*).
+const STATUS_COLORS: Record<string, { color: string; bg: string }> = {
+  new: { color: D.t2, bg: D.s3 },
+  confirmed: { color: D.amber, bg: 'rgba(232,160,32,0.12)' },
+  preparing: { color: D.goldL, bg: D.goldA },
+  ready: { color: D.green, bg: 'rgba(76,175,110,0.12)' },
+  served: { color: '#7EB8F7', bg: 'rgba(126,184,247,0.12)' },
+  closed: { color: D.t3, bg: D.s2 },
+  paid: { color: D.t3, bg: D.s2 },
+  cancelled: { color: D.red, bg: 'rgba(224,85,85,0.10)' },
 }
 
 // ── PayModal ──────────────────────────────────────────────────
@@ -211,9 +212,9 @@ function PayModal({
     : !amountValid
     ? t('pay_preInvalid')
     : netCents < restCents
-      ? t('pay_preUnder', { net: netOnBill.toFixed(2), rest: orderTotal.toFixed(2) })
+      ? t('pay_preUnder', { net: tc.fmt.amount(netOnBill), rest: tc.fmt.amount(orderTotal) })
       : netCents > restCents
-        ? t('pay_preOver', { net: netOnBill.toFixed(2), rest: orderTotal.toFixed(2) })
+        ? t('pay_preOver', { net: tc.fmt.amount(netOnBill), rest: tc.fmt.amount(orderTotal) })
         : null
   const canMoveOverToTips =
     paidKnown &&
@@ -298,7 +299,7 @@ function PayModal({
                 }}
               >
                 <span>{t('pay_subtotal')}</span>
-                <span style={{ color: D.t1 }}>{t('money', { amount: subtotal.toFixed(2) })}</span>
+                <span style={{ color: D.t1 }}>{tc.fmt.money(subtotal)}</span>
               </div>
               <div
                 style={{
@@ -315,7 +316,7 @@ function PayModal({
                     : t('pay_discount')}
                 </span>
                 <span style={{ color: D.green }}>
-                  {t('pay_minusMoney', { amount: order.discount_amount.toFixed(2) })}
+                  {t('pay_minusMoney', { amount: tc.fmt.amount(order.discount_amount) })}
                 </span>
               </div>
               <div
@@ -333,7 +334,7 @@ function PayModal({
                 <span
                   style={{ color: D.green, fontFamily: 'Fraunces, Georgia, serif', fontSize: 22 }}
                 >
-                  {t('money', { amount: order.total.toFixed(2) })}
+                  {tc.fmt.money(order.total)}
                 </span>
               </div>
             </div>
@@ -346,7 +347,7 @@ function PayModal({
                 color: D.green,
               }}
             >
-              {t('money', { amount: order.total.toFixed(2) })}
+              {tc.fmt.money(order.total)}
             </div>
           )}
 
@@ -392,11 +393,11 @@ function PayModal({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: D.t2 }}>
                 <span>{t('pay_partiallyPaid')}</span>
-                <span style={{ color: D.t1 }}>{t('pay_minusMoney', { amount: paidSoFar.toFixed(2) })}</span>
+                <span style={{ color: D.t1 }}>{t('pay_minusMoney', { amount: tc.fmt.amount(paidSoFar) })}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 700 }}>
                 <span style={{ color: D.t1 }}>{t('pay_rest')}</span>
-                <span style={{ color: D.green }}>{t('money', { amount: orderTotal.toFixed(2) })}</span>
+                <span style={{ color: D.green }}>{tc.fmt.money(orderTotal)}</span>
               </div>
             </div>
           )}
@@ -475,7 +476,7 @@ function PayModal({
                   color: D.gold,
                 }}
               >
-                −{happyHourSuggestion.computed_discount.toFixed(2)}
+                −{tc.fmt.amount(happyHourSuggestion.computed_discount)}
               </div>
             </div>
             <button
@@ -527,7 +528,7 @@ function PayModal({
           <div style={{ color: D.t2, fontSize: 12, marginBottom: 6 }}>
             {/* „Bacșiș ” + suma: spațiul dintre expresii e cel de dinainte (rămâne și la 0). */}
             {t('pay_tips')}{' '}
-            {tipsAmount > 0 ? t('pay_tipsAmount', { amount: tipsAmount.toFixed(2) }) : ''}
+            {tipsAmount > 0 ? t('pay_tipsAmount', { amount: tc.fmt.amount(tipsAmount) }) : ''}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             {(['none', '5', '10', '15', 'custom'] as const).map((opt) => {
@@ -630,7 +631,7 @@ function PayModal({
                     cursor: 'pointer',
                   }}
                 >
-                  {t('pay_moveToTips', { amount: overBy.toFixed(2) })}
+                  {t('pay_moveToTips', { amount: tc.fmt.amount(overBy) })}
                 </button>
               )}
             </div>
@@ -643,7 +644,7 @@ function PayModal({
             style={{
               fontSize: 12,
               color: D.red,
-              background: `${D.red}11`,
+              background: alpha(D.red, 7),
               padding: '8px 10px',
               borderRadius: 6,
               lineHeight: 1.5,
@@ -794,7 +795,7 @@ function OrderCardInner({
 }: OrderCardProps) {
   const { t, tp } = useT(ordersNs)
   const tc = useT(commonNs)
-  const meta = STATUS_META[order.status]
+  const meta = STATUS_COLORS[order.status]
   // Vârsta afișată are ACEEAȘI ancoră ca culoarea (ageLevel): un pickup
   // programat a cărui oră a trecut se măsoară față de ora promisă — altfel
   // cardul scria „3h 20m · întârziată" pentru o comandă întârziată de 25 de
@@ -904,7 +905,7 @@ function OrderCardInner({
                       : 'rgba(76,175,110,.15)',
                 color:
                   order.source === 'qr' ? D.gold : order.source === 'pickup' ? D.green : D.green,
-                border: `1px solid ${order.source === 'qr' ? D.gold + '44' : 'rgba(76,175,110,.3)'}`,
+                border: `1px solid ${order.source === 'qr' ? alpha(D.gold, 27) : 'rgba(76,175,110,.3)'}`,
               }}
             >
               <Icon name={order.source === 'qr' ? 'qr' : order.source === 'pickup' ? 'box' : 'users'} size={11} />
@@ -957,7 +958,7 @@ function OrderCardInner({
             fontWeight: 600,
           }}
         >
-          {t(meta.labelKey)}
+          {orderStatusLabel(tc, order.status)}
         </div>
       </div>
 
@@ -986,7 +987,7 @@ function OrderCardInner({
           color: D.t1,
         }}
       >
-        {t('money', { amount: order.total.toFixed(2) })}
+        {tc.fmt.money(order.total)}
       </div>
 
       {/* Edit + Cancel — available for any non-terminal status */}
@@ -1004,7 +1005,7 @@ function OrderCardInner({
                 gap: 6,
                 background: 'transparent',
                 color: D.gold,
-                border: `1px solid ${D.gold}77`,
+                border: `1px solid ${alpha(D.gold, 47)}`,
                 borderRadius: 8,
                 padding: '8px 0',
                 fontFamily: 'DM Sans, sans-serif',
@@ -1028,7 +1029,7 @@ function OrderCardInner({
                 justifyContent: 'center',
                 background: 'transparent',
                 color: D.red,
-                border: `1px solid ${D.red}77`,
+                border: `1px solid ${alpha(D.red, 47)}`,
                 borderRadius: 8,
                 padding: '8px 0',
                 fontFamily: 'DM Sans, sans-serif',
@@ -1069,7 +1070,7 @@ function OrderCardInner({
             cursor: 'pointer',
             textAlign: 'left',
             textDecoration: 'underline',
-            textDecorationColor: `${D.t3}66`,
+            textDecorationColor: alpha(D.t3, 40),
             textUnderlineOffset: 3,
           }}
         >
@@ -1231,7 +1232,7 @@ function OrderCardInner({
 // cardurile. Handlerii din părinți sunt stabilizați cu useCallback.
 const OrderCard = memo(OrderCardInner)
 
-// STATUS_META rămâne LOCAL: nu-l importă nimeni de aici (WaiterPage folosește
-// varianta canonică din lib/constants), iar react-refresh 0.5.x semnalează
+// STATUS_COLORS rămâne LOCAL: nu-l importă nimeni de aici (numele stării vin
+// din lib/statusLabels), iar react-refresh 0.5.x semnalează
 // corect mixul componentă+constantă în exporturi (strica Fast Refresh).
 export { PayModal, OrderCard }

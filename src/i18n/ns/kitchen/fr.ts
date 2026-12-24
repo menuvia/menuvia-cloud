@@ -34,8 +34,6 @@ const fr: Translation<typeof ro> = {
   sync_dismiss: 'Fermer le message d’erreur',
 
   col_new: 'Nouvelles commandes',
-  col_preparing: 'En préparation',
-  col_ready: 'Prêtes à servir',
   empty_title: 'Aucune commande',
   empty_newHint: 'Les commandes passées par QR apparaîtront ici automatiquement.',
 
@@ -56,7 +54,6 @@ const fr: Translation<typeof ro> = {
   change_qty: 'quantité',
   modified_ack: 'Vu',
   modified_ackAria: 'Confirmer que vous avez vu la modification de la commande',
-  cancelled_badge: 'ANNULÉE',
   cancelled_hint: 'Ne préparez plus cette commande.',
   cancelled_reason: 'Motif : {reason}',
   cancelled_ack: 'Compris',

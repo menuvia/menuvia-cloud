@@ -14,6 +14,7 @@ import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { describeStaffError } from '../i18n/staffErrors'
 import { safeTimeZone } from '../lib/dates'
+import { alpha } from '../lib/color'
 
 interface Props {
   orderId: string
@@ -139,7 +140,7 @@ export default function OrderAuditSheet({ orderId, orderShortId, onClose, timeZo
             <div
               style={{
                 color: D.red,
-                background: `${D.red}11`,
+                background: alpha(D.red, 7),
                 padding: 12,
                 borderRadius: 8,
                 fontSize: 13,

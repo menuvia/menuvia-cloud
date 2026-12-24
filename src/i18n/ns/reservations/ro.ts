@@ -2,9 +2,9 @@
 // ReservationsTab cu contorul intervalului, cardul „Butonul tău Google”,
 // secțiunea „Neconfirmate / expirate” (mig 289), filtrele, lista pe zile,
 // cardul rezervării (statusul, badge-ul de no-show, acțiunile, confirmările,
-// mesajele de după acțiune) și setările rezervărilor. Plus etichetele de status
-// citite de `reservationStatusLabelT` și contoarele lui `reservationCountT`
-// (lib/reservationsLang.ts). Chunk propriu: fila e LENEȘĂ în DashboardPage.
+// mesajele de după acțiune) și setările rezervărilor. Plus contoarele lui
+// `reservationCountT` (lib/reservationsLang.ts); numele statusurilor sunt în
+// `common` (lib/statusLabels, lotul C2f). Chunk propriu: fila e LENEȘĂ în DashboardPage.
 // SURSA DE ADEVĂR: en/fr/de au tipul `Translation<typeof ro>`. Româna e
 // BYTE-identică cu textele de dinainte — inclusiv ghilimeaua DREAPTĂ de
 // închidere din „Debifează „Doar în așteptare" …” și din „Deții această
@@ -36,15 +36,7 @@ const ro = {
   },
   party: { one: '{n} persoană', few: '{n} persoane', other: '{n} de persoane' },
 
-  // ── Statusurile (enum `reservation_status`; DATE în DB, traduse la afișare).
-  //    În română EXACT `RESERVATION_STATUS_LABEL` din lib/reservations.ts. ──
-  status_pending: 'În așteptare',
-  status_confirmed: 'Confirmată',
-  status_seated: 'La masă',
-  status_completed: 'Finalizată',
-  status_cancelled: 'Anulată',
-  status_no_show: 'No-show',
-  status_expired: 'Expirată',
+  // ── Statusurile: `common.status_resv_*` (sursa unică, lotul C2f) ──
 
   // ── Secțiunea „Neconfirmate / expirate” (mig 289) ──
   stale_aria: 'Rezervări neconfirmate sau expirate',

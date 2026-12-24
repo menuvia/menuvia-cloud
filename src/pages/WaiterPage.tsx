@@ -33,6 +33,7 @@ import { useOfflineOrderQueue } from '../hooks/useOfflineOrderQueue'
 import { useAudioUnlock } from '../hooks/useAudioUnlock'
 import { createTapGuard } from '../lib/tapGuard'
 import { waiterForwardStep } from '../lib/waiterSteps'
+import { orderStatusLabel, reservationStatusLabel } from '../lib/statusLabels'
 import type { Order, PaymentMethod, OrderConfirmationPayload } from '../lib/orders'
 import { D } from '../lib/constants'
 import { playSound } from '../lib/utils'
@@ -40,6 +41,7 @@ import { useInView, revealStyle } from '../lib/motion'
 import type { ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useToast } from '../components/ui/useToast'
+import { alpha } from '../lib/color'
 import RecentCancellations from '../components/RecentCancellations'
 // OPT-10: sheet-urile/modalele condiționale sunt lazy (pattern QrMenuPage) —
 // ~2.000+ LOC amânate din chunk-ul inițial al paginii de ospătar. WaiterEntry
@@ -79,6 +81,12 @@ import { suggestHappyHourForOrder, type HappyHourSuggestion } from '../lib/happy
 import { Icon } from '../components/ui/Icon'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
+import {
+  STAFF_HEADER_ACTIONS,
+  STAFF_HEADER_BAR,
+  STAFF_HEADER_LEAD,
+  STAFF_HEADER_SELECT_MAX_WIDTH,
+} from '../lib/staffHeaderLayout'
 import { EmptyState } from '../components/ui/EmptyState'
 import { sortByDue } from '../lib/pickupOrders'
 import { sortTablesByName } from '../lib/tableSort'
@@ -132,7 +140,7 @@ function SectionHeading({
       </span>
       <span
         style={{
-          background: `${color}1F`,
+          background: alpha(color, 12),
           color,
           borderRadius: 20,
           padding: '1px 8px',
@@ -960,36 +968,13 @@ export default function WaiterPage() {
 
   return (
     <div style={{ background: D.bg, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
+      {/* Header — așezarea vine din lib/staffHeaderLayout (lotul C7): pe telefon
+          acțiunile trec sub titlu și pe rânduri noi, fără să iasă din ecran. */}
       <div
-        style={{
-          background: D.s1,
-          borderBottom: `1px solid ${D.s3}`,
-          padding: '8px 16px',
-          minHeight: 56,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          // La lățimi mici (ex. 375px) grupul de acțiuni trece pe rândul lui,
-          // în loc să se suprapună peste titlu.
-          flexWrap: 'wrap',
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}
+        data-staff-header="waiter"
+        style={{ ...STAFF_HEADER_BAR, background: D.s1, borderBottom: `1px solid ${D.s3}` }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            // `flex: 1 1 220px` → titlul ocupă rândul întâi și forțează wrap-ul
-            // grupului de butoane sub el când nu mai încape.
-            flex: '1 1 220px',
-            minWidth: 0,
-          }}
-        >
+        <div style={STAFF_HEADER_LEAD}>
           {isAdminRole && (
             <Button
               variant="secondary"
@@ -1070,18 +1055,7 @@ export default function WaiterPage() {
             )}
           </div>
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            flexShrink: 0,
-            // Când grupul ajunge pe rândul lui (wrap la 375px), butoanele înseși
-            // pot da wrap și se aliniază la dreapta, fără să se calce între ele.
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-          }}
-        >
+        <div style={STAFF_HEADER_ACTIONS}>
           {/* Restaurant selector — only visible for multi-restaurant users */}
           {memberships.length > 1 && (
             <select
@@ -1101,6 +1075,9 @@ export default function WaiterPage() {
                 // Aliniat cu ținta de atingere de 44px a butoanelor din grup.
                 flexShrink: 0,
                 minHeight: 44,
+                // Un nume lung de restaurant nu are voie să lărgească rândul (C7).
+                maxWidth: STAFF_HEADER_SELECT_MAX_WIDTH,
+                textOverflow: 'ellipsis',
               }}
             >
               {memberships.map((m) => (
@@ -1416,7 +1393,7 @@ export default function WaiterPage() {
                           {call.tip_amount != null && Number(call.tip_amount) > 0 && (
                             <>
                               {' '}
-                              {tw.t('call_tip', { amount: Number(call.tip_amount).toFixed(2) })}
+                              {tw.t('call_tip', { amount: tw.fmt.amount(Number(call.tip_amount)) })}
                             </>
                           )}
                         </span>
@@ -1444,7 +1421,7 @@ export default function WaiterPage() {
             „Servit”), evidențiat; comanda nu se mai repetă în grupul mesei. */}
         {readyOrders.length > 0 && (
           <div>
-            <SectionHeading label={tw.t('section_ready')} count={readyOrders.length} color={D.green} />
+            <SectionHeading label={orderStatusLabel(tc, 'ready')} count={readyOrders.length} color={D.green} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {readyOrders.map((order, i) => (
                 <RevealItem key={order.id} delay={Math.min(i, 5) * 40}>
@@ -2027,11 +2004,7 @@ function WaiterReservationsSection({
                     color: r.status === 'seated' ? D.green : D.gold,
                   }}
                 >
-                  {r.status === 'seated'
-                    ? tw.t('resv_seated')
-                    : r.status === 'confirmed'
-                      ? tw.t('resv_confirmed')
-                      : tw.t('resv_pending')}
+                  {reservationStatusLabel(tc, r.status)}
                 </span>
               </div>
               <div style={{ fontSize: 13, color: D.t2, marginBottom: 10 }}>

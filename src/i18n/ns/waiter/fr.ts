@@ -2,7 +2,6 @@ import type { Translation } from '../../core'
 import type ro from './ro'
 
 const fr: Translation<typeof ro> = {
-  money: '{amount} lei',
   noTable: 'Sans table',
   seats: { one: '{n} place', many: '{n} de places', other: '{n} places' },
   loading: 'Chargement…',
@@ -64,9 +63,6 @@ const fr: Translation<typeof ro> = {
   view_tables: 'État des tables',
 
   resv_title: 'Réservations du jour ({n})',
-  resv_seated: 'INSTALLÉE',
-  resv_confirmed: 'CONFIRMÉE',
-  resv_pending: 'EN ATTENTE',
   resv_party: { one: '{n} personne', many: '{n} de personnes', other: '{n} personnes' },
   resv_atTable: 'Table {table}',
   resv_noTable: 'sans table',
@@ -98,7 +94,6 @@ const fr: Translation<typeof ro> = {
   resv_err_tableInvalid: 'Cette table n’existe plus ou n’est pas active. Rechargez la liste des tables.',
   resv_err_notSeatable: 'Cette réservation ne peut plus être marquée comme installée (annulée ou terminée).',
 
-  section_ready: 'Prêtes à servir',
   section_calls: 'Appels serveur',
   section_open: 'Toutes les commandes ouvertes',
   group_orders: { one: '{n} commande', many: '{n} de commandes', other: '{n} commandes' },
@@ -173,11 +168,6 @@ const fr: Translation<typeof ro> = {
   loyalty_inactive: 'Le programme de fidélité n’est pas actif.',
   loyalty_err: 'Impossible de vérifier le code. Réessayez.',
 
-  state_bill: 'Demande l’addition',
-  state_calling: 'Appelle le serveur',
-  state_ready: 'À servir',
-  state_occupied: 'Occupée',
-  state_free: 'Libre',
   board_openMin: 'depuis {n} min',
   board_openH: 'depuis {h} h',
   board_openHM: 'depuis {h} h {m} min',
@@ -197,7 +187,6 @@ const fr: Translation<typeof ro> = {
   board_map: 'Plan',
   board_tapHint: 'Touchez une table sur le plan pour voir ses détails.',
   map_aria: 'Plan de salle — état des tables',
-  state_reserved: 'Réservée',
   board_reserved: 'Réservées',
   board_resvAt: 'Réservation à {time} · {name}',
   board_resvLate: 'Réservation en retard ({time}) · {name}',

@@ -24,7 +24,10 @@ import {
   type StaffFormError,
   type StaffReservationSource,
 } from '../lib/staffReservation'
+import { reservationStatusLabel } from '../lib/statusLabels'
+import type { ReservationStatus } from '../hooks/useReservations'
 import PhoneInput from './PhoneInput'
+import { Button } from './ui/Button'
 import { FocusTrap } from './ui/FocusTrap'
 import { Icon } from './ui/Icon'
 import { useToast } from './ui/useToast'
@@ -51,23 +54,17 @@ interface Props {
   onCreated: (r: CreatedStaffReservation) => void
 }
 
-type StatusKey =
-  | 'status_pending'
-  | 'status_confirmed'
-  | 'status_seated'
-  | 'status_completed'
-  | 'status_cancelled'
-  | 'status_no_show'
-  | 'status_expired'
-const STATUS_KEY: Record<string, StatusKey> = {
-  pending: 'status_pending',
-  confirmed: 'status_confirmed',
-  seated: 'status_seated',
-  completed: 'status_completed',
-  cancelled: 'status_cancelled',
-  no_show: 'status_no_show',
-  expired: 'status_expired',
-}
+// Stările pe care sursa unică (`lib/statusLabels`, lotul C2f) le știe numi. RPC-ul
+// întoarce `status` ca text: o stare necunoscută (bază mai nouă) se arată brută.
+const KNOWN_STATUSES: readonly ReservationStatus[] = [
+  'pending',
+  'confirmed',
+  'seated',
+  'completed',
+  'cancelled',
+  'no_show',
+  'expired',
+]
 
 /** Rândul întors de server cu `already` pe o trimitere VĂZUTĂ: încă nu e
  *  confirmat personalului — poate fi același grup sau unul NOU cu aceleași
@@ -258,8 +255,8 @@ export default function StaffReservationSheet({
   }
 
   function statusLabel(status: string): string {
-    const k = STATUS_KEY[status]
-    return k ? rv.t(k) : status
+    const known = KNOWN_STATUSES.find((s) => s === status)
+    return known ? reservationStatusLabel(tc, known) : status
   }
 
   const title = walkIn ? rv.t('form_titleWalkIn') : rv.t('form_titlePhone')
@@ -460,58 +457,29 @@ export default function StaffReservationSheet({
           >
             <div>{rv.t('form_dupExists', { status: statusLabel(dup.created.status) })}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button onClick={confirmSameParty} disabled={busy} className="pressable" style={dupBtnStyle}>
+              <Button variant="secondary" size="sm" onClick={confirmSameParty} disabled={busy} style={dupBtnStyle}>
                 {rv.t('form_dupSame')}
-              </button>
-              <button
-                onClick={submitAsOtherParty}
-                disabled={busy}
-                className="pressable"
-                style={{ ...dupBtnStyle, background: D.gold, color: '#000', border: 'none' }}
-              >
+              </Button>
+              <Button size="sm" onClick={submitAsOtherParty} disabled={busy} style={dupBtnStyle}>
                 {rv.t('form_dupOther')}
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {!dup && (
-          <button
-            onClick={() => void submit()}
-            disabled={busy}
-            className="pressable"
-            style={{
-              minHeight: 48,
-              background: D.gold,
-              color: '#000',
-              border: 'none',
-              borderRadius: 10,
-              fontSize: 14,
-              fontWeight: 700,
-              cursor: busy ? 'wait' : 'pointer',
-              opacity: busy ? 0.7 : 1,
-            }}
-          >
+          <Button fullWidth onClick={() => void submit()} disabled={busy}>
             {busy ? rv.t('form_submitting') : walkIn ? rv.t('form_submitWalkIn') : rv.t('form_submit')}
-          </button>
+          </Button>
         )}
       </div>
     </div>
   )
 }
 
-const dupBtnStyle: CSSProperties = {
-  flex: '1 1 140px',
-  minHeight: 44,
-  padding: '8px 10px',
-  background: 'transparent',
-  color: D.t1,
-  border: `1px solid ${D.border}`,
-  borderRadius: 8,
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer',
-}
+// Doar layout: culorile vin din varianta lui <Button>. Textele germane sunt
+// lungi, deci pot trece pe două rânduri (`.btn` are `nowrap`).
+const dupBtnStyle: CSSProperties = { flex: '1 1 140px', whiteSpace: 'normal' }
 
 const inputStyle: CSSProperties = {
   width: '100%',

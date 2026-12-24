@@ -1,33 +1,16 @@
 // src/lib/reservationsLang.ts — textele fila Rezervări care NU stau direct în
-// componentă (lotul L6a): eticheta statusului, contoarele cu regula de plural
-// românească de dinainte, data și ora unei rezervări, adresa linkului public.
+// componentă (lotul L6a): contoarele cu regula de plural românească de
+// dinainte, data și ora unei rezervări, adresa linkului public. Numele
+// statusului vine din `lib/statusLabels` (sursa unică, lotul C2f).
 // Pur: primește traducătorul ca parametru și importă doar TIPUL namespace-ului
 // (dicționarele rămân în chunk-ul leneș al filei).
 import type { PluralKey, Translator } from '../i18n/core'
 import { staffLocale } from '../i18n/format'
 import type { StaffLang } from '../i18n/langs'
 import type reservationsRo from '../i18n/ns/reservations/ro'
-import type { ReservationStatus } from '../hooks/useReservations'
 import { DEFAULT_RESTAURANT_TZ, safeTimeZone } from './dates'
 
 type ResvT = Translator<typeof reservationsRo>
-
-// Statusurile (mig 289 include `expired`) sunt DATE în DB; aici se alege doar eticheta.
-const STATUS_KEY = {
-  pending: 'status_pending',
-  confirmed: 'status_confirmed',
-  seated: 'status_seated',
-  completed: 'status_completed',
-  cancelled: 'status_cancelled',
-  no_show: 'status_no_show',
-  expired: 'status_expired',
-} as const satisfies Record<ReservationStatus, keyof typeof reservationsRo>
-
-/** Eticheta statusului în limba personalului. În română EXACT
- *  `RESERVATION_STATUS_LABEL` (lib/reservations.ts, oracolul testelor). */
-export function reservationStatusLabelT(tr: ResvT, status: ReservationStatus): string {
-  return tr.t(STATUS_KEY[status])
-}
 
 /**
  * Categoria de plural a lui `plural()` de dinainte din ReservationsTab:

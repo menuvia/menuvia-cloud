@@ -35,8 +35,6 @@ const de: Translation<typeof ro> = {
   sync_dismiss: 'Fehlermeldung schließen',
 
   col_new: 'Neue Bestellungen',
-  col_preparing: 'In Zubereitung',
-  col_ready: 'Bereit zum Servieren',
   empty_title: 'Keine Bestellungen',
   empty_newHint: 'Bestellungen per QR erscheinen hier automatisch.',
 
@@ -56,7 +54,6 @@ const de: Translation<typeof ro> = {
   change_qty: 'Menge',
   modified_ack: 'Gesehen',
   modified_ackAria: 'Bestätigen Sie, dass Sie die Änderung der Bestellung gesehen haben',
-  cancelled_badge: 'STORNIERT',
   cancelled_hint: 'Bereiten Sie diese Bestellung nicht mehr zu.',
   cancelled_reason: 'Grund: {reason}',
   cancelled_ack: 'Verstanden',

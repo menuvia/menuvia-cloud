@@ -18,7 +18,7 @@
 //        tăcut) sau `type="number"`.
 //   STK6 ajustarea acceptă „4,5” (cu `parseFloat` devenea 4, tăcut).
 //   STK7 NIR: cantitatea „2,5” și prețul „4,50” pleacă 2.5 / 4.5, iar totalul
-//        liniei îi folosește („11.25 lei”); un rând cu ingredient și preț GOL nu
+//        liniei îi folosește („11,25 lei”); un rând cu ingredient și preț GOL nu
 //        mai pleacă cu 0 (intra în costul mediu ponderat, mig 251) — eroare pe
 //        rând; o cantitate „2,5,1” e „Cantitate invalidă”, nu un rând aruncat
 //        tăcut. Mutația care pică: `parseFloat(it.unit_price) || 0` readus sau
@@ -279,7 +279,7 @@ describe('NIR (lotul C4a)', () => {
 
     await user.clear(qty)
     await user.type(qty, '2,5')
-    expect(within(dlg).getAllByText('11.25 lei').length).toBeGreaterThan(0)
+    expect(within(dlg).getAllByText('11,25 lei').length).toBeGreaterThan(0)
     await user.click(within(dlg).getByRole('button', { name: 'Salvează & recepționează' }))
     await waitFor(() => expect(h.pos).toHaveLength(1))
     expect(h.pos[0]!.items).toEqual([{ ingredient_id: 'i2', quantity: 2.5, unit_price: 4.5, vat_rate: 0 }])

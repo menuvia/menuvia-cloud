@@ -490,7 +490,7 @@ export default function PayTableSheet({
                 color: legibleOn(accent, PUB.bg),
               }}
             >
-              {fmtPrice(amount, currency)}
+              {fmtPrice(amount, currency, lang)}
             </span>
           )}
         </div>
@@ -639,7 +639,7 @@ export default function PayTableSheet({
                   : closeLike
                     ? T(lang, 'close')
                     : amount != null
-                      ? Tf(lang, 'pt_pay_amount', { amount: fmtPrice(amount, currency) })
+                      ? Tf(lang, 'pt_pay_amount', { amount: fmtPrice(amount, currency, lang) })
                       : T(lang, 'pt_pay')}
             </button>
           )

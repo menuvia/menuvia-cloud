@@ -12,13 +12,6 @@ const en: Translation<typeof ro> = {
   },
   party: { one: '{n} guest', other: '{n} guests' },
 
-  status_pending: 'Pending',
-  status_confirmed: 'Confirmed',
-  status_seated: 'Seated',
-  status_completed: 'Completed',
-  status_cancelled: 'Cancelled',
-  status_no_show: 'No-show',
-  status_expired: 'Expired',
 
   stale_aria: 'Unconfirmed or expired reservations',
   stale_show: 'Show',

@@ -7,15 +7,13 @@
 // inclusiv „Se procesează…” cu ellipsis, „Se aplică...” cu trei puncte,
 // ghilimeaua DREAPTĂ de închidere din „Plată parțială" și „lei off” din
 // reducerea activă (textele de dinainte, păstrate ca atare).
-// Banii rămân formatați EXACT ca înainte (`toFixed(2)` + „lei”), nu prin
-// `fmt.money` (regula L3a). Numele regulii Happy Hour și motivul reducerii sunt
+// Banii trec prin `fmt.money` / `fmt.amount` (lotul M2: separatorii limbii
+// personalului, „lei” din șablon rămâne simbolul monedei). Numele regulii Happy Hour și motivul reducerii sunt
 // date: intră ca `{x}`. Motivul scris în DB la aplicarea promoției
 // („🎉 Happy Hour: …”, WaiterPage) e DATĂ, nu text de ecran — nu e aici.
 // NU sunt aici: plata parțială din WaiterPage (`split_*` în `waiter`, partea
 // întâi) și „Anulează” (din `common`).
 const ro = {
-  money: '{amount} lei',
-
   // ── PayModal ──
   pay_title: 'Înregistrează plată',
   pay_table: 'Masă: {table}',

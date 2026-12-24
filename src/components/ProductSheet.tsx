@@ -18,6 +18,7 @@ import { fmtPrice, fmtPriceDelta, type MenuCurrency } from '../lib/currency'
 import {
   buildSelectedModifiers,
   groupMax,
+  initialSelections,
   isMultiSelection,
   missingGroups,
   productOptionsUnavailable,
@@ -67,6 +68,11 @@ interface ProductSheetProps {
   lang?: string
   /** Vezi ProductSheetMode — default 'order' (comportamentul istoric). */
   mode?: ProductSheetMode
+  /** Lotul C8d: linia din coș redeschisă pentru editare. Fișa pornește cu
+   *  opțiunile, extra-urile, cantitatea și mențiunea ei, CTA-ul devine
+   *  „Actualizează”, iar `onAdd` primește linia cu ACEEAȘI `_key` (apelantul
+   *  o înlocuiește pe loc prin `replaceCartLine`, nu adaugă una nouă). */
+  editLine?: CartItem
 }
 
 function ProductSheet({
@@ -79,6 +85,7 @@ function ProductSheet({
   happyHourPct = 0,
   lang = 'ro',
   mode = 'order',
+  editLine,
 }: ProductSheetProps) {
   const isView = mode === 'view'
   const PUB = {
@@ -92,10 +99,18 @@ function ProductSheet({
   }
   const accentGradient = theme.colors.accentGradient
   useBodyScrollLock(true)
-  const [selections, setSelections] = useState<Selections>({})
-  const [qty, setQty] = useState(1)
-  const [notes, setNotes] = useState('')
-  const [selectedExtras, setSelectedExtras] = useState<Set<string>>(new Set())
+  // Pe editare (lotul C8d) starea pornește din linie; opțiunile/extra-urile
+  // care nu mai există sau nu mai sunt disponibile cad (seed + prune de mai jos).
+  const [selections, setSelections] = useState<Selections>(() =>
+    editLine ? initialSelections(product.modifier_groups, editLine.selected_modifiers) : {},
+  )
+  const [qty, setQty] = useState<number>(() =>
+    editLine ? Math.min(MAX_LINE_QTY, Math.max(1, editLine.quantity)) : 1,
+  )
+  const [notes, setNotes] = useState<string>(() => (mode === 'order' ? (editLine?.notes ?? '') : ''))
+  const [selectedExtras, setSelectedExtras] = useState<Set<string>>(
+    () => new Set((editLine?.selected_extras ?? []).map((e) => e.id)),
+  )
   // Pe 'view' alergenii sunt chiar motivul pentru care oaspetele a deschis
   // fișa — îi arătăm din prima, fără un tap în plus.
   const [moreInfoOpen, setMoreInfoOpen] = useState(isView)
@@ -365,7 +380,7 @@ function ProductSheet({
                       textDecoration: 'line-through',
                     }}
                   >
-                    {fmtPrice(product.price, currency)}
+                    {fmtPrice(product.price, currency, lang)}
                   </span>
                   <span
                     style={{
@@ -376,7 +391,7 @@ function ProductSheet({
                       letterSpacing: '-0.01em',
                     }}
                   >
-                    {fmtPrice(product.price * (1 - happyHourPct / 100), currency)}
+                    {fmtPrice(product.price * (1 - happyHourPct / 100), currency, lang)}
                   </span>
                   <span
                     style={{
@@ -402,7 +417,7 @@ function ProductSheet({
                     letterSpacing: '-0.01em',
                   }}
                 >
-                  {fmtPrice(product.price, currency)}
+                  {fmtPrice(product.price, currency, lang)}
                 </div>
               )}
               {/* „Se aplică automat la trimiterea comenzii" e adevărat DOAR pe
@@ -571,7 +586,7 @@ function ProductSheet({
                           }}
                         >
                           {it.label}
-                          {it.delta !== 0 && ` ${fmtPriceDelta(it.delta, currency)}`}
+                          {it.delta !== 0 && ` ${fmtPriceDelta(it.delta, currency, lang)}`}
                         </span>
                       ))}
                     </div>
@@ -744,7 +759,7 @@ function ProductSheet({
                                 flexShrink: 0,
                               }}
                             >
-                              {fmtPriceDelta(opt.price_delta, currency)}
+                              {fmtPriceDelta(opt.price_delta, currency, lang)}
                             </span>
                           )}
                         </button>
@@ -863,7 +878,7 @@ function ProductSheet({
                             flexShrink: 0,
                           }}
                         >
-                          +{fmtPrice(Number(extra.price), currency)}
+                          +{fmtPrice(Number(extra.price), currency, lang)}
                         </span>
                       </button>
                     )
@@ -1167,7 +1182,7 @@ function ProductSheet({
                   .filter((e) => selectedExtras.has(e.id))
                   .map((e) => ({ id: e.id, name: e.name, price: Number(e.price) }))
                 onAdd({
-                  _key: crypto.randomUUID(),
+                  _key: editLine?._key ?? crypto.randomUUID(),
                   product_id: product.id,
                   product_name_snapshot: product.name,
                   unit_price_snapshot: product.price,
@@ -1207,7 +1222,9 @@ function ProductSheet({
                   : optionsBlocked
                     ? T(lang, 'options_unavailable_now')
                     : canAdd
-                      ? T(lang, mode === 'list' ? 'add_to_list' : 'add_to_cart')
+                      ? editLine
+                        ? T(lang, 'ps_update_line')
+                        : T(lang, mode === 'list' ? 'add_to_list' : 'add_to_cart')
                       : firstMissing
                         ? Tf(lang, 'select_group_named', { group: firstMissing.name })
                         : T(lang, 'select_required')}
@@ -1215,7 +1232,7 @@ function ProductSheet({
               {canAdd && <span style={{ fontFamily: 'Fraunces, Georgia, serif' }}>·</span>}
               {canAdd && (
                 <span style={{ fontFamily: 'Fraunces, Georgia, serif' }}>
-                  {fmtPrice(totalPrice, currency)}
+                  {fmtPrice(totalPrice, currency, lang)}
                 </span>
               )}
             </button>

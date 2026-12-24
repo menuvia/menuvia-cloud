@@ -12,12 +12,11 @@
 // `payments`, partea a doua a lotului), dialogurile comune de comandă
 // (`orders`), „Reîncearcă” / „Închide” (din `common`). Numele meselor,
 // produselor, ospătarilor, recompenselor și ale restaurantului sunt date:
-// intră ca `{x}`. Banii rămân formatați EXACT ca înainte (`toFixed` + „lei”),
-// nu prin `fmt.money` (regula L3a); orele rezervărilor și ale apelurilor
+// intră ca `{x}`. Banii trec prin `fmt.money` / `fmt.amount` (lotul M2:
+// separatorii limbii personalului); orele rezervărilor și ale apelurilor
 // rămân în formatul de dinainte (`ro-RO`), lot separat.
 const ro = {
   // ── Comune ecranului ──
-  money: '{amount} lei',
   noTable: 'Fără masă',
   // Locurile unei mese (cardul din „Stadiu mese” și butonul din alocări).
   // Româna: „loc.” pentru orice n (abrevierea de dinainte).
@@ -91,9 +90,6 @@ const ro = {
 
   // ── Rezervările zilei ──
   resv_title: 'Rezervări azi ({n})',
-  resv_seated: 'AȘEZAT',
-  resv_confirmed: 'CONFIRMAT',
-  resv_pending: 'ÎN AȘTEPTARE',
   // Româna: „persoană” doar la 1 (textul de dinainte, fără „de”).
   resv_party: { one: '{n} persoană', few: '{n} persoane', other: '{n} persoane' },
   resv_atTable: 'Masa {table}',
@@ -131,7 +127,6 @@ const ro = {
   resv_err_notSeatable: 'Rezervarea nu mai poate fi marcată ca așezată (a fost anulată sau încheiată).',
 
   // ── Secțiunile listei ──
-  section_ready: 'Gata de servit',
   section_calls: 'Apeluri ospătar',
   section_open: 'Toate comenzile deschise',
   // Româna păstrează „comenzi” fără „de” pentru orice n ≥ 2 (textul de dinainte).
@@ -219,12 +214,7 @@ const ro = {
   loyalty_inactive: 'Programul de fidelizare nu e activ.',
   loyalty_err: 'Nu am putut verifica codul. Încearcă din nou.',
 
-  // ── Panoul „Stadiu mese” — cele 5 stări ale mesei (ordinea = prioritatea) ──
-  state_bill: 'Cere nota',
-  state_calling: 'Cheamă ospătar',
-  state_ready: 'De servit',
-  state_occupied: 'Ocupată',
-  state_free: 'Liberă',
+  // ── Panoul „Stadiu mese” (numele stărilor mesei = `common.status_table_*`, C2f) ──
   // „de 45 min” / „de 1h 20m” / „de 2h” — de cât timp e deschisă masa.
   board_openMin: 'de {n} min',
   board_openH: 'de {h}h',
@@ -246,7 +236,6 @@ const ro = {
   board_tapHint: 'Atinge o masă pe hartă ca să vezi detaliile.',
   map_aria: 'Harta sălii — stadiul meselor',
   // ── Lotul C2c: rezervările pe masă, mesele în afara listei, etajele hărții ──
-  state_reserved: 'Rezervată',
   board_reserved: 'Rezervate',
   board_resvAt: 'Rezervare la {time} · {name}',
   board_resvLate: 'Rezervare întârziată ({time}) · {name}',

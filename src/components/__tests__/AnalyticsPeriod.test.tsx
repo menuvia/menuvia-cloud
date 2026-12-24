@@ -202,14 +202,14 @@ describe('Statistici — perioada aleasă', () => {
     }
     fireEvent.change(screen.getByLabelText('De la data'), { target: { value: '2026-10-01' } })
     fireEvent.change(screen.getByLabelText('De la data'), { target: { value: '2026-10-05' } })
-    expect(await screen.findByText('80 lei')).toBeInTheDocument()
+    expect(await screen.findByText('80,00 lei')).toBeInTheDocument()
 
     await act(async () => {
       release({ data: [{ day: '2026-10-01', total_orders: 9, revenue: 999, qr_orders: 0, cash_revenue: 999 }], error: null })
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(screen.queryByText('999 lei')).toBeNull()
-    expect(screen.getByText('80 lei')).toBeInTheDocument()
+    expect(screen.queryByText('999,00 lei')).toBeNull()
+    expect(screen.getByText('80,00 lei')).toBeInTheDocument()
   })
 
   it('C6BR7: „Azi” peste miezul nopții românesc cere ziua nouă', async () => {
@@ -243,14 +243,14 @@ describe('Statistici — perioada aleasă', () => {
       ['gte', 'day', '2026-11-16'],
       ['lte', 'day', '2026-11-16'],
     ])
-    expect(await screen.findByText('80 lei')).toBeInTheDocument()
+    expect(await screen.findByText('80,00 lei')).toBeInTheDocument()
 
     await act(async () => {
       release({ data: [{ day: '2026-11-15', total_orders: 9, revenue: 999, qr_orders: 0, cash_revenue: 999 }], error: null })
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(screen.queryByText('999 lei')).toBeNull()
-    expect(screen.getByText('80 lei')).toBeInTheDocument()
+    expect(screen.queryByText('999,00 lei')).toBeNull()
+    expect(screen.getByText('80,00 lei')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Azi' })).toHaveAttribute('aria-pressed', 'true')
   })
 

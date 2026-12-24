@@ -18,7 +18,7 @@
 //        `toLocaleString('ro-RO', …)` readus pe card.
 //   KS1  fără provider (azi, mereu româna): textele de dinainte — intro-ul,
 //        „1 sub prag”, „70 lei”, „1 ingredient sub prag”, „10 buc”, „/ min 20
-//        buc”, „4.00 lei / buc”, „TVA 11% (Mâncare)” și rezerva „TVA Grupa 2”,
+//        buc”, „4,00 lei / buc”, „TVA 11% (Mâncare)” și rezerva „TVA Grupa 2”,
 //        „1.50 L”, „2 ingrediente active”, butoanele. Mutația care pică: o cheie
 //        cu textul românesc schimbat (ex. `ing_min: '/ minim {amount}'`).
 //   KS2  ingredientele în engleză (unitățile traduse: „pcs”; rezerva „Group 2”)
@@ -285,7 +285,7 @@ describe('ingredientele în limba personalului', () => {
     expect(screen.getByText('1 ingredient sub prag')).toBeInTheDocument()
     expect(screen.getByText('10 buc')).toBeInTheDocument()
     expect(screen.getByText('/ min 20 buc')).toBeInTheDocument()
-    expect(screen.getByText('4.00 lei / buc')).toBeInTheDocument()
+    expect(screen.getByText('4,00 lei / buc')).toBeInTheDocument()
     expect(screen.getByText('1.50 L')).toBeInTheDocument()
     expect(await screen.findByText('TVA 11% (Mâncare)')).toBeInTheDocument()
     expect(screen.getByText('TVA Grupa 2')).toBeInTheDocument()
@@ -370,7 +370,7 @@ describe('furnizorii, NIR-urile și profitabilitatea în limba personalului', ()
     expect(screen.getByText('2 réceptions au total')).toBeInTheDocument()
     expect(screen.getByText('Brouillon')).toBeInTheDocument()
     expect(screen.getByText('Réceptionnée')).toBeInTheDocument()
-    expect(screen.getByText('120.50 lei')).toBeInTheDocument()
+    expect(screen.getByText('120,50 lei')).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/\bNIR\b/)
     expect(romanianLeftovers(nodeText(container), stocksFr as Dict)).toEqual([])
 

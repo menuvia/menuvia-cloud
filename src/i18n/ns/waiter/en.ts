@@ -2,7 +2,6 @@ import type { Translation } from '../../core'
 import type ro from './ro'
 
 const en: Translation<typeof ro> = {
-  money: '{amount} lei',
   noTable: 'No table',
   seats: { one: '{n} seat', other: '{n} seats' },
   loading: 'Loading…',
@@ -54,9 +53,6 @@ const en: Translation<typeof ro> = {
   view_tables: 'Table status',
 
   resv_title: 'Today’s reservations ({n})',
-  resv_seated: 'SEATED',
-  resv_confirmed: 'CONFIRMED',
-  resv_pending: 'PENDING',
   resv_party: { one: '{n} guest', other: '{n} guests' },
   resv_atTable: 'Table {table}',
   resv_noTable: 'no table',
@@ -88,7 +84,6 @@ const en: Translation<typeof ro> = {
   resv_err_tableInvalid: 'That table no longer exists or isn’t active. Reload the table list.',
   resv_err_notSeatable: 'This reservation can no longer be marked as seated (it was cancelled or completed).',
 
-  section_ready: 'Ready to serve',
   section_calls: 'Waiter calls',
   section_open: 'All open orders',
   group_orders: { one: '{n} order', other: '{n} orders' },
@@ -162,11 +157,6 @@ const en: Translation<typeof ro> = {
   loyalty_inactive: 'The loyalty programme isn’t active.',
   loyalty_err: 'We couldn’t check the code. Try again.',
 
-  state_bill: 'Asks for the bill',
-  state_calling: 'Calls the waiter',
-  state_ready: 'To serve',
-  state_occupied: 'Occupied',
-  state_free: 'Free',
   board_openMin: 'for {n} min',
   board_openH: 'for {h}h',
   board_openHM: 'for {h}h {m}m',
@@ -186,7 +176,6 @@ const en: Translation<typeof ro> = {
   board_map: 'Map',
   board_tapHint: 'Tap a table on the map to see its details.',
   map_aria: 'Floor plan — table status',
-  state_reserved: 'Reserved',
   board_reserved: 'Reserved',
   board_resvAt: 'Booking at {time} · {name}',
   board_resvLate: 'Late booking ({time}) · {name}',

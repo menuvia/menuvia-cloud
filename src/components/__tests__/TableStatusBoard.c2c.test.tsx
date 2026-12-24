@@ -104,7 +104,7 @@ describe('„Stadiu mese” — mesele care dispăreau', () => {
     const { unmount } = render(board({ orders: [off] }))
     expect(screen.getByText('Terasa 9')).toBeInTheDocument()
     expect(screen.getByText(/Masa nu mai e activă/)).toBeInTheDocument()
-    expect(screen.getByText('30.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('30,00 lei')).toBeInTheDocument()
     // Nicio masă din listă nu are comenzi → singurul „Adaugă la masă” ar fi al
     // mesei inactive, care NU are voie să-l aibă.
     expect(screen.queryByRole('button', { name: 'Adaugă la masă' })).not.toBeInTheDocument()

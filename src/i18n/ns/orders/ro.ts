@@ -20,9 +20,6 @@
 // meselor sunt date: intră ca `{x}`.
 const ro = {
   // ── Comune lotului ──
-  // Suma rămâne formatată EXACT ca înainte (`toFixed(2)` + „lei”), nu prin
-  // `fmt.money`: formatarea pe limba personalului e un lot separat (regula L3a).
-  money: '{amount} lei',
   tableLabel: 'Masa {table}',
   noTable: 'Fără masă',
   soldOut: 'Epuizat',
@@ -202,15 +199,7 @@ const ro = {
   // ── Ridicarea (PickupDetails) — {time} e un element (ora, cifre tabulare) ──
   pickup_at: 'Ridicare la {time}',
 
-  // ── Cardul de comandă al ospătarului (OrderCard) ──
-  card_status_new: 'Nou',
-  card_status_confirmed: 'Confirmat',
-  card_status_preparing: 'În preparare',
-  card_status_ready: 'Gata de servit',
-  card_status_served: 'Servit',
-  card_status_closed: 'Închis',
-  card_status_paid: 'Plătit',
-  card_status_cancelled: 'Anulat',
+  // ── Cardul de comandă al ospătarului (OrderCard); numele stării = `common.status_order_*` (C2f) ──
   card_srcPickup: 'Pickup',
   card_srcManual: 'Manual',
   card_late: 'întârziată',

@@ -247,7 +247,7 @@ export default function SplitBillSheet({
                   {T(lang, 'order_hash')}
                   {o.short_id}
                 </span>
-                <span>{fmtPrice(o.total, currency)}</span>
+                <span>{fmtPrice(o.total, currency, lang)}</span>
               </div>
               {o.locked && (
                 <div style={{ fontSize: 12.5, color: PUB.text2, lineHeight: 1.45 }}>
@@ -280,7 +280,7 @@ export default function SplitBillSheet({
                         {it.name}
                       </div>
                       <div style={{ fontSize: 12, color: PUB.text3 }}>
-                        {it.quantity} × {fmtPrice(it.item_total / Math.max(1, it.quantity), currency)}
+                        {it.quantity} × {fmtPrice(it.item_total / Math.max(1, it.quantity), currency, lang)}
                         {it.claimed_qty > 0 &&
                           ` · ${Tf(lang, 'sb_claimed_qty', { n: it.claimed_qty })}`}
                       </div>
@@ -350,7 +350,7 @@ export default function SplitBillSheet({
 
         {!loading && selectedUnits > 0 && (
           <div style={{ fontSize: 12, color: PUB.text3, textAlign: 'center' }}>
-            {Tf(lang, 'sb_estimate', { amount: fmtPrice(estimate, currency) })}
+            {Tf(lang, 'sb_estimate', { amount: fmtPrice(estimate, currency, lang) })}
           </div>
         )}
 
@@ -372,7 +372,7 @@ export default function SplitBillSheet({
           }}
         >
           {selectedUnits > 0
-            ? Tf(lang, 'sb_continue', { amount: fmtPrice(estimate, currency) })
+            ? Tf(lang, 'sb_continue', { amount: fmtPrice(estimate, currency, lang) })
             : T(lang, 'sb_pick')}
         </button>
 

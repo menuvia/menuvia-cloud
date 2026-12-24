@@ -32,3 +32,14 @@ export function thumbUrlFor(imageUrl: string | null | undefined): string | null 
   if (base.endsWith('_t')) return imageUrl
   return `${base}_t.${ext}`
 }
+
+/**
+ * Lanțul de surse pentru poza din lista de produse a panoului (lotul C4d), în
+ * ordine: thumb-ul, apoi originalul. Stă aici, nu lângă ProductThumb, ca
+ * fișierul componentei să exporte doar componente (react-refresh).
+ */
+export function productThumbSources(imageUrl: string | null | undefined): string[] {
+  if (!imageUrl) return []
+  const thumb = thumbUrlFor(imageUrl)
+  return thumb && thumb !== imageUrl ? [thumb, imageUrl] : [imageUrl]
+}

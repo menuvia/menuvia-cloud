@@ -32,8 +32,6 @@ const en: Translation<typeof ro> = {
   sync_dismiss: 'Dismiss the error message',
 
   col_new: 'New orders',
-  col_preparing: 'Preparing',
-  col_ready: 'Ready to serve',
   empty_title: 'No orders',
   empty_newHint: 'QR orders will show up here automatically.',
 
@@ -53,7 +51,6 @@ const en: Translation<typeof ro> = {
   change_qty: 'quantity',
   modified_ack: 'Seen',
   modified_ackAria: 'Confirm you have seen the order change',
-  cancelled_badge: 'CANCELLED',
   cancelled_hint: 'Stop preparing this order.',
   cancelled_reason: 'Reason: {reason}',
   cancelled_ack: 'Got it',

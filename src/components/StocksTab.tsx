@@ -16,6 +16,7 @@
 // DATE (`StockFormError`) și se traduc la randare (lib/stockMessages.ts).
 // ─────────────────────────────────────────────────────────────
 import { useState, useEffect, useMemo } from 'react'
+import { Button } from './ui/Button'
 import { FocusTrap } from './ui/FocusTrap'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { confirm as confirmDialog } from './ui/confirm'
@@ -66,6 +67,7 @@ import { stocksNs } from '../i18n/ns/stocks'
 import { commonNs } from '../i18n/ns/common'
 import { fillNodes } from '../i18n/fillNodes'
 import { staffLocale } from '../i18n/format'
+import { alpha } from '../lib/color'
 
 interface Props {
   restaurantId: string
@@ -124,8 +126,6 @@ const inp = (style: React.CSSProperties = {}): React.CSSProperties => ({
 export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RESTAURANT_TZ }: Props) {
   const { t, tp } = useT(stocksNs)
   const tc = useT(commonNs)
-  // Formatele (valoarea stocului) urmează limba UTILIZATORULUI (LF2).
-  const { lang: uiLang } = useUiLang()
   const [subTab, setSubTab] = useState<SubTab>('ingredients')
   const [stats, setStats] = useState<{
     ingredientsCount: number
@@ -202,7 +202,7 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
             style={{
               background: 'transparent',
               color: D.gold,
-              border: `1px solid ${D.gold}55`,
+              border: `1px solid ${alpha(D.gold, 33)}`,
               borderRadius: 8,
               padding: '7px 12px',
               minHeight: 44,
@@ -236,11 +236,9 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
           <StatCard
             label={t('stat_stockValue')}
             // Bani: fără zecimale + „lei”; separatorul de mii urmează limba
-            // utilizatorului (în română exact „ro-RO” de dinainte) — „12.345” e
-            // douăsprezece mii în română, dar doisprezece virgulă trei în engleză.
-            value={t('money', {
-              amount: stats.totalStockValue.toLocaleString(staffLocale(uiLang), { maximumFractionDigits: 0 }),
-            })}
+            // utilizatorului — „12.345” e douăsprezece mii în română, dar
+            // doisprezece virgulă trei în engleză (`fmt.money`, lotul M2).
+            value={tc.fmt.money(stats.totalStockValue, undefined, { whole: true })}
             sub={t('stat_stockValueSub')}
             color={D.t1}
             icon="tag"
@@ -267,7 +265,7 @@ export default function StocksTab({ restaurantId, showVat, timeZone = DEFAULT_RE
         <div
           style={{
             background: `linear-gradient(135deg, ${D.s2} 0%, ${D.goldA} 100%)`,
-            border: `1px solid ${D.gold}33`,
+            border: `1px solid ${alpha(D.gold, 20)}`,
             borderRadius: 14,
             padding: '20px 22px',
           }}
@@ -571,8 +569,9 @@ function IngredientsSection({
             <div style={{ fontSize: '0.78rem', color: D.t2 }}>{lowLine}</div>
           </div>
           {prefs.filter !== 'low' && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 // Bannerul promite EXACT ingredientele numărate în el: o căutare
                 // activă ar ascunde o parte din ele (sau pe toate), deci aici se
@@ -580,17 +579,10 @@ function IngredientsSection({
                 setQuery('')
                 updatePrefs({ filter: 'low' })
               }}
-              style={btn({
-                background: 'transparent',
-                color: D.amber,
-                border: `1px solid ${D.amber}`,
-                fontSize: '0.74rem',
-                padding: '6px 10px',
-                flexShrink: 0,
-              })}
+              style={{ flexShrink: 0 }}
             >
               {t('ing_lowShowOnly')}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -669,16 +661,15 @@ function IngredientsSection({
           title={t('ing_noMatchTitle')}
           description={t('ing_noMatchDesc')}
           action={
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => {
                 setQuery('')
                 updatePrefs({ filter: 'all' })
               }}
-              style={btn({ background: D.s3, color: D.t1, border: `1px solid ${D.border}` })}
             >
               {t('ing_showAll')}
-            </button>
+            </Button>
           }
         />
       ) : (
@@ -754,7 +745,7 @@ function IngredientsSection({
                 >
                   <span>
                     {t('ing_costPerUnit', {
-                      amount: ing.cost_per_unit.toFixed(2),
+                      amount: tc.fmt.amount(ing.cost_per_unit),
                       unit: unitSymbolT(ing.unit, st),
                     })}
                   </span>
@@ -1081,19 +1072,9 @@ function IngredientModal({
                     {formatStockT(ingredient.current_stock, ingredient.unit, st)}
                   </span>
                   {onAdjustStock && (
-                    <button
-                      type="button"
-                      onClick={() => void requestAdjustStock()}
-                      style={btn({
-                        background: D.s3,
-                        color: D.t2,
-                        border: `1px solid ${D.border}`,
-                        fontSize: '0.74rem',
-                        padding: '6px 10px',
-                      })}
-                    >
+                    <Button variant="secondary" size="sm" onClick={() => void requestAdjustStock()}>
                       {t('ing_adjust')}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <div style={{ fontSize: '0.7rem', color: D.t3, marginTop: 4 }}>{t('ingm_stockReadonly')}</div>
@@ -1718,7 +1699,7 @@ function PurchasesSection({
                     color: D.t1,
                   }}
                 >
-                  {t('money', { amount: po.total.toFixed(2) })}
+                  {tc.fmt.money(po.total)}
                 </div>
                 <div
                   style={{
@@ -2221,7 +2202,7 @@ function NirCreateModal({
                           fontFamily: 'Fraunces,serif',
                         }}
                       >
-                        {t('money', { amount: lineTotal.toFixed(2) })}
+                        {tc.fmt.money(lineTotal)}
                       </span>
                     </div>
                   </div>
@@ -2266,7 +2247,7 @@ function NirCreateModal({
                   }}
                 >
                   <span>{t('nirm_subtotal')}</span>
-                  <span>{t('money', { amount: subtotal.toFixed(2) })}</span>
+                  <span>{tc.fmt.money(subtotal)}</span>
                 </div>
                 <div
                   style={{
@@ -2278,7 +2259,7 @@ function NirCreateModal({
                   }}
                 >
                   <span>{t('nirm_vatTotal')}</span>
-                  <span>{t('money', { amount: vatTotal.toFixed(2) })}</span>
+                  <span>{tc.fmt.money(vatTotal)}</span>
                 </div>
               </>
             )}
@@ -2295,7 +2276,7 @@ function NirCreateModal({
               }}
             >
               <span>{t('nirm_total')}</span>
-              <span>{t('money', { amount: total.toFixed(2) })}</span>
+              <span>{tc.fmt.money(total)}</span>
             </div>
           </div>
 
@@ -2379,7 +2360,7 @@ function NirCreateModal({
 // PROFITABILITY section
 // ═══════════════════════════════════════════════════════════════
 function ProfitabilitySection({ restaurantId }: { restaurantId: string }) {
-  const { t, tp } = useT(stocksNs)
+  const { t, tp, fmt } = useT(stocksNs)
   const [items, setItems] = useState<ProductProfitability[]>([])
   const [loading, setLoading] = useState(true)
   // Eroarea de încărcare NU cade pe lista goală („niciun produs cu rețetă")
@@ -2476,10 +2457,10 @@ function ProfitabilitySection({ restaurantId }: { restaurantId: string }) {
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: '0.72rem', color: D.t3 }}>
-                    {t('prof_cost', { amount: p.cost_price.toFixed(2) })}
+                    {t('prof_cost', { amount: fmt.amount(p.cost_price) })}
                   </div>
                   <div style={{ fontSize: '0.72rem', color: D.t3 }}>
-                    {t('prof_sell', { amount: p.sell_price.toFixed(2) })}
+                    {t('prof_sell', { amount: fmt.amount(p.sell_price) })}
                   </div>
                 </div>
                 <div style={{ minWidth: 80, textAlign: 'right' }}>

@@ -208,7 +208,7 @@ describe('Bucătăria — „ANULAT”', () => {
     const cancelled = await screen.findByTestId('kitchen-cancelled')
     expect(h.inFn).toHaveBeenCalledWith('id', ['P'])
     expect(within(screen.getByTestId('kitchen-col-preparing')).getByTestId('kitchen-cancelled')).toBe(cancelled)
-    expect(within(cancelled).getByText('ANULAT')).toBeInTheDocument()
+    expect(within(cancelled).getByText('Anulat')).toBeInTheDocument()
     expect(within(cancelled).getByText('Motiv: clientul a plecat')).toBeInTheDocument()
     const line = within(cancelled).getByTestId('kitchen-cancelled-line')
     expect(line.textContent).toContain('Pizza')
@@ -320,7 +320,7 @@ describe('Bucătăria — „ANULAT”', () => {
     view.rerender(<KitchenPage />)
     const cancelled = await screen.findByTestId('kitchen-cancelled')
     expect(within(screen.getByTestId('kitchen-col-new')).getByTestId('kitchen-cancelled')).toBe(cancelled)
-    expect(within(cancelled).getByText('ANULAT')).toBeInTheDocument()
+    expect(within(cancelled).getByText('Anulat')).toBeInTheDocument()
   })
 
   it('C3B15 „OK” invalidează citirea în zbor doar pentru acea comandă', async () => {

@@ -22,8 +22,6 @@
 // unităților și statusurile NIR din DB (se traduce doar AFIȘAREA lor), nota
 // implicită a ajustării (`MANUAL_ADJUST_NOTE`, scrisă în DB).
 const ro = {
-  // Bani: `toFixed(2)` + „lei”, identic în cele patru limbi (regula L3a).
-  money: '{amount} lei',
   saving: 'Salvez...',
 
   // ── Antetul, sumarul de sus și ghidul de bun venit ──

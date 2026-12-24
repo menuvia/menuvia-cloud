@@ -10,7 +10,6 @@ import { useState, useEffect, lazy, Suspense, type ReactNode } from 'react'
 import { D } from '../../lib/constants'
 import { supabase } from '../../lib/supabase'
 import { OPEN_ORDER_STATUSES, countOccupiedTables, sumAmounts } from '../../lib/homeMetrics'
-import { fmtPrice } from '../../lib/currency'
 import type { PlanSurface, PlanUpsellTarget } from '../../lib/planSurface'
 import {
   fetchHealthScore,
@@ -45,6 +44,7 @@ import { InlineSpinner } from '../PageLoader'
 import { useBridgeConnected } from '../../hooks/useBridgeConnected'
 import { useCodviaOrdersOpen } from '../../hooks/useCodviaOrdersOpen'
 import { BridgeOfflineBanner } from '../BridgeOfflineBanner'
+import { alpha } from '../../lib/color'
 
 // Reveal local: fiecare instanță are PROPRIUL hook useInView (regula hooks —
 // niciodată în .map()). Folosit pentru stagger-ul secțiunilor de pe Acasă.
@@ -60,13 +60,6 @@ function RevealItem({ children, delay = 0 }: { children: ReactNode; delay?: numb
 // Scală de tipografie pentru cifre (serif display). Numărul dominant e mult
 // mai mare/greu decât metricele secundare — ierarhie clară, nu grid identic.
 const displayFont = 'var(--font-display)'
-
-// Nuanța transparentă a unei culori de token. `${D.green}22` lipea un sufix de
-// alfa la un `var(...)` → CSS invalid, fundalul dispărea tăcut (lotul V);
-// `color-mix` funcționează pe orice culoare, inclusiv pe un var().
-function tint(color: string, percent: number): string {
-  return `color-mix(in srgb, ${color} ${percent}%, transparent)`
-}
 
 const HealthScoreTab = lazy(() => import('../HealthScoreTab'))
 
@@ -901,12 +894,12 @@ export default function HomeTab({
       ? [
           {
             label: t('metric_revenueToday'),
-            value: failed.has('revenue') ? '—' : revenueToday == null ? '…' : fmtPrice(revenueToday),
+            value: failed.has('revenue') ? '—' : revenueToday == null ? '…' : tc.fmt.money(revenueToday),
             hint: failed.has('revenue') ? t('metric_loadFailedHint') : t('metric_revenueHint'),
           },
           {
             label: t('metric_tipsToday'),
-            value: failed.has('tips') ? '—' : tipsToday == null ? '…' : fmtPrice(tipsToday),
+            value: failed.has('tips') ? '—' : tipsToday == null ? '…' : tc.fmt.money(tipsToday),
             hint: failed.has('tips') ? t('metric_loadFailedHint') : t('metric_tipsHint'),
           },
         ]
@@ -1150,8 +1143,8 @@ export default function HomeTab({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: health ? tint(sc, 10) : D.s3,
-                  border: `1.5px solid ${health ? tint(sc, 40) : D.border}`,
+                  background: health ? alpha(sc, 10) : D.s3,
+                  border: `1.5px solid ${health ? alpha(sc, 40) : D.border}`,
                   fontFamily: displayFont,
                   fontSize: '1.5rem',
                   fontWeight: 700,
@@ -1176,7 +1169,7 @@ export default function HomeTab({
                   {shownScore != null && (
                     <span
                       style={{
-                        background: tint(sc, 13),
+                        background: alpha(sc, 13),
                         color: sc,
                         fontSize: '0.7rem',
                         fontWeight: 700,

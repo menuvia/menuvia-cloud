@@ -51,6 +51,12 @@ import { useInView, revealStyle } from '../lib/motion'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
+import {
+  STAFF_HEADER_ACTIONS,
+  STAFF_HEADER_BAR,
+  STAFF_HEADER_LEAD,
+  STAFF_HEADER_SELECT_MAX_WIDTH,
+} from '../lib/staffHeaderLayout'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
 import PickupDetails from '../components/PickupDetails'
@@ -62,11 +68,13 @@ import { UiLanguageSelect } from '../components/UiLanguageSelect'
 import { isScheduledPickupAhead, sortByDue, urgencyAnchor } from '../lib/pickupOrders'
 import { restaurantTimeZone } from '../lib/dates'
 import RecentCancellations from '../components/RecentCancellations'
+import { orderStatusLabel } from '../lib/statusLabels'
 import { useT } from '../i18n/useT'
 import { kitchenNs } from '../i18n/ns/kitchen'
 import { ordersNs } from '../i18n/ns/orders'
 import { commonNs } from '../i18n/ns/common'
 import { elapsedT } from '../i18n/elapsed'
+import { alpha } from '../lib/color'
 import { pushHistoryUrl } from '../lib/routeLeaveGuard'
 // Panoul „Epuizate” (mig 313): încărcat doar la deschidere.
 const StaffSoldOutSheet = lazy(() => import('../components/StaffSoldOutSheet'))
@@ -97,14 +105,16 @@ type ColumnId = 'new' | 'preparing' | 'ready'
 interface KitchenColumn {
   id: ColumnId
   statuses: OrderStatus[]
-  labelKey: 'col_new' | 'col_preparing' | 'col_ready'
+  // „Noi” e eticheta Bucătăriei (grupează new+confirmed); celelalte coloane
+  // poartă NUMELE stării din sursa unică (lib/statusLabels, lotul C2f).
+  label: 'col_new' | OrderStatus
   // Iconița stării goale a coloanei (înainte dedusă din eticheta românească).
   icon: IconName
 }
 const COLUMNS: KitchenColumn[] = [
-  { id: 'new', statuses: ['new', 'confirmed'], labelKey: 'col_new', icon: 'receipt' },
-  { id: 'preparing', statuses: ['preparing'], labelKey: 'col_preparing', icon: 'utensils' },
-  { id: 'ready', statuses: ['ready'], labelKey: 'col_ready', icon: 'check' },
+  { id: 'new', statuses: ['new', 'confirmed'], label: 'col_new', icon: 'receipt' },
+  { id: 'preparing', statuses: ['preparing'], label: 'preparing', icon: 'utensils' },
+  { id: 'ready', statuses: ['ready'], label: 'ready', icon: 'check' },
 ]
 
 // Acțiunea MUTĂ cardul în altă coloană? Atunci cardul de dedesubt urcă sub
@@ -171,9 +181,9 @@ function ElapsedTimer({ createdAt }: { createdAt: string }) {
         display: 'inline-flex',
         alignItems: 'center',
         gap: 5,
-        background: calm ? D.s3 : `${color}1F`,
+        background: calm ? D.s3 : alpha(color, 12),
         color: calm ? D.t2 : color,
-        border: `1px solid ${calm ? D.border : `${color}55`}`,
+        border: `1px solid ${calm ? D.border : alpha(color, 33)}`,
         borderRadius: 10,
         padding: '5px 10px',
         fontSize: 18,
@@ -303,9 +313,9 @@ const OrderCard = memo(function OrderCard({
         : level === 'warn'
           ? D.amberA
           : D.s2,
-    // `color-mix`, nu `${accent}99`: un sufix de alfa lipit de un `var(...)` e
-    // CSS invalid — bordura de urgență dispărea tăcut (lotul V).
-    border: `1.5px solid ${accent != null ? `color-mix(in srgb, ${accent} 60%, transparent)` : D.s3}`,
+    // `alpha` (color-mix), nu un sufix de alfa lipit de un `var(...)` — CSS
+    // invalid, bordura de urgență dispărea tăcut (lotul V).
+    border: `1.5px solid ${accent != null ? alpha(accent, 60) : D.s3}`,
     boxShadow: level === 'late' ? `0 0 0 1px ${D.redBorder}, 0 4px 16px ${D.redA}` : 'none',
     borderRadius: 12,
     padding: 16,
@@ -506,7 +516,7 @@ function RestaurantSelector({
         cursor: 'pointer',
         outline: 'none',
         // Numele lungi de restaurant nu au voie să împingă header-ul în overflow la 375px.
-        maxWidth: 140,
+        maxWidth: STAFF_HEADER_SELECT_MAX_WIDTH,
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
@@ -537,7 +547,7 @@ export default function KitchenPage() {
   // Toate trei SUS, înaintea oricărui return timpuriu (vezi antetul fișierului).
   const { t, tp } = useT(kitchenNs)
   const to = useT(ordersNs)
-  useT(commonNs)
+  const tc = useT(commonNs)
   // Owner/manager ajung aici din panou și au nevoie de drumul înapoi;
   // bucătarul nu are panou (lib/roleRouting.ts îl trimite oricum aici).
   // Tot ei (și DOAR ei) au „Anulează” pe carduri (lotul C3a).
@@ -713,26 +723,13 @@ export default function KitchenPage() {
 
   return (
     <div style={{ background: D.bg, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
+      {/* Header — așezarea vine din lib/staffHeaderLayout (lotul C7): pe telefon
+          acțiunile trec sub titlu și pe rânduri noi, fără să iasă din ecran. */}
       <div
-        style={{
-          background: D.s1,
-          borderBottom: `1px solid ${D.s3}`,
-          // minHeight + wrap (nu înălțime fixă): cu „Înapoi la panou" și
-          // „Ieși din cont", pe 375px grupul de butoane coboară pe rândul doi.
-          padding: '6px 16px',
-          minHeight: 56,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 8,
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}
+        data-staff-header="kitchen"
+        style={{ ...STAFF_HEADER_BAR, background: D.s1, borderBottom: `1px solid ${D.s3}` }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 200px' }}>
+        <div style={STAFF_HEADER_LEAD}>
         {isAdminRole && (
           <Button
             variant="secondary"
@@ -755,16 +752,7 @@ export default function KitchenPage() {
           style={{ flex: '1 1 160px', minWidth: 0, alignItems: 'center' }}
         />
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            flexShrink: 0,
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-          }}
-        >
+        <div style={STAFF_HEADER_ACTIONS}>
           {/* Restaurant selector — only visible for multi-restaurant users */}
           <RestaurantSelector
             memberships={memberships}
@@ -1067,7 +1055,7 @@ export default function KitchenPage() {
                     letterSpacing: '0.05em',
                   }}
                 >
-                  {t(col.labelKey)}
+                  {col.label === 'col_new' ? t('col_new') : orderStatusLabel(tc, col.label)}
                 </span>
                 {/* Totalul coloanei: în „Gata” include și comenzile strânse în
                     rândul „așteaptă ospătarul” (sunt tot în starea asta). */}

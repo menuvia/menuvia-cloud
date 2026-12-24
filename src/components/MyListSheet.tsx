@@ -13,7 +13,7 @@
 // subsol peste bara de home a iPhone-ului.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { FocusTrap } from './ui/FocusTrap'
 import { Icon } from './ui/Icon'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
@@ -47,6 +47,8 @@ interface MyListSheetProps {
   onRemove: (key: string) => void
   onClear: () => void
   onClose: () => void
+  /** Nota de sub linie (alergenii produsului, lotul C8d); pagina știe meniul. */
+  lineNote?: (item: CartItem) => ReactNode
 }
 
 export default function MyListSheet({
@@ -62,6 +64,7 @@ export default function MyListSheet({
   onRemove,
   onClear,
   onClose,
+  lineNote,
 }: MyListSheetProps) {
   useBodyScrollLock(true)
   // Primul tap pe „Golește lista" doar armează confirmarea; al doilea golește.
@@ -184,6 +187,7 @@ export default function MyListSheet({
                     + {(item.selected_extras ?? []).map((e) => e.name).join(', ')}
                   </div>
                 )}
+                {lineNote?.(item)}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span
@@ -194,7 +198,7 @@ export default function MyListSheet({
                     color: accent,
                   }}
                 >
-                  {fmtPrice(lineTotal(item), currency)}
+                  {fmtPrice(lineTotal(item), currency, lang)}
                 </span>
                 <button
                   type="button"
@@ -241,7 +245,7 @@ export default function MyListSheet({
             <span
               style={{ fontFamily: fonts.heading, fontSize: 22, fontWeight: 700, color: PUB.text }}
             >
-              {fmtPrice(total, currency)}
+              {fmtPrice(total, currency, lang)}
             </span>
           </div>
           {/* Acțiunea principală DOAR închide — lista rămâne pe telefon. */}

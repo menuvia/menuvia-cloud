@@ -10,7 +10,7 @@
 //        LP2/LP3/LP4/LP6/LP7 ar trece și cu o verificare stricată.
 //   LP1  PayModal fără provider (azi, mereu româna): textele de dinainte —
 //        titlul, „Masă: 7”, metodele, „Bacșiș ” cu spațiul de dinainte urmat de
-//        butoane, promoția „HH · 10%”, reducerea „Reducere (10%):” + „− 5.00
+//        butoane, promoția „HH · 10%”, reducerea „Reducere (10%):” + „− 5,00
 //        lei”, „Plătit parțial:”, „Rest de plată:”, nota de reducere blocată,
 //        „— include bacșiș”, „Anulează”. Mutația care pică: o cheie `pay_*` cu
 //        textul românesc schimbat (ex. „Reducere {value}%:” fără paranteze).
@@ -29,7 +29,7 @@
 //        englezesc de rol ajunge tradus prin `describeStaffError`. Mutația
 //        care pică: `toUserMessage` readus în `.catch` (ar afișa româna).
 //   LP5  DiscountModal fără provider: textele de dinainte, inclusiv
-//        „(5.00 lei off)”, „Motiv: …”, „Se aplică...” cu trei puncte nu apare
+//        „(5,00 lei off)”, „Motiv: …”, „Se aplică...” cu trei puncte nu apare
 //        (nu e în curs), iar un refuz cu hint `discount_over_payments` arată în
 //        română MESAJUL SERVERULUI (comportamentul de dinainte — hint-urile NU
 //        se aplică în română). Mutația care pică: hint-urile trecute și în
@@ -38,7 +38,7 @@
 //        iar mesajul ROMÂNESC al serverului NU ajunge pe ecran; fără resturi
 //        românești. Mutația care pică: `toUserMessage(e, …)` readus.
 //   LP7  DiscountModal în germană: comutarea pe sumă fixă schimbă eticheta și
-//        placeholder-ul, previzualizarea („− 5.00 lei”, „Neuer Gesamtbetrag:”),
+//        placeholder-ul, previzualizarea („− 5,00 lei”, „Neuer Gesamtbetrag:”),
 //        iar ștergerea refuzată pe plată online are textul german. Mutația care
 //        pică: eticheta modului scrisă în cod.
 //   LP8  `describePayRejection`: în română textele de dinainte (control, pe
@@ -148,33 +148,33 @@ describe('PayModal în limba personalului', () => {
     const a = inLang(null, payModal(PLAIN()))
     expect(screen.getByText('Înregistrează plată')).toBeInTheDocument()
     expect(screen.getByText('Masă: 7')).toBeInTheDocument()
-    expect(screen.getByText('100.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('100,00 lei')).toBeInTheDocument()
     for (const m of ['Cash', 'Card POS', 'Tichete de masă', 'Altă metodă', 'Fără', '5%', '10%', '15%', 'Sumă'])
       expect(screen.getByRole('button', { name: m })).toBeInTheDocument()
     // „Bacșiș ” are spațiul de dinainte, urmat direct de butoane (textContent).
     expect(a.container.textContent).toContain('Bacșiș Fără5%10%15%Sumă')
     expect(screen.getByText('Promoție activă!')).toBeInTheDocument()
     expect(screen.getByText('Happy Hour Seara · 10%')).toBeInTheDocument()
-    expect(screen.getByText('−5.00')).toBeInTheDocument()
+    expect(screen.getByText('−5,00')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Aplică promoția' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Aplică reducere' })).toBeInTheDocument()
     expect(screen.getByText('Sumă încasată (lei)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirmă plata' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Anulează' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '10%' }))
-    expect(a.container.textContent).toContain('Bacșiș (10.00 lei)')
+    expect(a.container.textContent).toContain('Bacșiș (10,00 lei)')
     expect(screen.getByText('— include bacșiș')).toBeInTheDocument()
     a.unmount()
 
     inLang(null, payModal(DISCOUNTED(), { alreadyPaid: 40 }))
     expect(screen.getByText('Subtotal:')).toBeInTheDocument()
     expect(screen.getByText('Reducere (10%):')).toBeInTheDocument()
-    expect(screen.getByText('− 10.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('− 10,00 lei')).toBeInTheDocument()
     expect(screen.getByText('Total de plată:')).toBeInTheDocument()
     expect(screen.getByText('Plătit parțial:')).toBeInTheDocument()
-    expect(screen.getByText('− 40.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('− 40,00 lei')).toBeInTheDocument()
     expect(screen.getByText('Rest de plată:')).toBeInTheDocument()
-    expect(screen.getByText('50.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('50,00 lei')).toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent(
       'Reducerea nu se mai poate modifica: comanda are deja plăți înregistrate.',
     )
@@ -288,7 +288,7 @@ describe('DiscountModal în limba personalului', () => {
     const { container } = inLang(null, discountModal(WITH_DISCOUNT()))
     expect(screen.getByText('🎁 Reducere pe comandă')).toBeInTheDocument()
     expect(screen.getByText('Reducere activă:').parentElement).toHaveTextContent(
-      'Reducere activă: 10% (5.00 lei off)',
+      'Reducere activă: 10% (5,00 lei off)',
     )
     expect(screen.getByText('Motiv: client fidel')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Procent (%)' })).toBeInTheDocument()
@@ -297,9 +297,9 @@ describe('DiscountModal în limba personalului', () => {
     expect(screen.getByPlaceholderText('ex: 10')).toBeInTheDocument()
     expect(screen.getByText('Motiv (opțional)')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('ex: client fidel, problemă cu mâncarea, happy hour')).toBeInTheDocument()
-    expect(container.textContent).toContain('Subtotal:50.00 lei')
-    expect(container.textContent).toContain('Reducere:− 5.00 lei')
-    expect(container.textContent).toContain('Total nou:45.00 lei')
+    expect(container.textContent).toContain('Subtotal:50,00 lei')
+    expect(container.textContent).toContain('Reducere:− 5,00 lei')
+    expect(container.textContent).toContain('Total nou:45,00 lei')
     expect(screen.getByRole('button', { name: '🗑 Șterge reducerea actuală' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Anulează' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Modifică' }))
@@ -344,8 +344,8 @@ describe('DiscountModal în limba personalului', () => {
     await user.click(screen.getByRole('button', { name: 'Fester Betrag (lei)' }))
     expect(screen.getByText('Betrag in lei')).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText('z. B. 5.00'), '5')
-    expect(container.textContent).toContain('Rabatt:− 5.00 lei')
-    expect(container.textContent).toContain('Neuer Gesamtbetrag:45.00 lei')
+    expect(container.textContent).toContain('Rabatt:− 5,00 lei')
+    expect(container.textContent).toContain('Neuer Gesamtbetrag:45,00 lei')
     expect(screen.getByRole('button', { name: 'Anwenden' })).toBeEnabled()
     expect(romanianLeftovers(container.textContent ?? '', paymentsDe as Dict)).toEqual([])
     unmount()

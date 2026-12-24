@@ -53,7 +53,7 @@
 //           apoi vine răspunsul recitirii (3 lei, disponibil). Rămân AMBELE
 //           valori noi (recenzia CodeRabbit pe #421, runda 3). [PICĂ pe
 //           697d3180: comutatorul ÎNLOCUIA intrarea cu doar `{is_available}`,
-//           deci recitirea întârziată readucea „+3.00 lei”] Control pozitiv:
+//           deci recitirea întârziată readucea „+3,00 lei”] Control pozitiv:
 //           baza are chiar prețul 4 și `is_available: false`.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -275,7 +275,7 @@ describe('ProductsTab — extra-urile se editează pe loc (lotul C4c)', () => {
       { table: 'product_extras', patch: { name: 'Bacon crocant', price: 5.5, emoji: 'B' }, id: 'e1' },
     ])
     expect(within(dlg).getByText('Bacon crocant')).toBeInTheDocument()
-    expect(within(dlg).getByText('+5.50 lei')).toBeInTheDocument()
+    expect(within(dlg).getByText('+5,50 lei')).toBeInTheDocument()
   })
 
   it('C4C-X2 minusul și golul refuzate; Escape închide doar editorul', async () => {
@@ -293,7 +293,7 @@ describe('ProductsTab — extra-urile se editează pe loc (lotul C4c)', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByRole('dialog', { name: 'Editează produs' })).toBeInTheDocument()
     expect(within(dlg).queryByRole('textbox', { name: 'Prețul extra-ului (lei)' })).toBeNull()
-    expect(within(dlg).getByText('+5.00 lei')).toBeInTheDocument()
+    expect(within(dlg).getByText('+5,00 lei')).toBeInTheDocument()
   })
 
   it('C4C-X3 disponibilitatea: trimisă, apoi readusă la refuz', async () => {
@@ -539,7 +539,7 @@ describe('ProductsTab — o salvare reușită cât recitirea extra-urilor e în 
     await user.type(price, '4')
     await user.click(within(dlg).getAllByRole('button', { name: 'Salvează' })[0]!)
     await waitFor(() => expect(within(dlg).getByRole('button', { name: 'Editează extra-ul Ou' })).toBeEnabled())
-    expect(within(dlg).getByText('+4.00 lei')).toBeInTheDocument()
+    expect(within(dlg).getByText('+4,00 lei')).toBeInTheDocument()
     // …apoi comutatorul, pe ACELAȘI extra.
     await user.click(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou indisponibil' }))
     await waitFor(() => expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeEnabled())
@@ -556,8 +556,8 @@ describe('ProductsTab — o salvare reușită cât recitirea extra-urilor e în 
         await new Promise((r) => setTimeout(r, 0))
       })
     }
-    expect(within(dlg).getByText('+4.00 lei')).toBeInTheDocument()
-    expect(within(dlg).queryByText('+3.00 lei')).toBeNull()
+    expect(within(dlg).getByText('+4,00 lei')).toBeInTheDocument()
+    expect(within(dlg).queryByText('+3,00 lei')).toBeNull()
     expect(within(dlg).getByRole('button', { name: 'Marchează extra-ul Ou disponibil' })).toBeInTheDocument()
   })
 })

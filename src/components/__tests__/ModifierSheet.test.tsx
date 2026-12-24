@@ -27,7 +27,7 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
     render(<ModifierSheet product={product} onAdd={onAdd} onClose={onClose} />)
 
     expect(addButton()).toBeEnabled()
-    expect(addButton()).toHaveTextContent('Adaugă în comandă — 24.50 lei')
+    expect(addButton()).toHaveTextContent('Adaugă în comandă — 24,50 lei')
 
     await user.click(addButton())
     expect(onAdd).toHaveBeenCalledTimes(1)
@@ -54,11 +54,11 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
 
     // Opțiunile single-select randează role="radio" (accesibilitate), nu button.
     await user.click(screen.getByRole('radio', { name: /ovăz/i }))
-    expect(addButton()).toHaveTextContent('13.00 lei')
+    expect(addButton()).toHaveTextContent('13,00 lei')
 
     // qty 1 → 2: (10 + 3) × 2 = 26, NU 10×2 + 3
     await user.click(screen.getByRole('button', { name: '+' }))
-    expect(addButton()).toHaveTextContent('26.00 lei')
+    expect(addButton()).toHaveTextContent('26,00 lei')
 
     await user.click(addButton())
     const item = onAdd.mock.calls[0][0]
@@ -80,7 +80,7 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
     render(<ModifierSheet product={product} onAdd={vi.fn()} onClose={vi.fn()} />)
 
     await user.click(screen.getByRole('button', { name: '−' }))
-    expect(addButton()).toHaveTextContent('8.00 lei')
+    expect(addButton()).toHaveTextContent('8,00 lei')
   })
 
   it('grup single obligatoriu: butonul e blocat până se alege o opțiune', async () => {
@@ -98,7 +98,7 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
     expect(addButton()).toBeDisabled()
     await user.click(screen.getByRole('radio', { name: /mare/i }))
     expect(addButton()).toBeEnabled()
-    expect(addButton()).toHaveTextContent('16.00 lei')
+    expect(addButton()).toHaveTextContent('16,00 lei')
   })
 
   it('grup multiplu cu min_select=2: blocat sub 2 selecții, deblocat la 2', async () => {
@@ -122,7 +122,7 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
     await user.click(screen.getByRole('button', { name: /^ou/i }))
     expect(addButton()).toBeEnabled()
     // (10 + 2 + 1.5) × 1 = 13.50
-    expect(addButton()).toHaveTextContent('13.50 lei')
+    expect(addButton()).toHaveTextContent('13,50 lei')
   })
 
   it('max_select pe grup multiplu: a treia opțiune e dezactivată la plafon', async () => {
@@ -174,7 +174,7 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
     // Minimul NU e satisfăcut de opțiunea indisponibilă → CTA blocat.
     expect(addButton()).toBeDisabled()
     // Și prețul nu include delta ei.
-    expect(addButton()).toHaveTextContent('10.00 lei')
+    expect(addButton()).toHaveTextContent('10,00 lei')
   })
 
   it('initialSelections valide pre-populează selecția și prețul (flux EditOrder)', () => {
@@ -193,6 +193,6 @@ describe('ModifierSheet — matematica banilor + gating server-parity', () => {
     )
 
     // (20 + 1.5) × 3 = 64.50
-    expect(addButton()).toHaveTextContent('64.50 lei')
+    expect(addButton()).toHaveTextContent('64,50 lei')
   })
 })

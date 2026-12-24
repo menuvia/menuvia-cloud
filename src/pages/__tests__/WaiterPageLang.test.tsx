@@ -277,11 +277,12 @@ describe('pagina ospătarului în limba personalului', () => {
       'Se afișează doar cele mai noi 500 comenzi deschise — finalizează sau anulează comenzile vechi ca lista să fie completă.',
     )
     expect(container).toHaveTextContent('Rezervări azi (1)')
-    expect(screen.getByText('CONFIRMAT')).toBeInTheDocument()
+    // Același nume ca în fila Rezervări (sursa unică, lotul C2f; majusculele sunt CSS).
+    expect(screen.getByText('Confirmată')).toBeInTheDocument()
     expect(container).toHaveTextContent('2 persoane · fără masă · +40722000000')
     expect(screen.getByText('Cere zona: Terrace')).toBeInTheDocument()
     expect(screen.getByText('„Window seat"')).toBeInTheDocument()
-    expect(container).toHaveTextContent('CERE NOTA · bacșiș propus 5.00 lei')
+    expect(container).toHaveTextContent('CERE NOTA · bacșiș propus 5,00 lei')
     expect(screen.getByRole('button', { name: 'Preiau' })).toBeInTheDocument()
     expect(screen.getByText('Apeluri ospătar')).toBeInTheDocument()
     expect(screen.getByText('Toate comenzile deschise')).toBeInTheDocument()
@@ -304,7 +305,7 @@ describe('pagina ospătarului în limba personalului', () => {
     expect(screen.getByText('2 orders waiting')).toBeInTheDocument()
     expect(container).toHaveTextContent('Only the 500 most recent open orders are shown')
     expect(container).toHaveTextContent('Today’s reservations (1)')
-    expect(screen.getByText('CONFIRMED')).toBeInTheDocument()
+    expect(screen.getByText('Confirmed')).toBeInTheDocument()
     expect(container).toHaveTextContent('2 guests · no table · +40722000000')
     expect(screen.getByText('Requested area: Terrace')).toBeInTheDocument()
     expect(screen.getByText('“Window seat”')).toBeInTheDocument()
@@ -332,7 +333,7 @@ describe('pagina ospătarului în limba personalului', () => {
     await user.click(await screen.findByRole('button', { name: 'Teilzahlung' }))
     expect(await screen.findByText('Offen:')).toBeInTheDocument()
     expect(screen.getByText('Tisch: 7')).toBeInTheDocument()
-    expect(screen.getAllByText('30.00 lei').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('30,00 lei').length).toBeGreaterThan(0)
     for (const m of ['Bar', 'Karte', 'Gutscheine', 'Andere']) {
       expect(screen.getByRole('button', { name: m })).toBeInTheDocument()
     }

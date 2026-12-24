@@ -185,9 +185,9 @@ describe('OrderTracker — totalul confirmat de server (Happy Hour, lotul C8b)',
       />,
     )
     await tick(0)
-    expect(screen.getByText('27.00 lei')).toBeInTheDocument()
-    expect(screen.queryByText('30.00 lei')).not.toBeInTheDocument()
-    expect(screen.getByTestId('ot-discount')).toHaveTextContent('Reducere aplicată: −3.00 lei')
+    expect(screen.getByText('27,00 lei')).toBeInTheDocument()
+    expect(screen.queryByText('30,00 lei')).not.toBeInTheDocument()
+    expect(screen.getByTestId('ot-discount')).toHaveTextContent('Reducere aplicată: −3,00 lei')
     await tick(5000 * 2)
     expect(statusMock.mock.calls.length).toBeGreaterThanOrEqual(3)
     expect(onServerTotal).toHaveBeenCalledTimes(1)
@@ -207,7 +207,7 @@ describe('OrderTracker — totalul confirmat de server (Happy Hour, lotul C8b)',
       />,
     )
     await tick(0)
-    expect(screen.getByText('30.00 lei')).toBeInTheDocument()
+    expect(screen.getByText('30,00 lei')).toBeInTheDocument()
     expect(screen.queryByTestId('ot-discount')).not.toBeInTheDocument()
     expect(onServerTotal).not.toHaveBeenCalled()
   })
@@ -232,7 +232,7 @@ describe('OrderTracker — totalul confirmat de server (Happy Hour, lotul C8b)',
     )
     await tick(0)
     // 10 (runda anterioară) + 27 (server), nu 10 + 30.
-    expect(screen.getByText(/37\.00 lei/)).toBeInTheDocument()
+    expect(screen.getByText(/37,00 lei/)).toBeInTheDocument()
 
     statusMock.mockResolvedValue({
       id: 'o1',
@@ -242,8 +242,8 @@ describe('OrderTracker — totalul confirmat de server (Happy Hour, lotul C8b)',
       discount_amount: 3,
     })
     await tick(5000)
-    expect(screen.getByRole('status')).toHaveTextContent(/27\.00 lei/)
-    expect(screen.getByRole('status')).not.toHaveTextContent(/30\.00 lei/)
+    expect(screen.getByRole('status')).toHaveTextContent(/27,00 lei/)
+    expect(screen.getByRole('status')).not.toHaveTextContent(/30,00 lei/)
   })
 
   it('SVT4 ActiveOrdersBanner: totalul de server în antet + raportat părintelui', async () => {
@@ -259,8 +259,8 @@ describe('OrderTracker — totalul confirmat de server (Happy Hour, lotul C8b)',
       />,
     )
     await tick(0)
-    expect(screen.getByText(/27\.00 lei/)).toBeInTheDocument()
-    expect(screen.queryByText(/30\.00 lei/)).not.toBeInTheDocument()
+    expect(screen.getByText(/27,00 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/30,00 lei/)).not.toBeInTheDocument()
     expect(onServerTotal).toHaveBeenCalledWith('o1', 27)
   })
 
@@ -276,7 +276,7 @@ describe('OrderTracker — totalul confirmat de server (Happy Hour, lotul C8b)',
       />,
     )
     await tick(0)
-    expect(screen.getByText(/30\.00 lei/)).toBeInTheDocument()
+    expect(screen.getByText(/30,00 lei/)).toBeInTheDocument()
     expect(onServerTotal).not.toHaveBeenCalled()
   })
 })
@@ -328,8 +328,8 @@ describe('ActiveOrdersBanner — banii comenzilor `served` rămân urmăriți (r
     expect(statusMock).toHaveBeenCalledTimes(1)
     await tick(6000)
     expect(statusMock).toHaveBeenCalledTimes(2)
-    expect(screen.getByText(/27\.00 lei/)).toBeInTheDocument()
-    expect(screen.queryByText(/30\.00 lei/)).not.toBeInTheDocument()
+    expect(screen.getByText(/27,00 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/30,00 lei/)).not.toBeInTheDocument()
     expect(onServerTotal).toHaveBeenCalledWith('o1', 27)
   })
 
@@ -381,7 +381,7 @@ describe('ActiveOrdersBanner — banii comenzilor `served` rămân urmăriți (r
     )
     await tick(0)
     expect(statusMock).toHaveBeenCalledTimes(2)
-    expect(screen.getByText(/27\.00 lei/)).toBeInTheDocument()
+    expect(screen.getByText(/27,00 lei/)).toBeInTheDocument()
     expect(onServerTotal).toHaveBeenCalledWith('o1', 27)
     // Coșul rămâne deschis: o re-randare nu mai trimite nimic.
     rerender(
@@ -467,13 +467,13 @@ describe('ActiveOrdersBanner — răspunsurile vechi nu rescriu totalul (recenzi
 
     newer.resolve(payload(25))
     await tick(0)
-    expect(screen.getByText(/25\.00 lei/)).toBeInTheDocument()
+    expect(screen.getByText(/25,00 lei/)).toBeInTheDocument()
     expect(onServerTotal).toHaveBeenCalledWith('o1', 25)
 
     older.resolve(payload(27))
     await tick(0)
-    expect(screen.getByText(/25\.00 lei/)).toBeInTheDocument()
-    expect(screen.queryByText(/27\.00 lei/)).not.toBeInTheDocument()
+    expect(screen.getByText(/25,00 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/27,00 lei/)).not.toBeInTheDocument()
     expect(onServerTotal).not.toHaveBeenCalledWith('o1', 27)
   })
 
@@ -513,13 +513,13 @@ describe('ActiveOrdersBanner — răspunsurile vechi nu rescriu totalul (recenzi
     )
     await tick(0)
     expect(statusMock).toHaveBeenCalledTimes(3)
-    expect(screen.getByText(/24\.00 lei/)).toBeInTheDocument()
+    expect(screen.getByText(/24,00 lei/)).toBeInTheDocument()
     expect(onServerTotal).toHaveBeenCalledWith('o1', 24)
 
     interval.resolve(payload(27))
     await tick(0)
-    expect(screen.getByText(/24\.00 lei/)).toBeInTheDocument()
-    expect(screen.queryByText(/27\.00 lei/)).not.toBeInTheDocument()
+    expect(screen.getByText(/24,00 lei/)).toBeInTheDocument()
+    expect(screen.queryByText(/27,00 lei/)).not.toBeInTheDocument()
     expect(onServerTotal).not.toHaveBeenCalledWith('o1', 27)
   })
 })

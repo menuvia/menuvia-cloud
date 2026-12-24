@@ -40,6 +40,25 @@
 //        fără `new Date(ymd`; `zonedDayStartMs` NU e un singur apel
 //        `zonedWallToInstant`.
 //   DZ11 `lastDaysStartYmd`: „ultimele N zile” = N date, inclusiv azi.
+//
+// Citirea rapidă (`readNumericParts`, perf dec 2026) are DOUĂ căderi pe
+// `formatToParts` pe care niciun formatter real din fișier nu le atinge (toate
+// sunt en-US cu cifre latine), deci fără un formatter FALS erau cod netestat:
+//   DZ12 forma învățată e validă, dar șirul lui `format` la CITIRE nu se
+//        potrivește (literal schimbat, o rulare de cifre în plus, una lipsă,
+//        ACELEAȘI literale cu o rulare mai puțin — singurul caz pe care doar
+//        garda `runs.length === shape.order.length` îl prinde) →
+//        rezultatul = valorile din `formatToParts` (primul câmp câștigă, ca
+//        vechiul `parts.find`). Mutațiile care pică: căderea care ia ULTIMUL
+//        câmp de un tip, verificarea literalelor scoasă (calea rapidă acceptă un
+//        șir străin — prins pe numărul de apeluri `formatToParts`).
+//   DZ12c control pozitiv: același formatter fals, cinstit → calea rapidă
+//        (`formatToParts` doar o dată, la învățare). Fără el, DZ12 ar trece și
+//        dacă stub-ul ar forța mereu căderea.
+//   DZ13 sonda RESPINGE forma → fiecare citire trece pe `formatToParts`, iar
+//        respingerea se memoizează (`format` chemat O SINGURĂ dată, la sondă).
+//        Mutațiile care pică: căderea pe ultimul câmp, respingerea nememoizată,
+//        sonda mereu acceptată.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -49,6 +68,7 @@ import {
   isoToRomaniaYMD,
   isoToZonedYMD,
   lastDaysStartYmd,
+  readNumericParts,
   reportTimeZone,
   restaurantTimeZone,
   romaniaDayBoundaryISO,
@@ -264,7 +284,12 @@ describe('ziua într-un fus arbitrar', () => {
       }
     }
     expect(bad).toEqual([])
-  })
+    // Plafon EXPLICIT, nu implicitul de 5 s: bucla face ~250.000 de citiri Intl
+    // (35.784 de zile × 7) și e grea prin construcție. Înainte de citirea rapidă
+    // din dates.ts (dec 2026) rula 1,4–3,5 s în CI și 5,2 s pe un runner
+    // aglomerat (#422, TestTimeoutError); local 1,41 s → 0,85 s după. Plafonul
+    // absoarbe zgomotul runner-ului; o regresie de un ordin de mărime tot îl depășește.
+  }, 15_000)
 
   it('DZ4c anti-vacuitate: Amman 29 oct 2021 are miezul nopții DUBLU (ziua de 25 h)', () => {
     // Date ISTORICE (nu se mai schimbă între versiunile tzdata/ICU): 00:00 +03 →
@@ -356,5 +381,98 @@ describe('lastDaysStartYmd', () => {
     expect(lastDaysStartYmd('2026-11-15', 1)).toBe('2026-11-15')
     expect(lastDaysStartYmd('2026-11-15', 0)).toBe('2026-11-15')
     expect(lastDaysStartYmd('2026-03-01', 2)).toBe('2026-02-28')
+  })
+})
+
+describe('readNumericParts — căderea pe formatToParts (DZ12–DZ13)', () => {
+  // Formatter REAL ca sursă de adevăr; cel fals doar îi strică `format`.
+  const REAL = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+  // 21:30:07Z = 03:00:07 IST pe 5 septembrie (+05:30).
+  const TARGET = new Date('2026-09-04T21:30:07Z')
+  const EXPECTED = { year: 2026, month: 9, day: 5, hour: 3, minute: 0, second: 7 }
+
+  // Valorile derivate din `formatToParts` (primul câmp de un tip câștigă).
+  const fromParts = (d: Date) => {
+    const out: Record<string, number> = {}
+    for (const p of REAL.formatToParts(d)) if (p.type !== 'literal' && !(p.type in out)) out[p.type] = Number(p.value)
+    return out
+  }
+
+  // `formatToParts` la CITIRE întoarce și un câmp `year` DUBLURĂ, la final:
+  // vechiul cod citea cu `parts.find` (primul), deci căderea trebuie să ia primul.
+  const fake = (format: (d: Date) => string, dupYearAt: (d: Date) => boolean) => {
+    const calls = { format: 0, formatToParts: 0 }
+    const fmt = {
+      format: (d: Date) => {
+        calls.format++
+        return format(d)
+      },
+      formatToParts: (d: Date) => {
+        calls.formatToParts++
+        const parts = REAL.formatToParts(d)
+        return dupYearAt(d) ? [...parts, { type: 'year' as const, value: '1999' }] : parts
+      },
+    }
+    return { fmt: fmt as unknown as Intl.DateTimeFormat, calls }
+  }
+  const isTarget = (d: Date) => d.getTime() === TARGET.getTime()
+
+  it('anti-vacuitate: valorile așteptate sunt chiar cele din formatToParts', () => {
+    expect(fromParts(TARGET)).toEqual(EXPECTED)
+  })
+
+  // Mută primul literal dintre câmpuri DUPĂ a doua rulare de cifre: concatenarea
+  // literalelor rămâne identică, dar primele două rulări se lipesc într-una
+  // („09/05/2026, 03:00:07” → „0905//2026, 03:00:07”). Derivat din ieșirea
+  // reală a lui `format`, nu dintr-un șir ICU fixat. Doar garda pe NUMĂRUL de
+  // rulări îl prinde — verificarea literalelor trece.
+  const mergeFirstRuns = (s: string) => s.replace(/^(\D*)(\d+)(\D+)(\d+)/, '$1$2$4$3')
+
+  const SPOILS: [string, (s: string) => string][] = [
+    ['literal schimbat', (s) => `${s} AD`],
+    ['o rulare de cifre în plus', (s) => `${s} (1)`],
+    ['o rulare de cifre lipsă', (s) => s.replace(/:\d+$/, '')],
+    ['aceleași literale, o rulare mai puțin', mergeFirstRuns],
+  ]
+  it('anti-vacuitate: spoil-ul ține literalele și pierde exact o rulare', () => {
+    const s = REAL.format(TARGET)
+    const t = mergeFirstRuns(s)
+    expect(t.replace(/\d+/g, '')).toBe(s.replace(/\d+/g, ''))
+    expect((t.match(/\d+/g) ?? []).length).toBe((s.match(/\d+/g) ?? []).length - 1)
+  })
+  it.each(SPOILS)('DZ12 forma validă, dar șirul la citire nu se potrivește (%s) → formatToParts', (_n, spoil) => {
+    const { fmt, calls } = fake((d) => (isTarget(d) ? spoil(REAL.format(d)) : REAL.format(d)), isTarget)
+    expect(readNumericParts(fmt, TARGET)).toEqual(EXPECTED)
+    // Sonda (o dată fiecare) + citirea: `format` încercat, apoi căderea.
+    expect(calls.format).toBe(2)
+    expect(calls.formatToParts).toBe(2)
+  })
+
+  it('DZ12c control pozitiv: formatter fals cinstit → calea rapidă', () => {
+    const { fmt, calls } = fake((d) => REAL.format(d), isTarget)
+    expect(readNumericParts(fmt, TARGET)).toEqual(EXPECTED)
+    expect(readNumericParts(fmt, new Date(TARGET.getTime() + 86_400_000))).toEqual({ ...EXPECTED, day: 6 })
+    expect(calls.formatToParts).toBe(1) // doar sonda
+    expect(calls.format).toBe(3)
+  })
+
+  it('DZ13 sonda respinge forma → formatToParts la fiecare citire, respingerea memoizată', () => {
+    // O rulare de cifre în plus ÎNCĂ de la sondă: numărul de câmpuri ≠ numărul de rulări.
+    const { fmt, calls } = fake((d) => `${REAL.format(d)} 0`, (d) => d.getTime() >= TARGET.getTime())
+    const next = new Date(TARGET.getTime() + 3_600_000)
+    expect(readNumericParts(fmt, TARGET)).toEqual(EXPECTED)
+    expect(readNumericParts(fmt, next)).toEqual(fromParts(next))
+    expect(fromParts(next)).toEqual({ ...EXPECTED, hour: 4 })
+    expect(calls.format).toBe(1) // doar sonda; forma respinsă nu se mai încearcă
+    expect(calls.formatToParts).toBe(3) // sonda + două citiri
   })
 })

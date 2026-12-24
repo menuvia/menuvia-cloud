@@ -4,7 +4,6 @@ import type ro from './ro'
 // Vouvoiement. NIR = « réception (de marchandises) » partout ; ingrédient,
 // fournisseur, stock ; espaces ordinaires avant : ? !
 const fr: Translation<typeof ro> = {
-  money: '{amount} lei',
   saving: 'Enregistrement…',
 
   intro: 'Stocks, recettes, fournisseurs, rentabilité.',

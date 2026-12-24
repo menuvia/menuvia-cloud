@@ -4,7 +4,6 @@ import type ro from './ro'
 // Siezen; Schaltflächen im Infinitiv. NIR = „Wareneingang“ überall;
 // Zutat, Lieferant, Bestand; MwSt. (wie im Namespace `products`).
 const de: Translation<typeof ro> = {
-  money: '{amount} lei',
   saving: 'Wird gespeichert…',
 
   intro: 'Bestand, Rezepte, Lieferanten, Rentabilität.',

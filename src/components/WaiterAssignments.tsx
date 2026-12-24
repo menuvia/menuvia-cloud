@@ -12,6 +12,7 @@ import { Icon } from './ui/Icon'
 import { EmptyState } from './ui/EmptyState'
 import { Skeleton } from './ui/Skeleton'
 import { confirm } from './ui/confirm'
+import { alpha } from '../lib/color'
 import { sortTablesByName } from '../lib/tableSort'
 // Lotul L4b: textele vin din namespace-ul `waiter`; erorile prin
 // `describeStaffError` (în română exact `toUserMessage` de dinainte).
@@ -377,7 +378,7 @@ export default function WaiterAssignments({ restaurantId }: Props) {
                         height: 40,
                         borderRadius: '50%',
                         background: D.goldA,
-                        border: `1px solid ${D.gold}44`,
+                        border: `1px solid ${alpha(D.gold, 27)}`,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -451,7 +452,7 @@ export default function WaiterAssignments({ restaurantId }: Props) {
                         fontSize: '0.75rem',
                         fontFamily: 'DM Sans,sans-serif',
                         borderRadius: 7,
-                        border: `1px solid ${D.gold}44`,
+                        border: `1px solid ${alpha(D.gold, 27)}`,
                         background: D.goldA,
                         color: D.goldL,
                         cursor: 'pointer',

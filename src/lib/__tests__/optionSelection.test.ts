@@ -141,8 +141,8 @@ describe('motorul de selecție', () => {
   })
 
   it('OE7 fmtPriceDelta are semn', () => {
-    expect(fmtPriceDelta(3)).toBe('+3.00 lei')
-    expect(fmtPriceDelta(-5)).toBe('−5.00 lei')
+    expect(fmtPriceDelta(3)).toBe('+3,00 lei')
+    expect(fmtPriceDelta(-5)).toBe('−5,00 lei')
   })
 })
 

@@ -29,6 +29,7 @@ import { describeStaffError } from '../i18n/staffErrors'
 import type { Translator } from '../i18n/core'
 import { onboardingNs } from '../i18n/ns/onboarding'
 import type onboardingRo from '../i18n/ns/onboarding/ro'
+import { alpha } from '../lib/color'
 
 // Lazy ca în ProductsTab: modalul de import AI nu intră în chunk-ul de
 // onboarding decât dacă userul chiar apasă butonul de import din poză.
@@ -686,7 +687,7 @@ function Step2Menu({
                 outline: 'none',
                 background: catName === c.name ? D.goldA : D.s3,
                 color: catName === c.name ? D.goldL : D.t2,
-                border: `1px solid ${catName === c.name ? D.gold + '55' : D.border}`,
+                border: `1px solid ${catName === c.name ? alpha(D.gold, 33) : D.border}`,
               }}
             >
               {c.emoji} {c.name}
@@ -1107,7 +1108,7 @@ function Step3Table({
               outline: 'none',
               background: count === n ? D.goldA : D.s3,
               color: count === n ? D.goldL : D.t2,
-              border: `1px solid ${count === n ? D.gold + '55' : D.border}`,
+              border: `1px solid ${count === n ? alpha(D.gold, 33) : D.border}`,
             }}
           >
             {n}
@@ -1352,7 +1353,7 @@ function Step4Done({
             height: 64,
             borderRadius: '50%',
             background: D.goldA,
-            border: `1px solid ${D.gold}44`,
+            border: `1px solid ${alpha(D.gold, 27)}`,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1390,7 +1391,7 @@ function Step4Done({
               background: D.s2,
               borderRadius: 10,
               padding: '10px 14px',
-              border: `1px solid ${item.done ? D.border : `${D.gold}55`}`,
+              border: `1px solid ${item.done ? D.border : alpha(D.gold, 33)}`,
             }}
           >
             <Icon name={SUMMARY_ICONS[item.key]} size={18} color={item.done ? D.gold : D.t3} />
@@ -1425,7 +1426,7 @@ function Step4Done({
           borderRadius: 10,
           padding: '14px 16px',
           marginBottom: 22,
-          border: `1px solid ${D.gold}55`,
+          border: `1px solid ${alpha(D.gold, 33)}`,
         }}
       >
         <div style={{ fontSize: '0.9rem', color: D.t1, fontWeight: 600, marginBottom: 4 }}>
@@ -1479,7 +1480,7 @@ function Step4Done({
           borderRadius: 10,
           padding: '14px 16px',
           marginBottom: 22,
-          border: `1px solid ${D.gold}33`,
+          border: `1px solid ${alpha(D.gold, 20)}`,
         }}
       >
         <div
@@ -1520,7 +1521,7 @@ function Step4Done({
               fontSize: '0.72rem',
               background: copied ? 'rgba(74,222,128,0.14)' : D.goldA,
               color: copied ? D.green : D.goldL,
-              border: `1px solid ${copied ? `${D.green}55` : `${D.gold}44`}`,
+              border: `1px solid ${copied ? alpha(D.green, 33) : alpha(D.gold, 27)}`,
               borderRadius: 6,
               cursor: 'pointer',
               fontFamily: 'DM Sans,sans-serif',

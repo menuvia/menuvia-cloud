@@ -22,6 +22,7 @@ import { ordersNs } from '../i18n/ns/orders'
 import { fillNodes } from '../i18n/fillNodes'
 import type { StringKey, Translator } from '../i18n/core'
 import type ordersRo from '../i18n/ns/orders/ro'
+import { alpha } from '../lib/color'
 
 export interface CancelResult {
   ok: boolean
@@ -69,7 +70,7 @@ export default function CancelOrderDialog({
   onVoidAndCancel,
   onClose,
 }: Props) {
-  const { t } = useT(ordersNs)
+  const { t, fmt } = useT(ordersNs)
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   // Eroarea de refuz trebuie afișată AICI, nu doar prin banner-ul din pagina
@@ -148,7 +149,7 @@ export default function CancelOrderDialog({
             #{order.id.slice(-6).toUpperCase()}
             {order.table?.name ? ` · ${t('tableLabel', { table: order.table.name })}` : ''}
             {' · '}
-            {t('money', { amount: order.total.toFixed(2) })}
+            {fmt.money(order.total)}
           </div>
         </div>
 
@@ -158,8 +159,8 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.t1,
-              background: D.redA,
-              border: `1px solid ${D.redBorder}`,
+              background: alpha(D.red, 7),
+              border: `1px solid ${alpha(D.red, 27)}`,
               padding: '10px 12px',
               borderRadius: 8,
               lineHeight: 1.5,
@@ -169,12 +170,12 @@ export default function CancelOrderDialog({
             }}
           >
             <div style={{ color: D.red, fontWeight: 600 }}>
-              {t('cancel_blocked', { amount: paidSoFar.toFixed(2) })}
+              {t('cancel_blocked', { amount: fmt.amount(paidSoFar) })}
             </div>
             <ul style={{ margin: 0, paddingLeft: 18, color: D.t2 }}>
               {(payments ?? []).map((p) => (
                 <li key={p.id}>
-                  {t('money', { amount: p.amount.toFixed(2) })} · {paymentMethodLabel(t, p.method)}
+                  {fmt.money(p.amount)} · {paymentMethodLabel(t, p.method)}
                 </li>
               ))}
             </ul>
@@ -236,7 +237,7 @@ export default function CancelOrderDialog({
             style={{
               fontSize: 12,
               color: D.red,
-              background: D.redA,
+              background: alpha(D.red, 7),
               padding: '8px 10px',
               borderRadius: 6,
             }}
