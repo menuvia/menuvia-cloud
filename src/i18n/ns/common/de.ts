@@ -64,6 +64,7 @@ const de: Translation<typeof ro> = {
   status_resv_cancelled: 'Storniert',
   status_resv_no_show: 'No-Show',
   status_resv_expired: 'Abgelaufen',
+  resv_readOnly: 'Im Gründermodus sind Reservierungen schreibgeschützt.',
   items_count: { one: '{n} Produkt', other: '{n} Produkte' },
 }
 

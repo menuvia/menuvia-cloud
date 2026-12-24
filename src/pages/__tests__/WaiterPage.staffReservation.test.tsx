@@ -10,6 +10,12 @@
 //         „Reîncearcă”, iar apăsarea cheamă `reload` al hook-ului. CONTROL
 //         POZITIV în WSR2: un `enabled=false` citit cu succes NU arată mesajul.
 //         [PICĂ: `loadError` ignorat — butoanele dispar tăcut]
+//   WSR5  vizita fondatorului (fără membership real): rezervările se văd, dar
+//         fără adăugare, selector, „Așezat”, „No-show”, „Alocă masa” sau
+//         „Finalizează”, cu o singură linie care o spune. Control: managerul
+//         real ȘI vizita cu rol necunoscut (`partner`, eroare de `my_role`) au
+//         toate butoanele — acolo decide serverul.
+//         [PICĂ: `readOnly` ignorat; `isFounderVisit` doar pe `founderViewId`]
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { Reservation } from '../../hooks/useReservations'
@@ -188,5 +194,50 @@ describe('WaiterPage — rezervare la telefon / walk-in', () => {
     expect(retry).toBeDefined()
     fireEvent.click(retry!)
     expect(h.reloadModules).toHaveBeenCalledTimes(1)
+  })
+
+  const READ_ONLY = 'În modul fondator, rezervările sunt doar pentru citire.'
+  const WRITE_BUTTONS = ['Walk-in', 'Rezervare la telefon', 'Așezat', 'No-show', 'Alocă masa', 'Finalizează']
+
+  async function renderVisit(ctx: { activeRole: string; founderViewId: string | null }) {
+    h.modules.reservations = true
+    h.useRestaurantCtx.mockReturnValue({
+      activeId: 'r1',
+      activeName: 'Bistro',
+      memberships: [],
+      setActive: vi.fn(),
+      ...ctx,
+    })
+    h.useReservations.mockReturnValue({
+      reservations: [
+        resv({ id: 'a', customer_name: 'Ana' }),
+        resv({ id: 'b', customer_name: 'Ion', status: 'seated' }),
+      ],
+      updateStatus: vi.fn(),
+      seat: vi.fn(),
+      refetch: vi.fn(),
+    })
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (2)' }))
+    expect(screen.getByText('Ana')).toBeInTheDocument()
+    expect(screen.getByText('Ion')).toBeInTheDocument()
+    return container
+  }
+
+  it('WSR5 vizita fondatorului: rezervările sunt doar pentru citire', async () => {
+    const container = await renderVisit({ activeRole: 'manager', founderViewId: 'r1' })
+    expect(screen.getAllByText(READ_ONLY)).toHaveLength(1)
+    for (const n of WRITE_BUTTONS) expect(screen.queryAllByRole('button', { name: n }), n).toHaveLength(0)
+    expect(container.querySelectorAll('[data-reservation-id] select')).toHaveLength(0)
+  })
+
+  it.each([
+    ['manager real', { activeRole: 'manager', founderViewId: null }],
+    ['rol necunoscut', { activeRole: 'partner', founderViewId: 'r1' }],
+  ])('WSR5 control (%s): toate butoanele', async (_name, ctx) => {
+    const container = await renderVisit(ctx)
+    expect(screen.queryByText(READ_ONLY)).toBeNull()
+    for (const n of WRITE_BUTTONS) expect(screen.queryAllByRole('button', { name: n }), n).not.toHaveLength(0)
+    expect(container.querySelectorAll('[data-reservation-id] select')).toHaveLength(2)
   })
 })

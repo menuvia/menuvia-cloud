@@ -5,10 +5,15 @@
 //    DB (meniu + mese/QR) — un tab nou adăugat în listă fără politică în DB ar
 //    reface exact interfața de manager goală și plină de erori;
 //  - rolul „partner" se alege din my_role(): non-null = fondator (manager
-//    virtual), null = partener; pe eroare de RPC cădem pe „partner" (fail-closed).
+//    virtual), null = partener; pe eroare de RPC cădem pe „partner" (fail-closed);
+//  - `isFounderVisit` (rezervări read-only, mig 339): DOAR vizita confirmată a
+//    fondatorului; necunoscutul și membership-ul real păstrează butoanele.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   PARTNER_TAB_IDS,
+  isFounderVisit,
   isPartnerTab,
   resolveVisitRole,
   describePartnerState,
@@ -70,6 +75,34 @@ describe('resolveVisitRole', () => {
   it('eroare de RPC (necunoscut) → partner, fail-closed pe UI', () => {
     expect(resolveVisitRole('manager', true)).toBe('partner')
     expect(resolveVisitRole(null, true)).toBe('partner')
+  })
+})
+
+describe('isFounderVisit', () => {
+  it('vizita fondatorului pe restaurantul activ → true', () => {
+    expect(isFounderVisit({ founderViewId: 'r1', activeId: 'r1', activeRole: 'manager' })).toBe(true)
+  })
+
+  it('membership real (fără vizită) → false, inclusiv pentru manager', () => {
+    expect(isFounderVisit({ founderViewId: null, activeId: 'r1', activeRole: 'manager' })).toBe(false)
+    expect(isFounderVisit({ founderViewId: null, activeId: 'r1', activeRole: 'owner' })).toBe(false)
+    // vizitează r2, dar lucrează pe r1, unde e membru
+    expect(isFounderVisit({ founderViewId: 'r2', activeId: 'r1', activeRole: 'manager' })).toBe(false)
+  })
+
+  it('necunoscut (rol necitit, partener, nimic încărcat) → false: serverul decide', () => {
+    expect(isFounderVisit({ founderViewId: 'r1', activeId: 'r1', activeRole: 'partner' })).toBe(false)
+    expect(isFounderVisit({ founderViewId: 'r1', activeId: 'r1', activeRole: null })).toBe(false)
+    expect(isFounderVisit({ founderViewId: null, activeId: null, activeRole: null })).toBe(false)
+  })
+
+  // Clichet STRUCTURAL (randarea panoului cere zeci de mock-uri, tiparul TMK1):
+  // fila Rezervări primește `readOnly` din aceeași regulă ca ecranul ospătarului.
+  it('DashboardPage dă filei Rezervări readOnly={isFounderVisit(…)}', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/pages/DashboardPage.tsx'), 'utf8')
+    const elements = src.match(/<ReservationsTab\b[^>]*\/>/g) ?? []
+    expect(elements).toHaveLength(1)
+    expect(elements[0]).toMatch(/\breadOnly=\{isFounderVisit\(\{ founderViewId, activeId, activeRole \}\)\}/)
   })
 })
 

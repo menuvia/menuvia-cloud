@@ -90,6 +90,8 @@ const ro = {
   status_resv_cancelled: 'Anulată',
   status_resv_no_show: 'No-show',
   status_resv_expired: 'Expirată',
+  // Vizita fondatorului pe ecranul ospătarului și în fila Rezervări (mig 339).
+  resv_readOnly: 'În modul fondator, rezervările sunt doar pentru citire.',
   items_count: { one: '{n} produs', few: '{n} produse', other: '{n} de produse' },
 }
 

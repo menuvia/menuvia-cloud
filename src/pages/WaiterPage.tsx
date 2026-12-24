@@ -6,6 +6,7 @@
 import { lazy, Suspense, useState, useEffect, useRef, useMemo, useCallback, useId } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useRestaurantCtx } from '../contexts/RestaurantContext'
+import { isFounderVisit } from '../lib/partnerAccess'
 import { SignOutButton } from '../components/SignOutButton'
 import { UiLanguageSelect } from '../components/UiLanguageSelect'
 import { useOrders } from '../hooks/useOrders'
@@ -182,6 +183,7 @@ export default function WaiterPage() {
     memberships,
     setActive,
     activeRestaurant,
+    founderViewId,
   } = useRestaurantCtx()
   const isAdminRole = activeRole === 'owner' || activeRole === 'manager'
   // Fusul OPERAȚIONAL al localului (lotul G2c): orele rezervărilor, ale
@@ -472,6 +474,12 @@ export default function WaiterPage() {
   // `loadError` ≠ modul OFF: o citire eșuată ar ascunde tăcut butoanele, deci
   // o arătăm separat, cu Reîncearcă (tiparul tristate, recenzie pe #434).
   const reservationsModuleOn = restaurantModules.isEnabled('reservations')
+  // Fondatorul în vizită vede rezervările, dar serverul îi refuză orice scriere.
+  const reservationsReadOnly = isFounderVisit({
+    founderViewId,
+    activeId: restaurantId,
+    activeRole,
+  })
   const [addReservationSource, setAddReservationSource] = useState<StaffReservationSource | null>(null)
 
   // Acțiunile pe rezervări (lotul C2b). „Așezat” și „Finalizează” scot cardul
@@ -1641,6 +1649,7 @@ export default function WaiterPage() {
             pornit secțiunea apare și goală: de aici se adaugă una (C2e). */}
         {(activeReservations.length > 0 || reservationsModuleOn) && (
           <WaiterReservationsSection
+            readOnly={reservationsReadOnly}
             onAdd={reservationsModuleOn ? setAddReservationSource : undefined}
             reservations={activeReservations}
             tables={tables}
@@ -1855,6 +1864,8 @@ interface SeatTable {
 type TakenTables = Record<string, readonly string[]>
 
 interface WaiterReservationsSectionProps {
+  /** Vizita fondatorului: lista rămâne, controalele de scriere dispar. */
+  readOnly: boolean
   /** Deschide foaia de adăugare (telefon / walk-in, lotul C2e); absent = modulul
    *  de rezervări e oprit sau starea lui e necunoscută. */
   onAdd?: (source: StaffReservationSource) => void
@@ -1876,6 +1887,7 @@ interface WaiterReservationsSectionProps {
 }
 
 function WaiterReservationsSection({
+  readOnly,
   onAdd,
   reservations,
   tables,
@@ -1960,7 +1972,10 @@ function WaiterReservationsSection({
           </Button>
         )}
       </div>
-      {onAdd && (
+      {readOnly && (
+        <div style={{ fontSize: 13, color: D.t2, marginBottom: 12 }}>{tc.t('resv_readOnly')}</div>
+      )}
+      {onAdd && !readOnly && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
           <Button variant="secondary" size="sm" onClick={() => onAdd('walk_in')}>
             {tw.t('resv_addWalkIn')}
@@ -2068,7 +2083,8 @@ function WaiterReservationsSection({
                   {tw.t('resv_special', { text: r.special_requests })}
                 </div>
               )}
-              {canPickTable(r) &&
+              {!readOnly &&
+                canPickTable(r) &&
                 (() => {
                   // O singură sursă de adevăr pentru pickul de masă:
                   // pickul manual al ospătarului, fallback la masa pre-alocată.
@@ -2141,7 +2157,7 @@ function WaiterReservationsSection({
                     </div>
                   )
                 })()}
-              {r.status === 'seated' && (
+              {!readOnly && r.status === 'seated' && (
                 <Button
                   variant="secondary"
                   size="sm"
