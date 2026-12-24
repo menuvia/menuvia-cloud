@@ -48,10 +48,11 @@ export function resolveVisitRole(
  * Vizita FONDATORULUI pe un restaurant unde nu are apartenență reală, în care
  * rezervările sunt read-only (decizie de fondator, mig 339: politicile și
  * RPC-urile de scriere cer membership REAL, deci fiecare buton ar fi refuzat).
- * `founderViewId` e nenul doar pe un membership injectat de RestaurantContext,
- * deci un fondator care e și membru real păstrează tot. Doar rolul `manager`
- * (= `my_role` a confirmat fondatorul) contează: „partner” acoperă și o eroare
- * a RPC-ului, adică necunoscut — acolo butoanele rămân, serverul decide.
+ * `founderViewId` numește membership-ul injectat de RestaurantContext, cât e în
+ * listă (și după o comutare dus-întors), deci un fondator care e și membru real
+ * păstrează tot. Doar rolul `manager` (= `my_role` a confirmat fondatorul)
+ * contează: „partner” acoperă și o eroare a RPC-ului, adică necunoscut — acolo
+ * butoanele rămân, serverul decide.
  */
 export function isFounderVisit(v: {
   founderViewId: string | null

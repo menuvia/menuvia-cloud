@@ -1,7 +1,13 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
-import { getFounderView, clearFounderView } from '../lib/founder'
+import {
+  getFounderView,
+  getFounderViewOrigin,
+  clearFounderView,
+  storeFounderView,
+  type FounderViewOrigin,
+} from '../lib/founder'
 import { resolveVisitRole, type UiRole } from '../lib/partnerAccess'
 import { defaultActiveRestaurantId } from '../lib/roleRouting'
 import {
@@ -34,7 +40,9 @@ interface RestaurantCtxValue {
   // Consumatorii (ProtectedRoute) trebuie să arate „reîncearcă", nu „n-ai drept".
   error: boolean
   // Id-ul restaurantului vizitat în „mod fondator/partener" (nu e membership
-  // real al userului) — null în folosirea normală. DashboardPage arată banner.
+  // real al userului) — null în folosirea normală. Numește RÂNDUL injectat, deci
+  // trăiește exact cât el în `memberships`, și după ce omul comută pe alt
+  // restaurant: „sunt în vizită ACUM” se scrie `founderViewId === activeId`.
   founderViewId: string | null
   // Recitește membership-urile FĂRĂ să treacă prin `loading` (care ar demonta
   // panoul): după „Adaugă o locație" (lotul A), noul restaurant trebuie să
@@ -56,6 +64,12 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [founderViewId, setFounderViewId] = useState<string | null>(null)
+  // Originea vizitei ('founder' | 'afiliat'): comutarea pe alt restaurant șterge
+  // cheile din localStorage, iar întoarcerea le rescrie cu aceeași origine.
+  const visitOriginRef = useRef<FounderViewOrigin | null>(null)
+  // Restaurantul activ ACUM, pentru răspunsul (asincron) al `reloadMemberships`.
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = activeId
   // Id-ul userului pentru care s-au încărcat membership-urile curente. La o
   // schimbare DIRECTĂ de identitate (A→B fără null intermediar — magic-link /
   // OAuth callback), golim state-ul ÎNAINTE de fetch: altfel, dacă fetch-ul lui
@@ -183,6 +197,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
           // Are membership real pe restaurantul cerut — nu e impersonare.
           clearFounderView()
         }
+        visitOriginRef.current = fvActive ? getFounderViewOrigin(user!.id) : null
         setFounderViewId(fvActive)
         setMemberships(rows)
 
@@ -212,20 +227,30 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }
   }, [user, authLoading])
 
-  const setActive = useCallback((id: string) => {
-    setActiveIdState(id)
-    localStorage.setItem(STORAGE_KEY, id)
-    // Alegerea manuală a unui restaurant încheie vizita de fondator/partener.
-    // Fără asta cheia rămânea și, la următorul reload, `fvActive` avea prioritate
-    // în selecție (vezi mai jos) → userul era readus pe restaurantul vizitat,
-    // deși tocmai comutase în altă parte.
-    clearFounderView()
-    setFounderViewId(null)
-  }, [])
-
-  // Doar membership-urile REALE se recitesc; cel sintetic al vizitei de
-  // fondator/partener (dacă există) rămâne în listă, neatins.
   const userId = user?.id ?? null
+  const setActive = useCallback(
+    (id: string) => {
+      setActiveIdState(id)
+      localStorage.setItem(STORAGE_KEY, id)
+      // Întoarcerea pe restaurantul vizitat (rândul injectat e încă în listă):
+      // vizita se reia, cu tot cu chei. `founderViewId` rămâne legat de rând:
+      // golit la comutare, rândul rămânea „manager”, iar fondatorul revenit pe
+      // el arăta ca un membru real — controale refuzate de server, fără banner.
+      if (id === founderViewId && userId) {
+        storeFounderView(id, visitOriginRef.current, userId)
+        return
+      }
+      // Alegerea altui restaurant încheie vizita: fără asta cheia rămânea și, la
+      // următorul reload, `fvActive` avea prioritate în selecție (mai sus) →
+      // userul era readus pe restaurantul vizitat, deși tocmai comutase.
+      clearFounderView()
+    },
+    [founderViewId, userId],
+  )
+
+  // Doar membership-urile REALE se recitesc. Cel sintetic al vizitei rămâne
+  // doar cât e ACTIV: după comutare cheia vizitei nu mai există, deci lista de
+  // restaurante recitită odată cu asta (useRestaurants) nu-l mai conține.
   const reloadMemberships = useCallback(async (): Promise<RestaurantMembership[] | null> => {
     if (!userId) return null
     const { data, error: memErr } = await supabase
@@ -240,13 +265,12 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       return null
     }
     const rows = mapMembershipRows(data)
-    setMemberships((prev) => {
-      const realIds = new Set(rows.map((r) => r.restaurant_id))
-      const synthetic = prev.filter(
-        (m) => m.restaurant_id === founderViewId && !realIds.has(m.restaurant_id),
-      )
-      return [...rows, ...synthetic]
-    })
+    const visitId =
+      founderViewId === activeIdRef.current && !rows.some((r) => r.restaurant_id === founderViewId)
+        ? founderViewId
+        : null
+    setFounderViewId(visitId)
+    setMemberships((prev) => [...rows, ...prev.filter((m) => m.restaurant_id === visitId)])
     return rows
   }, [userId, founderViewId])
 
