@@ -96,6 +96,8 @@ const fr: Translation<typeof ro> = {
   resv_assignTable: 'Attribuer la table',
   resv_err_assignTable:
     'La table n’a pas pu être attribuée : le groupe a déjà une table, la réservation est terminée ou le serveur n’a pas la dernière mise à jour. Rechargez la page.',
+  resv_intervalOver:
+    'Le créneau de cette réservation est terminé : elle ne peut plus retenir de table. Terminez-la et ajoutez le client à nouveau, avec une table.',
 
   section_calls: 'Appels serveur',
   section_open: 'Toutes les commandes ouvertes',

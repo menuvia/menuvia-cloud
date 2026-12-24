@@ -86,6 +86,8 @@ const en: Translation<typeof ro> = {
   resv_assignTable: 'Assign table',
   resv_err_assignTable:
     'The table couldn’t be assigned: the party already has a table, the reservation has ended, or the server doesn’t have the latest update. Reload the page.',
+  resv_intervalOver:
+    'This reservation’s time slot has ended, so it can’t hold a table any more. Complete it and add the guest again, with a table.',
 
   section_calls: 'Waiter calls',
   section_open: 'All open orders',

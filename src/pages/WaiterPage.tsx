@@ -24,6 +24,7 @@ import { useRestaurantModules } from '../hooks/useRestaurantModules'
 import { isDialablePhone, isNoPhone, type StaffReservationSource } from '../lib/staffReservation'
 import {
   canPickTable,
+  isAssignmentOver,
   isSeatedWithoutTable,
   mergeSeatConflictRows,
   seatConflictWindow,
@@ -527,6 +528,7 @@ export default function WaiterPage() {
             hints: {
               table_unavailable: tw.t('resv_err_tableTaken'),
               table_invalid: tw.t('resv_err_tableInvalid'),
+              reservation_ended: tw.t('resv_intervalOver'),
               ...notSeatable,
             },
           }),
@@ -2083,8 +2085,16 @@ function WaiterReservationsSection({
                   {tw.t('resv_special', { text: r.special_requests })}
                 </div>
               )}
+              {/* Intervalul încheiat: în locul selectorului, ce are de făcut
+                  ospătarul (serverul ar refuza masa, mig 344). */}
+              {!readOnly && isAssignmentOver(r, nowMs) && (
+                <div style={{ fontSize: 12, color: D.t2, marginBottom: 8 }}>
+                  {tw.t('resv_intervalOver')}
+                </div>
+              )}
               {!readOnly &&
                 canPickTable(r) &&
+                !isAssignmentOver(r, nowMs) &&
                 (() => {
                   // O singură sursă de adevăr pentru pickul de masă:
                   // pickul manual al ospătarului, fallback la masa pre-alocată.

@@ -1,6 +1,6 @@
 -- tests/sql/auto/344_seat_party_without_table.sql
 -- =============================================================================
--- SR44-1…SR44-9 — clichetul PERMANENT al mig 344: un grup deja așezat FĂRĂ masă
+-- SR44-1…SR44-10 — clichetul PERMANENT al mig 344: un grup deja așezat FĂRĂ masă
 -- (walk-in „fără masă”, 340) primește o masă prin `seat_reservation`, cu exact
 -- aceleași gărzi ca o rezervare nesosită. Catalogul (o semnătură, DEFINER,
 -- grant-uri) îl ține SR9 din suita 343, pe starea finală a lanțului.
@@ -38,6 +38,11 @@
 --           fără primul, doi ospătari care aleg simultan mese diferite primesc
 --           amândoi `ok`, iar masa primului e suprascrisă tăcut (verificat cu două
 --           sesiuni). [PICĂ: oricare lacăt scos sau rămas doar într-un comentariu]
+--   SR44-10 intervalul grupului așezat fără masă s-a încheiat → `reservation_ended`,
+--           rândul neatins: panoul și suprapunerile se opresc la `ends_at`, deci
+--           masa ar fi rămas „liberă”. Control: cu intervalul în curs primește
+--           masa; o rezervare NESOSITĂ peste interval se așază ca în 343.
+--           [PICĂ: fără verificarea pe `ends_at`; verificarea pusă pe orice stare]
 -- =============================================================================
 
 begin;
@@ -321,6 +326,30 @@ begin
   if v_overlap = 0 or v_lock > v_overlap then
     raise exception 'SR44-9: lacătul nu e înaintea verificării de suprapunere (% / %)', v_lock, v_overlap; end if;
   raise notice 'SR44-9 PASS: rândul și restaurantul sunt blocate înainte de verificare';
+end $$;
+
+-- ── SR44-10: intervalul încheiat ────────────────────────────────────────────
+-- `resv` numără minutele de la ora fixă de MÂINE; −1440 e începutul orei curente.
+do $$
+declare v_over uuid; v_live uuid; v_late uuid; v_err text;
+begin
+  v_over := pg_temp.resv('b40', 'seated', null, -1530, -1440);
+  v_err := pg_temp.seat('a2', v_over, pg_temp.tid('c2'));
+  if v_err is distinct from 'reservation_ended' then
+    raise exception 'SR44-10: intervalul încheiat trebuia refuzat, a dat %', v_err; end if;
+  if pg_temp.st(v_over) is distinct from 'seated@-' then
+    raise exception 'SR44-10: rândul refuzat s-a schimbat: %', pg_temp.st(v_over); end if;
+
+  v_live := pg_temp.resv('b41', 'seated', null, -1500, -1320);
+  v_err := pg_temp.seat('a2', v_live, pg_temp.tid('c2'));
+  if v_err is not null or pg_temp.st(v_live) is distinct from 'seated@c2' then
+    raise exception 'SR44-10: intervalul în curs trebuia acceptat: % / %', v_err, pg_temp.st(v_live); end if;
+
+  v_late := pg_temp.resv('b42', 'confirmed', null, -1530, -1440);
+  v_err := pg_temp.seat('a2', v_late, pg_temp.tid('c3'));
+  if v_err is not null or pg_temp.st(v_late) is distinct from 'seated@c3' then
+    raise exception 'SR44-10: clientul întârziat trebuia așezat ca în 343: % / %', v_err, pg_temp.st(v_late); end if;
+  raise notice 'SR44-10 PASS: un interval încheiat nu mai primește masă';
 end $$;
 
 rollback;

@@ -18,6 +18,11 @@
 //   WST4 bază fără mig 344: refuzul `reservation_not_seatable` pe un astfel de
 //        grup are mesajul lui, iar selectorul rămâne; pe o rezervare nesosită
 //        mesajul de dinainte. [PICĂ: același text pe ambele]
+//   WST5 grupul așezat fără masă cu intervalul ÎNCHEIAT nu mai primește
+//        selector, ci indicația „Finalizeaz-o și adaugă clientul din nou”;
+//        „Finalizează” rămâne. Dacă intervalul se încheie între randare și tap,
+//        refuzul `reservation_ended` arată același text.
+//        [PICĂ: `isAssignmentOver` scos din card; hint-ul scos din toast]
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import type { Order, WaiterCall } from '../../lib/orders'
@@ -306,6 +311,47 @@ describe('WaiterPage — masa aleasă la „Așezat” (mig 343)', () => {
       ),
     )
     expect(within(w).getByRole('button', { name: 'Alocă masa' })).toBeInTheDocument()
+  })
+
+  const OVER =
+    'Intervalul rezervării s-a încheiat, deci nu mai poate ține o masă. Finalizeaz-o și adaugă clientul din nou, cu masă.'
+
+  it('WST5 intervalul încheiat: indicație în locul selectorului', async () => {
+    setOrders([])
+    setReservations([
+      resvAt('W', 'seated', -120, 0, { source: 'walk_in' }),
+      // control: același fel de grup, cu un minut rămas
+      resvAt('V', 'seated', -89, 1, { source: 'walk_in' }),
+    ])
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (2)' }))
+    const w = card(container, 'data-reservation-id', 'W')
+    expect(within(w).getByText(OVER)).toBeInTheDocument()
+    expect(within(w).queryByRole('combobox')).toBeNull()
+    expect(within(w).queryByRole('button', { name: 'Alocă masa' })).toBeNull()
+    expect(within(w).getByRole('button', { name: 'Finalizează' })).toBeInTheDocument()
+    const v = card(container, 'data-reservation-id', 'V')
+    expect(within(v).queryByText(OVER)).toBeNull()
+    expect(within(v).getByRole('combobox', { name: 'Masa pentru Client V' })).toBeInTheDocument()
+  })
+
+  it('WST5 refuzul reservation_ended → același text', async () => {
+    setOrders([])
+    const { seat } = setReservations([resvAt('W', 'seated', -89, 1, { source: 'walk_in' })])
+    seat.mockRejectedValue(
+      Object.assign(new Error('Intervalul rezervării s-a încheiat'), {
+        hint: 'reservation_ended',
+        code: 'P0001',
+      }),
+    )
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (1)' }))
+    const w = card(container, 'data-reservation-id', 'W')
+    const select = within(w).getByRole('combobox', { name: 'Masa pentru Client W' })
+    await within(select).findByRole('option', { name: '3 (4)' })
+    fireEvent.change(select, { target: { value: 't3' } })
+    fireEvent.click(within(w).getByRole('button', { name: 'Alocă masa' }))
+    await vi.waitFor(() => expect(h.toast.error).toHaveBeenCalledWith(OVER))
   })
 
   it('WST4 control: pe o rezervare nesosită rămâne mesajul de dinainte', async () => {

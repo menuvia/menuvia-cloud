@@ -7,7 +7,7 @@
 -- (`reservation_not_seatable`), iar cu `table_id` NULL grupul nu apare în nicio
 -- verificare de suprapunere — masa pe care stă se putea aloca altcuiva.
 --
--- Ce face: recreează `seat_reservation` (343 → 344) din definiția VIE, cu DOUĂ
+-- Ce face: recreează `seat_reservation` (343 → 344) din definiția VIE, cu TREI
 -- diferențe, restul literă cu literă:
 --   1. stările admise: `pending`, `confirmed` SAU `seated` cu `table_id` NULL.
 --      `seated` cu ALTĂ masă rămâne refuzat (mutarea după așezare nu face parte
@@ -16,6 +16,14 @@
 --   2. retrimiterea idempotentă compară cu `=`, nu cu `is not distinct from`:
 --      `(seated, NULL)` + masă NULL întorcea `{ok, already}` fără nicio masă
 --      alocată; acum cade pe `table_invalid`, ca orice cerere fără masă.
+--   3. un grup așezat fără masă al cărui interval s-a ÎNCHEIAT (`ends_at` trecut;
+--      implicit 90 de minute) e refuzat cu hint `reservation_ended`. Panoul
+--      „Stadiu mese” și verificările de suprapunere se opresc la `ends_at`, deci
+--      alocarea ar fi răspuns „ok” pe o masă care rămâne liberă pentru toți
+--      ceilalți. Intervalul NU se prelungește singur: ar bloca masa pentru
+--      altcineva fără ca cineva să fi cerut-o. Drumul ospătarului: „Finalizează”
+--      și un walk-in nou, cu masă. O rezervare NESOSITĂ întârziată peste
+--      interval se poate așeza ca în 343 (altfel ar rămâne no-show).
 -- Toate gărzile rămân: rol + apartenență REALĂ (fondatorul e read-only), rând
 -- blocat, lacătul per restaurant, masa localului și activă, suprapunerea cu
 -- predicatul EXCLUDE-ului 121/289, backstop pe `exclusion_violation`.
@@ -32,7 +40,7 @@
 -- Ordinea de deploy e liberă: un client nou pe o bază fără 344 primește
 -- `reservation_not_seatable` și arată un mesaj propriu, iar rândul revine.
 --
--- Teste: tests/sql/auto/344_seat_party_without_table.sql (SR44-1…SR44-7, sub
+-- Teste: tests/sql/auto/344_seat_party_without_table.sql (SR44-1…SR44-10, sub
 -- rolul REAL `authenticated`); SR1–SR10 (343) rămân neschimbate și verzi.
 
 begin;
@@ -92,6 +100,13 @@ begin
           or (v_res.status = 'seated' and v_res.table_id is null)) then
     raise exception 'Rezervarea nu mai poate fi marcată ca așezată'
       using errcode = 'P0001', hint = 'reservation_not_seatable';
+  end if;
+
+  -- Mig 344: aici `seated` înseamnă grup fără masă. Cu intervalul încheiat, masa
+  -- alocată ar rămâne „liberă” pe panou și în verificările de suprapunere.
+  if v_res.status = 'seated' and v_res.ends_at <= now() then
+    raise exception 'Intervalul rezervării s-a încheiat'
+      using errcode = 'P0001', hint = 'reservation_ended';
   end if;
 
   if p_table_id is null or not exists (
@@ -158,6 +173,7 @@ begin
   -- Starea nouă + fiecare gardă din 343.
   foreach v_part in array array[
     $q$v_res.status = 'seated' and v_res.table_id is null$q$,
+    $q$v_res.status = 'seated' and v_res.ends_at <= now()$q$,
     'for update',
     'public.is_member(v_res.restaurant_id)',
     'r.owner_id = auth.uid()',

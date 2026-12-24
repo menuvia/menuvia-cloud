@@ -90,6 +90,8 @@ const de: Translation<typeof ro> = {
   resv_assignTable: 'Tisch zuweisen',
   resv_err_assignTable:
     'Der Tisch konnte nicht zugewiesen werden: Die Gruppe hat bereits einen Tisch, die Reservierung ist beendet oder dem Server fehlt das letzte Update. Laden Sie die Seite neu.',
+  resv_intervalOver:
+    'Das Zeitfenster dieser Reservierung ist abgelaufen, sie kann keinen Tisch mehr halten. Schließen Sie sie ab und fügen Sie den Gast mit Tisch neu hinzu.',
 
   section_calls: 'Service-Rufe',
   section_open: 'Alle offenen Bestellungen',

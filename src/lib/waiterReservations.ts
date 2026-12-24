@@ -55,6 +55,19 @@ export function isSeatedWithoutTable(r: {
   return r.status === 'seated' && r.table_id === null
 }
 
+/**
+ * Grup așezat fără masă al cărui interval s-a încheiat: serverul refuză masa
+ * (`reservation_ended`, mig 344), fiindcă panoul „Stadiu mese” și suprapunerile
+ * se opresc la `ends_at` — masa ar părea alocată aici și liberă acolo.
+ */
+export function isAssignmentOver(
+  r: { status: ReservationStatus; table_id: string | null; ends_at: string },
+  nowMs: number,
+): boolean {
+  const end = Date.parse(r.ends_at)
+  return isSeatedWithoutTable(r) && Number.isFinite(end) && end <= nowMs
+}
+
 /** Rezervările care primesc selectorul de masă: nesosite sau așezate fără masă. */
 export function canPickTable(r: { status: ReservationStatus; table_id: string | null }): boolean {
   return isUnarrived(r.status) || isSeatedWithoutTable(r)

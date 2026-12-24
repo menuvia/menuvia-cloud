@@ -129,6 +129,8 @@ const ro = {
   resv_assignTable: 'Alocă masa',
   resv_err_assignTable:
     'Masa nu a putut fi alocată: grupul are deja o masă, rezervarea s-a încheiat sau serverul nu are ultima actualizare. Reîncarcă pagina.',
+  resv_intervalOver:
+    'Intervalul rezervării s-a încheiat, deci nu mai poate ține o masă. Finalizeaz-o și adaugă clientul din nou, cu masă.',
 
   // ── Secțiunile listei ──
   section_calls: 'Apeluri ospătar',
