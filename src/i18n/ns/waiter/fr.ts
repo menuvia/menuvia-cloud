@@ -93,6 +93,11 @@ const fr: Translation<typeof ro> = {
   resv_err_tableTaken: 'Cette table est occupée par une autre réservation sur le même créneau. Choisissez une autre table.',
   resv_err_tableInvalid: 'Cette table n’existe plus ou n’est pas active. Rechargez la liste des tables.',
   resv_err_notSeatable: 'Cette réservation ne peut plus être marquée comme installée (annulée ou terminée).',
+  resv_assignTable: 'Attribuer la table',
+  resv_err_assignTable:
+    'La table n’a pas pu être attribuée : le groupe a déjà une table, la réservation est terminée ou le serveur n’a pas la dernière mise à jour. Rechargez la page.',
+  resv_intervalOver:
+    'Le créneau de cette réservation est terminé : elle ne peut plus retenir de table. Terminez-la et ajoutez le client à nouveau, avec une table.',
 
   section_calls: 'Appels serveur',
   section_open: 'Toutes les commandes ouvertes',

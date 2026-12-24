@@ -32,7 +32,12 @@ const FOCUSABLE =
 const trapStack: HTMLElement[] = []
 
 function focusables(container: HTMLElement): HTMLElement[] {
-  const all = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE))
+  // `:disabled`, nu doar atributul propriu din selector: un control dintr-un
+  // `<fieldset disabled>` nu are atributul, dar nu primește focus. Rămas ultimul
+  // din listă, Tab-ul nu se mai întorcea la primul și ieșea din dialog.
+  const all = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => !el.matches(':disabled'),
+  )
   // getClientRects, nu offsetParent: sheet-urile sunt position:fixed, iar
   // offsetParent e null pe ele — ar goli lista degeaba.
   const visible = all.filter((el) => el.getClientRects().length > 0)

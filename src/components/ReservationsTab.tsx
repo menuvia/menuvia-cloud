@@ -94,9 +94,16 @@ interface Props {
   // în DashboardPage: zilele listei, antetele și orele se judecă în el —
   // aceeași zi în care serverul a validat rezervarea (mig 298). Implicit București.
   timeZone?: string
+  // Vizita fondatorului (`isFounderVisit`): lista și setările se văd, dar
+  // controalele de scriere dispar — serverul le-ar refuza pe toate (mig 339).
+  readOnly?: boolean
 }
 
-export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTAURANT_TZ }: Props) {
+export default function ReservationsTab({
+  restaurantId,
+  timeZone = DEFAULT_RESTAURANT_TZ,
+  readOnly = false,
+}: Props) {
   // Sus, înaintea oricărui return: ambele namespace-uri ale filei, ca nicio
   // subcomponentă montată mai târziu să nu suspende fila.
   const rv = useT(reservationsNs)
@@ -213,10 +220,14 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
           {reservationCountT(rv, 'count_inRange', filtered.length)}
         </div>
         {/* Rezervare la telefon / walk-in introdusă de personal (lotul C2e). */}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <AddButton onClick={() => setAddSource('phone')}>{rv.t('add_phone')}</AddButton>
-          <AddButton onClick={() => setAddSource('walk_in')}>{rv.t('add_walkIn')}</AddButton>
-        </div>
+        {readOnly ? (
+          <div style={{ fontSize: 13, color: D.t2 }}>{tc.t('resv_readOnly')}</div>
+        ) : (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <AddButton onClick={() => setAddSource('phone')}>{rv.t('add_phone')}</AddButton>
+            <AddButton onClick={() => setAddSource('walk_in')}>{rv.t('add_walkIn')}</AddButton>
+          </div>
+        )}
       </div>
 
       {addSource && (
@@ -282,6 +293,7 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
                   noShowCount={0}
                   showDate
                   timeZone={timeZone}
+                  readOnly={readOnly}
                   onConfirm={() => handleStaleStatus(r.id, 'confirmed', rv.t('done_confirmed'))}
                   onSeated={() => handleStaleStatus(r.id, 'seated', rv.t('done_seated'))}
                   onCancel={() => handleStaleStatus(r.id, 'cancelled', rv.t('done_cancelled'))}
@@ -453,6 +465,7 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
                       return k ? (noShowCounts[k] ?? 0) : 0
                     })()}
                     timeZone={timeZone}
+                    readOnly={readOnly}
                     onConfirm={() => handleStatus(r.id, 'confirmed', rv.t('done_confirmed'))}
                     onSeated={() => handleStatus(r.id, 'seated', rv.t('done_seated'))}
                     onCancel={() => handleStatus(r.id, 'cancelled', rv.t('done_cancelled'))}
@@ -466,7 +479,7 @@ export default function ReservationsTab({ restaurantId, timeZone = DEFAULT_RESTA
         </div>
       )}
 
-      <SettingsSection restaurantId={restaurantId} />
+      <SettingsSection restaurantId={restaurantId} readOnly={readOnly} />
     </div>
   )
 }
@@ -655,6 +668,8 @@ interface CardProps {
   showDate?: boolean
   /** Fusul operațional al localului — ora și ziua rezervării se afișează în el. */
   timeZone: string
+  /** Vizita fondatorului: cardul fără acțiuni. */
+  readOnly: boolean
   onConfirm: () => void
   onSeated: () => void
   onCancel: () => void
@@ -667,6 +682,7 @@ function ReservationCard({
   noShowCount,
   showDate = false,
   timeZone,
+  readOnly,
   onConfirm,
   onSeated,
   onCancel,
@@ -831,30 +847,32 @@ function ReservationCard({
           {rv.t('special', { text: r.special_requests })}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {r.status === 'pending' && (
-          <ActionButton onClick={onConfirm}>{rv.t('act_confirm')}</ActionButton>
-        )}
-        {(r.status === 'pending' || r.status === 'confirmed') && (
-          <ActionButton onClick={onSeated}>{rv.t('act_seat')}</ActionButton>
-        )}
-        {r.status === 'seated' && (
-          <ActionButton onClick={onComplete}>{rv.t('act_complete')}</ActionButton>
-        )}
-        {r.status === 'confirmed' && (
-          <ActionButton onClick={onNoShow} danger>
-            {rv.t('act_noShow')}
-          </ActionButton>
-        )}
-        {r.status !== 'cancelled' &&
-          r.status !== 'completed' &&
-          r.status !== 'no_show' &&
-          r.status !== 'expired' && (
-          <ActionButton onClick={onCancel} danger>
-            {rv.t('act_cancel')}
-          </ActionButton>
-        )}
-      </div>
+      {!readOnly && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {r.status === 'pending' && (
+            <ActionButton onClick={onConfirm}>{rv.t('act_confirm')}</ActionButton>
+          )}
+          {(r.status === 'pending' || r.status === 'confirmed') && (
+            <ActionButton onClick={onSeated}>{rv.t('act_seat')}</ActionButton>
+          )}
+          {r.status === 'seated' && (
+            <ActionButton onClick={onComplete}>{rv.t('act_complete')}</ActionButton>
+          )}
+          {r.status === 'confirmed' && (
+            <ActionButton onClick={onNoShow} danger>
+              {rv.t('act_noShow')}
+            </ActionButton>
+          )}
+          {r.status !== 'cancelled' &&
+            r.status !== 'completed' &&
+            r.status !== 'no_show' &&
+            r.status !== 'expired' && (
+            <ActionButton onClick={onCancel} danger>
+              {rv.t('act_cancel')}
+            </ActionButton>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -891,7 +909,7 @@ function ActionButton({
 }
 
 // ── Settings section (collapsible) ───────────────────────────
-function SettingsSection({ restaurantId }: { restaurantId: string }) {
+function SettingsSection({ restaurantId, readOnly }: { restaurantId: string; readOnly: boolean }) {
   // Sus, înaintea return-urilor timpurii (încărcare / eroare).
   const rv = useT(reservationsNs)
   const tc = useT(commonNs)
@@ -997,8 +1015,12 @@ function SettingsSection({ restaurantId }: { restaurantId: string }) {
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} color={D.t2} />
       </button>
       {open && (
-        <div
+        <fieldset
+          disabled={readOnly}
           style={{
+            border: 'none',
+            margin: 0,
+            minWidth: 0,
             padding: '0 16px 18px',
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
@@ -1113,28 +1135,30 @@ function SettingsSection({ restaurantId }: { restaurantId: string }) {
               {merged.auto_confirm ? rv.t('set_on') : rv.t('set_off')}
             </label>
           </SettingField>
-          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
-            <button
-              onClick={() => void onSave()}
-              disabled={saving || Object.keys(draft).length === 0}
-              style={{
-                padding: '10px 18px',
-                // Țintă tactilă ≥44px, ca restul butoanelor din tab.
-                minHeight: 44,
-                background: D.gold,
-                color: '#000',
-                border: 'none',
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: saving ? 'wait' : 'pointer',
-                opacity: Object.keys(draft).length === 0 ? 0.5 : 1,
-              }}
-            >
-              {saving ? rv.t('saving') : rv.t('save_settings')}
-            </button>
-          </div>
-        </div>
+          {!readOnly && (
+            <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => void onSave()}
+                disabled={saving || Object.keys(draft).length === 0}
+                style={{
+                  padding: '10px 18px',
+                  // Țintă tactilă ≥44px, ca restul butoanelor din tab.
+                  minHeight: 44,
+                  background: D.gold,
+                  color: '#000',
+                  border: 'none',
+                  borderRadius: 10,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: saving ? 'wait' : 'pointer',
+                  opacity: Object.keys(draft).length === 0 ? 0.5 : 1,
+                }}
+              >
+                {saving ? rv.t('saving') : rv.t('save_settings')}
+              </button>
+            </div>
+          )}
+        </fieldset>
       )}
     </div>
   )

@@ -9,6 +9,20 @@
 //        [PICĂ: `takenTables` necalculat / opțiunea neblocată]
 //   WST2 refuzul serverului `table_unavailable` → toast-ul ospătarului, nu
 //        textul brut al serverului. [PICĂ: `hints` scos din describeStaffError]
+//   WST3 un grup deja așezat FĂRĂ masă (walk-in „fără masă”, mig 344) are, sub
+//        „Toate”, selectorul existent și „Alocă masa” → `seat('W', 't3')`; fără
+//        „Așezat” și fără „No-show”, cu „Finalizează” rămas. Masa ocupată e
+//        dezactivată și pentru el. Control: grupul așezat LA o masă nu are
+//        selector. [PICĂ: selectorul doar pe nesosite; `takenTables` calculat
+//        doar pe nesosite (masa ocupată ar apărea liberă)]
+//   WST4 bază fără mig 344: refuzul `reservation_not_seatable` pe un astfel de
+//        grup are mesajul lui, iar selectorul rămâne; pe o rezervare nesosită
+//        mesajul de dinainte. [PICĂ: același text pe ambele]
+//   WST5 grupul așezat fără masă cu intervalul ÎNCHEIAT nu mai primește
+//        selector, ci indicația „Finalizeaz-o și adaugă clientul din nou”;
+//        „Finalizează” rămâne. Dacă intervalul se încheie între randare și tap,
+//        refuzul `reservation_ended` arată același text.
+//        [PICĂ: `isAssignmentOver` scos din card; hint-ul scos din toast]
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import type { Order, WaiterCall } from '../../lib/orders'
@@ -243,6 +257,120 @@ describe('WaiterPage — masa aleasă la „Așezat” (mig 343)', () => {
     await vi.waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledWith(
         'Masa aleasă e ocupată de altă rezervare în același interval. Alege altă masă.',
+      ),
+    )
+  })
+
+  it('WST3 grupul așezat fără masă primește o masă', async () => {
+    setOrders([])
+    const { seat } = setReservations([
+      resvAt('W', 'seated', -10, 80, { source: 'walk_in' }),
+      resvAt('B', 'seated', -30, 90, {
+        table_id: 't7',
+        table: { id: 't7', name: '7', seats: 2, zone: null },
+      }),
+    ])
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (2)' }))
+    const w = card(container, 'data-reservation-id', 'W')
+    const select = within(w).getByRole('combobox', { name: 'Masa pentru Client W' })
+    expect(await within(select).findByRole('option', { name: /^7 \(2\) · ocupată$/ })).toBeDisabled()
+    expect(within(w).queryByRole('button', { name: 'Așezat' })).toBeNull()
+    expect(within(w).queryByRole('button', { name: 'No-show' })).toBeNull()
+    expect(within(w).getByRole('button', { name: 'Finalizează' })).toBeInTheDocument()
+    const assign = within(w).getByRole('button', { name: 'Alocă masa' })
+    expect(assign).toBeDisabled()
+    fireEvent.change(select, { target: { value: 't3' } })
+    fireEvent.click(assign)
+    expect(seat).toHaveBeenCalledTimes(1)
+    expect(seat).toHaveBeenCalledWith('W', 't3')
+    // control: grupul așezat LA o masă nu se mută de aici
+    const b = card(container, 'data-reservation-id', 'B')
+    expect(within(b).queryByRole('combobox')).toBeNull()
+    expect(within(b).queryByRole('button', { name: 'Alocă masa' })).toBeNull()
+  })
+
+  it('WST4 reservation_not_seatable: mesaj propriu pentru grupul așezat fără masă', async () => {
+    setOrders([])
+    const refusal = Object.assign(new Error('Rezervarea nu mai poate fi marcată ca așezată'), {
+      hint: 'reservation_not_seatable',
+      code: 'P0001',
+    })
+    const { seat } = setReservations([resvAt('W', 'seated', -10, 80, { source: 'walk_in' })])
+    seat.mockRejectedValue(refusal)
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (1)' }))
+    const w = card(container, 'data-reservation-id', 'W')
+    const select = within(w).getByRole('combobox', { name: 'Masa pentru Client W' })
+    await within(select).findByRole('option', { name: '3 (4)' })
+    fireEvent.change(select, { target: { value: 't3' } })
+    fireEvent.click(within(w).getByRole('button', { name: 'Alocă masa' }))
+    await vi.waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        'Masa nu a putut fi alocată: grupul are deja o masă, rezervarea s-a încheiat sau serverul nu are ultima actualizare. Reîncarcă pagina.',
+      ),
+    )
+    expect(within(w).getByRole('button', { name: 'Alocă masa' })).toBeInTheDocument()
+  })
+
+  const OVER =
+    'Intervalul rezervării s-a încheiat, deci nu mai poate ține o masă. Finalizeaz-o și adaugă clientul din nou, cu masă.'
+
+  it('WST5 intervalul încheiat: indicație în locul selectorului', async () => {
+    setOrders([])
+    setReservations([
+      resvAt('W', 'seated', -120, 0, { source: 'walk_in' }),
+      // control: același fel de grup, cu un minut rămas
+      resvAt('V', 'seated', -89, 1, { source: 'walk_in' }),
+    ])
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (2)' }))
+    const w = card(container, 'data-reservation-id', 'W')
+    expect(within(w).getByText(OVER)).toBeInTheDocument()
+    expect(within(w).queryByRole('combobox')).toBeNull()
+    expect(within(w).queryByRole('button', { name: 'Alocă masa' })).toBeNull()
+    expect(within(w).getByRole('button', { name: 'Finalizează' })).toBeInTheDocument()
+    const v = card(container, 'data-reservation-id', 'V')
+    expect(within(v).queryByText(OVER)).toBeNull()
+    expect(within(v).getByRole('combobox', { name: 'Masa pentru Client V' })).toBeInTheDocument()
+  })
+
+  it('WST5 refuzul reservation_ended → același text', async () => {
+    setOrders([])
+    const { seat } = setReservations([resvAt('W', 'seated', -89, 1, { source: 'walk_in' })])
+    seat.mockRejectedValue(
+      Object.assign(new Error('Intervalul rezervării s-a încheiat'), {
+        hint: 'reservation_ended',
+        code: 'P0001',
+      }),
+    )
+    const { container } = render(<WaiterPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Toate (1)' }))
+    const w = card(container, 'data-reservation-id', 'W')
+    const select = within(w).getByRole('combobox', { name: 'Masa pentru Client W' })
+    await within(select).findByRole('option', { name: '3 (4)' })
+    fireEvent.change(select, { target: { value: 't3' } })
+    fireEvent.click(within(w).getByRole('button', { name: 'Alocă masa' }))
+    await vi.waitFor(() => expect(h.toast.error).toHaveBeenCalledWith(OVER))
+  })
+
+  it('WST4 control: pe o rezervare nesosită rămâne mesajul de dinainte', async () => {
+    setOrders([])
+    const { seat } = setReservations([resvAt('A', 'confirmed', 60, 180, { table_id: 't3' })])
+    seat.mockRejectedValue(
+      Object.assign(new Error('Rezervarea nu mai poate fi marcată ca așezată'), {
+        hint: 'reservation_not_seatable',
+        code: 'P0001',
+      }),
+    )
+    const { container } = render(<WaiterPage />)
+    await screen.findByText(/Rezervări azi/)
+    fireEvent.click(
+      within(card(container, 'data-reservation-id', 'A')).getByRole('button', { name: 'Așezat' }),
+    )
+    await vi.waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        'Rezervarea nu mai poate fi marcată ca așezată (a fost anulată sau încheiată).',
       ),
     )
   })

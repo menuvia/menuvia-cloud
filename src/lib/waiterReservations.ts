@@ -15,7 +15,8 @@
 //     janitoarele le scot singure (no-show automat după grație, mig 234;
 //     `expired` pentru pending, mig 289);
 //   - „Toate” arată și restul zilei plus rezervările așezate, care primesc
-//     „Finalizează”;
+//     „Finalizează” — iar cele așezate FĂRĂ masă, și selectorul de masă
+//     (walk-in „fără masă”, mig 344);
 //   - titlul spune ora următoarei rezervări care încă n-a început.
 // Pur, fără React: pagina îi dă ceasul (`nowMs`), testele îl fixează.
 // ─────────────────────────────────────────────────────────────
@@ -41,6 +42,35 @@ export interface WaiterReservationsView<R extends ReservationLike> {
 /** Ospătarul încă așteaptă clientul (rezervarea n-a fost așezată). */
 export function isUnarrived(status: ReservationStatus): boolean {
   return status === 'pending' || status === 'confirmed'
+}
+
+/**
+ * Grup deja așezat, dar FĂRĂ masă (walk-in „fără masă”, mig 340): ospătarul îi
+ * poate da una prin același `seat_reservation` (mig 344).
+ */
+export function isSeatedWithoutTable(r: {
+  status: ReservationStatus
+  table_id: string | null
+}): boolean {
+  return r.status === 'seated' && r.table_id === null
+}
+
+/**
+ * Grup așezat fără masă al cărui interval s-a încheiat: serverul refuză masa
+ * (`reservation_ended`, mig 344), fiindcă panoul „Stadiu mese” și suprapunerile
+ * se opresc la `ends_at` — masa ar părea alocată aici și liberă acolo.
+ */
+export function isAssignmentOver(
+  r: { status: ReservationStatus; table_id: string | null; ends_at: string },
+  nowMs: number,
+): boolean {
+  const end = Date.parse(r.ends_at)
+  return isSeatedWithoutTable(r) && Number.isFinite(end) && end <= nowMs
+}
+
+/** Rezervările care primesc selectorul de masă: nesosite sau așezate fără masă. */
+export function canPickTable(r: { status: ReservationStatus; table_id: string | null }): boolean {
+  return isUnarrived(r.status) || isSeatedWithoutTable(r)
 }
 
 /** Rezervare încă deschisă pe ecranul ospătarului: nesosită sau la masă. */
@@ -114,10 +144,11 @@ export function takenTablesFor<R extends SeatConflictLike>(target: R, all: reado
 }
 
 /**
- * Fereastra în care trebuie căutate conflictele pentru rezervările nesosite
- * ale zilei: de la începutul zilei afișate până la cel mai târziu `ends_at`
- * dintre ele (o rezervare de azi 23:30–01:00 se ciocnește și cu una de mâine
- * 00:15). null când nu există nicio rezervare nesosită cu ore lizibile.
+ * Fereastra în care trebuie căutate conflictele pentru rezervările zilei care
+ * mai au de primit o masă (`canPickTable`): de la începutul zilei afișate până
+ * la cel mai târziu `ends_at` dintre ele (o rezervare de azi 23:30–01:00 se
+ * ciocnește și cu una de mâine 00:15). null când nu există niciuna cu ore
+ * lizibile.
  */
 export function seatConflictWindow<R extends SeatConflictLike>(
   dayFrom: string,
@@ -126,7 +157,7 @@ export function seatConflictWindow<R extends SeatConflictLike>(
 ): { from: string; to: string } | null {
   let maxEnd = Number.NEGATIVE_INFINITY
   for (const r of reservations) {
-    if (!isUnarrived(r.status)) continue
+    if (!canPickTable(r)) continue
     const e = Date.parse(r.ends_at)
     if (Number.isFinite(e) && e > maxEnd) maxEnd = e
   }

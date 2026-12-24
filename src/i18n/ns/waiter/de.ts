@@ -87,6 +87,11 @@ const de: Translation<typeof ro> = {
   resv_err_tableTaken: 'Dieser Tisch ist zur selben Zeit durch eine andere Reservierung belegt. Wählen Sie einen anderen Tisch.',
   resv_err_tableInvalid: 'Dieser Tisch existiert nicht mehr oder ist nicht aktiv. Laden Sie die Tischliste neu.',
   resv_err_notSeatable: 'Diese Reservierung kann nicht mehr als platziert markiert werden (storniert oder abgeschlossen).',
+  resv_assignTable: 'Tisch zuweisen',
+  resv_err_assignTable:
+    'Der Tisch konnte nicht zugewiesen werden: Die Gruppe hat bereits einen Tisch, die Reservierung ist beendet oder dem Server fehlt das letzte Update. Laden Sie die Seite neu.',
+  resv_intervalOver:
+    'Das Zeitfenster dieser Reservierung ist abgelaufen, sie kann keinen Tisch mehr halten. Schließen Sie sie ab und fügen Sie den Gast mit Tisch neu hinzu.',
 
   section_calls: 'Service-Rufe',
   section_open: 'Alle offenen Bestellungen',

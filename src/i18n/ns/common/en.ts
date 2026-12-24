@@ -63,6 +63,7 @@ const en: Translation<typeof ro> = {
   status_resv_cancelled: 'Cancelled',
   status_resv_no_show: 'No-show',
   status_resv_expired: 'Expired',
+  resv_readOnly: 'In founder mode, reservations are read-only.',
   items_count: { one: '{n} item', other: '{n} items' },
 }
 
