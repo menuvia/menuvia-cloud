@@ -22,7 +22,8 @@ import { useReservations, useSeatConflictRows, type Reservation } from '../hooks
 import { useRestaurantModules } from '../hooks/useRestaurantModules'
 import { isDialablePhone, isNoPhone, type StaffReservationSource } from '../lib/staffReservation'
 import {
-  isUnarrived,
+  canPickTable,
+  isSeatedWithoutTable,
   mergeSeatConflictRows,
   seatConflictWindow,
   takenTablesFor,
@@ -503,12 +504,22 @@ export default function WaiterPage() {
         await seatReservation(r.id, tableId)
       } catch (e: unknown) {
         // Refuzurile lui `seat_reservation` (mig 343) vin pe HINT, traduse aici.
+        // Pentru un grup deja așezat fără masă (mig 344), „nu mai poate fi
+        // marcată ca așezată” ar minți: aici refuzul înseamnă că are deja o masă,
+        // că s-a încheiat sau că baza nu are încă 344 (fără 343, trigger-ul
+        // ospătarului răspunde `waiter_field_locked`).
+        const notSeatable: Record<string, string> = isSeatedWithoutTable(r)
+          ? {
+              reservation_not_seatable: tw.t('resv_err_assignTable'),
+              waiter_field_locked: tw.t('resv_err_assignTable'),
+            }
+          : { reservation_not_seatable: tw.t('resv_err_notSeatable') }
         toast.error(
           describeStaffError(e, tc, {
             hints: {
               table_unavailable: tw.t('resv_err_tableTaken'),
               table_invalid: tw.t('resv_err_tableInvalid'),
-              reservation_not_seatable: tw.t('resv_err_notSeatable'),
+              ...notSeatable,
             },
           }),
         )
@@ -566,7 +577,8 @@ export default function WaiterPage() {
     [boardReservations, todayRange],
   )
 
-  // Mesele ocupate pentru fiecare rezervare nesosită a zilei (mig 343):
+  // Mesele ocupate pentru fiecare rezervare a zilei care mai are de primit o
+  // masă — nesosită (mig 343) sau așezată fără masă (mig 344):
   // calculate pe TOATĂ lista citită (`reservations`, ziua lărgită a lotului
   // C2c) — inclusiv `completed`, care ține masa pe intervalul ei exact ca
   // EXCLUDE-ul 121/289 — plus rândurile din afara ei care se suprapun cu ziua
@@ -581,7 +593,7 @@ export default function WaiterPage() {
     const out: TakenTables = {}
     const pool = mergeSeatConflictRows(reservations, conflictExtra)
     for (const r of activeReservations) {
-      if (isUnarrived(r.status)) out[r.id] = takenTablesFor(r, pool)
+      if (canPickTable(r)) out[r.id] = takenTablesFor(r, pool)
     }
     return out
   }, [reservations, activeReservations, conflictExtra])
@@ -1823,8 +1835,9 @@ export default function WaiterPage() {
 // Secțiunea stă JOS pe ecran (după comenzi) și arată implicit doar rezervările
 // NESOSITE din următoarele 2 ore, inclusiv cele întârziate
 // (lib/waiterReservations.ts); „Toate” arată restul zilei și rezervările
-// așezate, care primesc „Finalizează”. Acțiunile (gărzile de dublu-tap,
-// dialogul de neprezentare, toast-urile) stau în pagină.
+// așezate, care primesc „Finalizează” (și o masă, dacă n-au — mig 344).
+// Acțiunile (gărzile de dublu-tap, dialogul de neprezentare, toast-urile) stau
+// în pagină.
 
 /** Cât de des se reevaluează fereastra de 2 ore (ms). */
 const RESERVATION_CLOCK_MS = 60_000
@@ -2055,7 +2068,7 @@ function WaiterReservationsSection({
                   {tw.t('resv_special', { text: r.special_requests })}
                 </div>
               )}
-              {isUnarrived(r.status) &&
+              {canPickTable(r) &&
                 (() => {
                   // O singură sursă de adevăr pentru pickul de masă:
                   // pickul manual al ospătarului, fallback la masa pre-alocată.
@@ -2065,8 +2078,18 @@ function WaiterReservationsSection({
                   // dezactivate (serverul le-ar refuza cu `table_unavailable`).
                   const taken = takenTables[r.id] ?? []
                   const canSeat = pick.length > 0 && !taken.includes(pick)
+                  // Grupul e deja așezat (walk-in „fără masă”): i se alocă doar
+                  // masa, prin același drum; „Finalizează” rămâne dedesubt.
+                  const assignOnly = isSeatedWithoutTable(r)
                   return (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 8,
+                        alignItems: 'stretch',
+                        marginBottom: assignOnly ? 8 : 0,
+                      }}
+                    >
                       <select
                         value={pick}
                         onChange={(e) => onPickTable(r.id, e.target.value)}
@@ -2099,14 +2122,22 @@ function WaiterReservationsSection({
                         size="sm"
                         onClick={() => onSeat(r, pick)}
                         disabled={!canSeat}
-                        title={canSeat ? tw.t('resv_seatTitle') : tw.t('resv_pickFirst')}
+                        title={
+                          !canSeat
+                            ? tw.t('resv_pickFirst')
+                            : assignOnly
+                              ? undefined
+                              : tw.t('resv_seatTitle')
+                        }
                         style={{ flex: 1 }}
                       >
-                        {tw.t('resv_seat')}
+                        {assignOnly ? tw.t('resv_assignTable') : tw.t('resv_seat')}
                       </Button>
-                      <Button variant="secondary" size="sm" onClick={() => onNoShow(r)}>
-                        {tw.t('resv_noShow')}
-                      </Button>
+                      {!assignOnly && (
+                        <Button variant="secondary" size="sm" onClick={() => onNoShow(r)}>
+                          {tw.t('resv_noShow')}
+                        </Button>
+                      )}
                     </div>
                   )
                 })()}

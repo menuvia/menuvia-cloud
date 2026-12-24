@@ -10,6 +10,8 @@
 //        stătea blocată în selector până la reload) și se cere o reconciliere
 //        cu serverul. [PICĂ: rollback la instantaneul întregii liste (B
 //        redevine `confirmed`); fără refetch după eșec]
+//   USR21 seated → seated (walk-in „fără masă”, mig 344): refuzul readuce rândul
+//        fără masă, cu momentul lui vechi; succesul arată masa nouă din join.
 //   USR3 același rollback pe rând pentru `updateStatus`.
 //        [PICĂ: `setReservations(prev)` cu lista capturată la apel]
 //   USR2/USR3 depind și de calea realtime UPDATE: decizia „merge in-place”
@@ -341,6 +343,28 @@ describe('useReservations.seat — reconcilierea', () => {
     expect(byId(view, 'A')?.table?.name).toBe('Masa 1')
     expect(byId(view, 'B')?.status).toBe('no_show')
     expect(listQueryCount()).toBe(before + 1)
+  })
+
+  it('USR21 masa unui grup deja așezat fără masă: refuzul îl readuce fără masă, succesul arată masa', async () => {
+    h.state.listRows = [row('W', 'seated', null, null)]
+    const view = mount()
+    await waitFor(() => expect(byId(view, 'W')).toBeDefined())
+
+    // Bază fără mig 344: serverul refuză, rândul nu rămâne pe patch-ul optimist.
+    h.seatRpc.mockRejectedValueOnce(new Error('reservation_not_seatable'))
+    await act(async () => {
+      await expect(view.result.current.seat('W', 't2')).rejects.toThrow('reservation_not_seatable')
+    })
+    expect(byId(view, 'W')).toMatchObject({ status: 'seated', table_id: null, table: null })
+    expect(byId(view, 'W')?.updated_at).toBe('2026-10-01T10:00:00.000Z')
+
+    h.seatRpc.mockResolvedValue(undefined)
+    h.state.singleRow = row('W', 'seated', 't2', 'Masa 2')
+    await act(async () => {
+      await view.result.current.seat('W', 't2')
+    })
+    expect(byId(view, 'W')).toMatchObject({ status: 'seated', table_id: 't2' })
+    expect(byId(view, 'W')?.table?.name).toBe('Masa 2')
   })
 
   it('USR3 updateStatus eșuat readuce doar rândul atins', async () => {
