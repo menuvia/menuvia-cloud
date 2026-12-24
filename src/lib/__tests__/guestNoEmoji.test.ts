@@ -60,11 +60,6 @@ const FILES: readonly string[] = [...GUEST_FILES, ...GUEST_TABLES]
 // Registrul de scutiri: (fișier, text normalizat) + MOTIV.
 const ALLOWED: ReadonlyArray<{ file: string; text: string; reason: string }> = [
   {
-    file: 'src/lib/allergens.ts',
-    text: '⚠️',
-    reason: 'E2: pictograma alergenului necunoscut pleacă odată cu setul de alergeni, nu separat',
-  },
-  {
     file: 'src/lib/upsellMessage.ts',
     text: '🍰',
     reason: 'implicitul vechi din baza de date, comparat ca să NU fie afișat',

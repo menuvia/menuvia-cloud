@@ -2,13 +2,13 @@ import { memo, type CSSProperties } from 'react'
 import type { Product } from '../../lib/qr'
 import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
-import { readableTextOn } from '../../lib/themes'
+import { legibleOn, readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
 import { monogramOf } from '../../lib/monogram'
-import { AllergenIcons } from './AllergenIcons'
+import { AllergenNames } from './AllergenNames'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
 import { Tf, dietaryLabel } from '../../lib/guestI18n'
@@ -329,11 +329,11 @@ function ProductCard({
         )}
 
         {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
-        <AllergenIcons
+        <AllergenNames
           allergens={product.allergens}
           lang={lang}
-          chipBg={theme.colors.surface2}
-          chipBorder={PUB.border}
+          color={legibleOn(PUB.text2, PUB.bg)}
+          fontFamily={theme.fonts.body}
         />
       </button>
 

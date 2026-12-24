@@ -2,13 +2,13 @@ import { memo, type CSSProperties } from 'react'
 import type { Product } from '../../lib/qr'
 import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
-import { readableTextOn } from '../../lib/themes'
+import { legibleOn, readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
 import { monogramOf } from '../../lib/monogram'
-import { AllergenIcons } from './AllergenIcons'
+import { AllergenNames } from './AllergenNames'
 import { allergenListLabel } from '../../lib/allergens'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
@@ -126,7 +126,7 @@ function ProductGridCard({
           if (!isSoldOut) onOpen(product)
         }}
         // Eticheta butonului ÎNLOCUIEȘTE conținutul pentru cititorul de ecran,
-        // deci alergenii (pictogramele dinăuntru) se repetă aici.
+        // deci alergenii (numele dinăuntru) se repetă aici.
         aria-label={[
           Tf(lang, 'view_details_named', { name: product.name }),
           allergenListLabel(product.allergens, lang),
@@ -303,12 +303,11 @@ function ProductGridCard({
           )}
 
           {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
-          <AllergenIcons
+          <AllergenNames
             allergens={product.allergens}
             lang={lang}
-            chipBg={theme.colors.surface2}
-            chipBorder={PUB.border}
-            size={20}
+            color={legibleOn(PUB.text2, PUB.surface)}
+            fontFamily={theme.fonts.body}
           />
         </span>
       </button>

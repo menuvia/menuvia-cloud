@@ -1124,12 +1124,14 @@ function ProductSheet({
                                   padding: '4px 10px',
                                   borderRadius: 8,
                                   background: 'rgba(139,105,20,0.12)',
-                                  color: '#6B4E10',
+                                  // Culoarea textului temei: numele e singurul
+                                  // semnal, iar maroul fix avea 2:1 pe tema închisă.
+                                  color: PUB.text,
                                   border: '1px solid rgba(139,105,20,0.2)',
                                   fontFamily: 'DM Sans, sans-serif',
                                 }}
                               >
-                                {e.emoji} {e.label}
+                                {e.label}
                               </span>
                             )
                           })}
