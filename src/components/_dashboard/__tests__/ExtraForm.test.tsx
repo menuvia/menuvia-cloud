@@ -34,11 +34,12 @@ describe('ExtraForm (lotul C4a)', () => {
     const user = userEvent.setup()
     render(<ExtraForm onAdd={onAdd} />)
     expect(price()).toHaveAttribute('inputmode', 'decimal')
-    expect(screen.getByRole('textbox', { name: 'Emoji extra' })).toBeInTheDocument()
+    // Doar numele și prețul: extra-urile nu mai au câmp de emoji.
+    expect(screen.getAllByRole('textbox')).toHaveLength(2)
     await user.type(nameBox(), 'Brânză')
     await user.type(price(), '4,50')
     await user.click(addBtn())
-    expect(onAdd).toHaveBeenCalledWith('Brânză', 4.5, '')
+    expect(onAdd).toHaveBeenCalledWith('Brânză', 4.5)
     expect(nameBox()).toHaveValue('')
     expect(price()).toHaveValue('')
   })
@@ -57,7 +58,7 @@ describe('ExtraForm (lotul C4a)', () => {
     await user.type(price(), '0')
     expect(screen.queryByRole('alert')).toBeNull()
     await user.click(addBtn())
-    expect(onAdd).toHaveBeenCalledWith('Ceapă', 0, '')
+    expect(onAdd).toHaveBeenCalledWith('Ceapă', 0)
   })
 
   it('XF3 negativ și fără formă de număr: mesaj lângă câmp', async () => {
@@ -98,6 +99,6 @@ describe('ExtraForm (lotul C4a)', () => {
     await user.clear(price())
     await user.type(price(), '4,50')
     await user.click(addBtn())
-    expect(onAdd).toHaveBeenCalledWith('Trufe', 4.5, '')
+    expect(onAdd).toHaveBeenCalledWith('Trufe', 4.5)
   })
 })

@@ -798,7 +798,7 @@ export default function ModifiersTab({
                   style={{ padding: '8px 12px', background: D.s3, borderRadius: 8, marginBottom: 4 }}
                 >
                   <InlineItemEditor
-                    initial={{ name: o.name, price: priceEditText(Number(o.price_delta), true), emoji: '' }}
+                    initial={{ name: o.name, price: priceEditText(Number(o.price_delta), true) }}
                     labels={{
                       name: t('opt_editName'),
                       price: t('opt_editPrice'),

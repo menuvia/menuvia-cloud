@@ -482,7 +482,6 @@ function ProductModal({
       id: string
       name: string
       price: number
-      emoji: string | null
       display_order: number
       is_available: boolean
       // Lotul O6c (mig 321): traducerile numelui, editate pe loc în fișă.
@@ -576,7 +575,7 @@ function ProductModal({
     })()
   }, [product?.id, restaurantId, showExtras])
 
-  async function addExtra(name: string, price: number, emoji: string) {
+  async function addExtra(name: string, price: number) {
     if (!product?.id || name.length === 0) return
     const newOrder = extras.length === 0 ? 0 : Math.max(...extras.map((e) => e.display_order)) + 1
     const { data, error } = await supabase
@@ -585,7 +584,6 @@ function ProductModal({
         product_id: product.id,
         name: name.trim(),
         price,
-        emoji: emoji.length > 0 ? emoji : null,
         display_order: newOrder,
         is_available: true,
       })
@@ -640,7 +638,7 @@ function ProductModal({
   const [extraPendingEdits] = useState(() => createPendingEdits<ExtraRow>())
 
   function extraSavedDraft(e: ExtraRow): ItemDraft {
-    return { name: e.name, price: priceEditText(e.price, false), emoji: e.emoji ?? '' }
+    return { name: e.name, price: priceEditText(e.price, false) }
   }
   async function openExtraEditor(e: ExtraRow) {
     // Alt extra cu o ciornă nesalvată deschisă: întrebăm înainte s-o pierdem
@@ -700,17 +698,18 @@ function ProductModal({
       return
     }
     closeExtraEditor()
-    const emoji = draft.emoji.trim().length > 0 ? draft.emoji.trim() : null
-    if (v.name === e.name && v.price === e.price && emoji === e.emoji) return
+    if (v.name === e.name && v.price === e.price) return
     if (extraGuard.pending.has(e.id)) return
     setExtraBusy(e.id, true)
     // Optimist: rândul arată imediat valorile noi; la refuz revin cele vechi.
-    patchExtra(e.id, { name: v.name, price: v.price, emoji })
-    const hold = holdPendingFields(extraPendingEdits, e.id, { name: v.name, price: v.price, emoji })
+    // Doar câmpurile din formular: `emoji` nu se mai editează și nu se mai
+    // afișează nicăieri, deci o valoare salvată demult rămâne neatinsă în bază.
+    patchExtra(e.id, { name: v.name, price: v.price })
+    const hold = holdPendingFields(extraPendingEdits, e.id, { name: v.name, price: v.price })
     const error = zeroRowsAsDenied(
       await supabase
         .from('product_extras')
-        .update({ name: v.name, price: v.price, emoji })
+        .update({ name: v.name, price: v.price })
         .eq('id', e.id)
         .select('id'),
     )
@@ -719,7 +718,7 @@ function ProductModal({
     else settlePending(extraPendingEdits, 'fields', [e.id], hold)
     setExtraBusy(e.id, false)
     if (error) {
-      patchExtra(e.id, { name: e.name, price: e.price, emoji: e.emoji })
+      patchExtra(e.id, { name: e.name, price: e.price })
       pmToast(describeProductError(error, { t }, tc, t('err_extraSave')), 'error')
     }
   }
@@ -1957,7 +1956,6 @@ function ProductModal({
                           >
                             {editingExtra === e.id ? (
                               <InlineItemEditor
-                                withEmoji
                                 initial={
                                   extraEditDraft?.id === e.id ? extraEditDraft.draft : extraSavedDraft(e)
                                 }
@@ -1968,7 +1966,6 @@ function ProductModal({
                                   // accesibil s-ar confunda la cititorul de ecran.
                                   name: t('extra_editName'),
                                   price: t('extra_editPrice'),
-                                  emoji: t('extra_editEmoji'),
                                   save: tc.t('save'),
                                   cancel: tc.t('cancel'),
                                 }}
@@ -1994,7 +1991,6 @@ function ProductModal({
                                 opacity: e.is_available ? 1 : 0.5,
                               }}
                             >
-                              <span style={{ fontSize: '0.95rem' }}>{e.emoji || '💎'}</span>
                               <span style={{ flex: 1, fontSize: '0.85rem', color: D.t1 }}>
                                 {e.name}
                                 {e.is_available ? null : (

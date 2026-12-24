@@ -19,12 +19,11 @@ type PriceError = 'val_priceRequired' | 'val_priceNegative' | 'val_priceInvalid'
 export function ExtraForm({
   onAdd,
 }: {
-  onAdd: (name: string, price: number, emoji: string) => void | Promise<void>
+  onAdd: (name: string, price: number) => void | Promise<void>
 }) {
   const { t } = useT(productsNs)
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
-  const [emoji, setEmoji] = useState('')
   // Eroarea ținută ca CHEIE (se traduce la randare, în limba curentă).
   const [priceError, setPriceError] = useState<PriceError | null>(null)
   const errorId = useId()
@@ -47,10 +46,9 @@ export function ExtraForm({
       return
     }
     setPriceError(null)
-    void onAdd(name, p, emoji)
+    void onAdd(name, p)
     setName('')
     setPrice('')
-    setEmoji('')
   }
 
   return (
@@ -58,12 +56,11 @@ export function ExtraForm({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '40px 1fr 80px 70px',
+          gridTemplateColumns: '1fr 80px 70px',
           gap: 6,
           alignItems: 'center',
         }}
       >
-        <Inp label={t('extra_emoji')} value={emoji} onChange={setEmoji} placeholder="🧀" />
         <Inp label={t('extra_name')} value={name} onChange={setName} placeholder={t('extra_namePh')} />
         <Inp
           label={t('extra_price')}

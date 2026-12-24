@@ -21,10 +21,9 @@ export function InlineItemEditor({
   onSubmit,
   onCancel,
   onChange,
-  withEmoji = false,
 }: {
   initial: ItemDraft
-  labels: { name: string; price: string; emoji?: string; save: string; cancel: string }
+  labels: { name: string; price: string; save: string; cancel: string }
   /** Eroarea de validare, deja tradusă (null = nicio eroare). */
   error: string | null
   /** Întoarce după ce apelantul a hotărât (validare / scriere); cât timp
@@ -34,7 +33,6 @@ export function InlineItemEditor({
   /** Fiecare tastă, ca apelantul să țină ciorna (și semnalul „nesalvat”)
    *  dincolo de viața editorului: o secțiune strânsă îl demontează. */
   onChange?: (draft: ItemDraft) => void
-  withEmoji?: boolean
 }) {
   const [draft, setDraftState] = useState<ItemDraft>(initial)
   function setDraft(update: (d: ItemDraft) => ItemDraft) {
@@ -73,11 +71,6 @@ export function InlineItemEditor({
       style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}
     >
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        {withEmoji && labels.emoji != null ? (
-          <div style={{ width: 48 }}>
-            <Inp label={labels.emoji} value={draft.emoji} onChange={(v) => setDraft((d) => ({ ...d, emoji: v }))} />
-          </div>
-        ) : null}
         <div style={{ flex: '1 1 120px' }}>
           <Inp
             label={labels.name}

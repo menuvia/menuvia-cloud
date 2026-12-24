@@ -16,7 +16,7 @@
 //           valori egale n-ar fi mutat nimic. [PICĂ: swap pe display_order]
 //           Control: la margine sau pe id necunoscut → null (nimic de scris).
 //   C4C-P5  ciorna unui editor e „nesalvată” DOAR dacă diferă de rând: prețul
-//           ca valoare („5,00” = „5”), numele/emoji-ul tăiate. [PICĂ: comparare
+//           ca valoare („5,00” = „5”), numele tăiat. [PICĂ: comparare
 //           pe text — „5,00” cerea confirmare la ✕ pe un editor doar atins]
 //           Control pozitiv: un preț sau un nume schimbat contează.
 //   C4C-P6  la EXTRA (golul e invalid, `emptyIsZero=false`) un preț salvat 0
@@ -154,15 +154,14 @@ describe('ordinea', () => {
 
 describe('ciorna unui editor deschis (recenzia C4c)', () => {
   it('C4C-P5 nesalvată doar când diferă de rând', () => {
-    const saved = { name: 'Bacon', price: '5', emoji: '' }
+    const saved = { name: 'Bacon', price: '5' }
     expect(itemDraftDirty({ ...saved }, saved)).toBe(false)
-    expect(itemDraftDirty({ name: ' Bacon ', price: '5,00', emoji: ' ' }, saved)).toBe(false)
+    expect(itemDraftDirty({ name: ' Bacon ', price: '5,00' }, saved)).toBe(false)
     // Opțiunea inclusă: câmp gol = 0.
-    expect(itemDraftDirty({ name: 'Sos', price: '0', emoji: '' }, { name: 'Sos', price: '', emoji: '' })).toBe(false)
+    expect(itemDraftDirty({ name: 'Sos', price: '0' }, { name: 'Sos', price: '' })).toBe(false)
     // Control pozitiv.
     expect(itemDraftDirty({ ...saved, price: '6,50' }, saved)).toBe(true)
     expect(itemDraftDirty({ ...saved, name: 'Bacon crocant' }, saved)).toBe(true)
-    expect(itemDraftDirty({ ...saved, emoji: '🥓' }, saved)).toBe(true)
     expect(itemDraftDirty({ ...saved, price: 'abc' }, saved)).toBe(true)
     expect(itemDraftDirty({ ...saved, price: '' }, saved)).toBe(true)
   })
@@ -170,7 +169,7 @@ describe('ciorna unui editor deschis (recenzia C4c)', () => {
 
 describe('ciorna extra-ului: golul nu e zero (recenzia CodeRabbit pe #421)', () => {
   it('C4C-P6 prețul 0 șters la extra e o modificare', () => {
-    const saved = { name: 'Apă', price: '0', emoji: '' }
+    const saved = { name: 'Apă', price: '0' }
     expect(itemDraftDirty({ ...saved, price: '' }, saved, false)).toBe(true)
     expect(itemDraftDirty({ ...saved, price: '0' }, { ...saved, price: '' }, false)).toBe(true)
     // Control pozitiv: la opțiune (implicit) golul rămâne „Inclus” = 0.
