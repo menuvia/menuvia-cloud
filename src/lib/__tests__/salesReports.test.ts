@@ -3,6 +3,10 @@
 //   C6CL1  `averageTicket`: venit / comenzi plătite, rotunjit la bani; NULL fără
 //          nicio comandă (nu 0) și pe un venit ne-finit. Mutația care pică:
 //          `paidOrders > 0 ? … : 0`.
+//   C6CL7  rotunjirea = `round(numeric, 2)` din Postgres (jumătatea departe de
+//          zero, pe cenți întregi). Valorile așteptate vin din Postgres, pe
+//          aceleași perechi. [PICĂ: `Math.round((revenue / n) * 100) / 100` —
+//          2,01 / 2 dădea 1,00]
 //   C6CL2  `fetchTopProducts`: RPC-ul cu (restaurant, from, to, limită, sortare)
 //          și maparea rândurilor (product_id NULL = produs șters, `revenue` NULL
 //          = fără bani, rămâne NULL — nu 0). Mutația care pică: `Number(r.revenue)`
@@ -67,6 +71,26 @@ describe('salesReports', () => {
     expect(averageTicket(0, 0)).toBeNull()
     expect(averageTicket(50, 0)).toBeNull()
     expect(averageTicket(Number.NaN, 2)).toBeNull()
+  })
+
+  it('C6CL7: rotunjește ca `round(numeric, 2)` din Postgres', () => {
+    const cases: [revenue: number, paidOrders: number, pg: number][] = [
+      [2.01, 2, 1.01],
+      [2.03, 2, 1.02],
+      [16.55, 10, 1.66],
+      [10.05, 2, 5.03],
+      [8.55, 6, 1.43],
+      [-2.01, 2, -1.01],
+      // suma de bani e adunată în float: 0,1 + 0,2 = 0,30000000000000004
+      [0.1 + 0.2, 4, 0.08],
+      // control: sub jumătate rămâne în jos
+      [100, 3, 33.33],
+      [2.02, 3, 0.67],
+      [1234567.89, 7, 176366.84],
+    ]
+    for (const [revenue, paidOrders, pg] of cases) {
+      expect(averageTicket(revenue, paidOrders), `${revenue} / ${paidOrders}`).toBe(pg)
+    }
   })
 
   it('C6CL2: topul — argumentele și maparea, cu NULL păstrat', async () => {

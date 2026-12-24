@@ -61,10 +61,16 @@ const numOrNull = (v: unknown): number | null => {
  * Bonul mediu — oglinda din client a definiției din `get_average_ticket`,
  * folosită DOAR de rezerva fără mig 338: venit / comenzi plătite, rotunjit la
  * bani, NULL fără nicio comandă (nu 0 — „nicio vânzare” ≠ „vânzări de 0 lei”).
+ *
+ * Rotunjirea e cea a lui `round(numeric, 2)` din Postgres: jumătatea se duce
+ * DEPARTE de zero. Pe cenți ÎNTREGI, nu pe float: 2,01 / 2 = 1,005 e în float
+ * puțin sub jumătate, deci `Math.round` dădea 1,00 unde RPC-ul dă 1,01.
  */
 export function averageTicket(revenue: number, paidOrders: number): number | null {
   if (!(paidOrders > 0) || !Number.isFinite(revenue)) return null
-  return Math.round((revenue / paidOrders) * 100) / 100
+  const cents = Math.round(Math.abs(revenue) * 100)
+  const avgCents = Math.floor((2 * cents + paidOrders) / (2 * paidOrders))
+  return (revenue < 0 ? -avgCents : avgCents) / 100
 }
 
 /** Un rând din `get_top_products` → forma clientului. */
