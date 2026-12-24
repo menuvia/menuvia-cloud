@@ -72,6 +72,9 @@
 //         rămâne liberă. CONTROL POZITIV: după un refuz câmpurile se
 //         deblochează, cu valorile păstrate, iar retrimiterea le duce.
 //         [PICĂ: `disabled` doar pe `dup`]
+//   SRS16 cât cererea e în zbor, singurul control activ e „Închide”: Tab și
+//         Shift+Tab rămân în foaie. [PICĂ: `FocusTrap` care numără controalele
+//         dezactivate prin `<fieldset>`]
 import { Suspense, type ReactNode } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -521,5 +524,19 @@ describe('StaffReservationSheet', () => {
     await user.click(screen.getByRole('button', { name: 'Așază clienții' }))
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
     expect(h.calls[1]!.p_party_size).toBe(4)
+  })
+
+  it('SRS16 cererea în zbor → Tab nu iese din foaie', async () => {
+    const user = userEvent.setup()
+    h.pending = new Promise(() => {})
+    sheet('walk_in')
+    await user.click(await screen.findByRole('button', { name: 'Așază clienții' }))
+    await waitFor(() => expect(screen.getByLabelText('Persoane')).toBeDisabled())
+    const close = screen.getByRole('button', { name: 'Închide' })
+    close.focus()
+    // `false` = capcana a oprit navigarea nativă și a ținut focusul.
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(false)
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(close).toHaveFocus()
   })
 })
