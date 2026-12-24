@@ -83,6 +83,11 @@ const en: Translation<typeof ro> = {
   resv_err_tableTaken: 'That table is taken by another reservation at the same time. Choose another table.',
   resv_err_tableInvalid: 'That table no longer exists or isn’t active. Reload the table list.',
   resv_err_notSeatable: 'This reservation can no longer be marked as seated (it was cancelled or completed).',
+  resv_assignTable: 'Assign table',
+  resv_err_assignTable:
+    'The table couldn’t be assigned: the party already has a table, the reservation has ended, or the server doesn’t have the latest update. Reload the page.',
+  resv_intervalOver:
+    'This reservation’s time slot has ended, so it can’t hold a table any more. Complete it and add the guest again, with a table.',
 
   section_calls: 'Waiter calls',
   section_open: 'All open orders',

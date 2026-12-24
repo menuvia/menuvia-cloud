@@ -46,6 +46,12 @@
 //        „Rezervare la telefon” deschide formularul (dialogul leneș).
 //        Mutația care pică: `tel:` randat necondiționat.
 //   RV16 aceleași în engleză + „Next 7 days”.
+//   RV17 vizita fondatorului (`readOnly`): lista, secțiunea de nerezolvate și
+//        setările se văd, dar fără niciun buton de scriere (adăugare, status,
+//        salvarea setărilor), cu o singură linie care o spune, tradusă.
+//        Controlul pozitiv e RV1 (aceleași butoane, fără `readOnly`) + salvarea
+//        setărilor prezentă aici fără prop. Mutația care pică: `readOnly`
+//        ignorat pe card, pe butoanele de adăugare sau pe setări.
 //   RV14 lotul G2b: cu `timeZone` = America/New_York, rezervările de la 13 nov
 //        03:30Z (22:30 pe 12 la New York) și 12 nov 15:00Z (10:00) stau sub UN
 //        SINGUR antet „joi, 12 noiembrie”, cu orele locale „22:30” / „10:00” —
@@ -565,5 +571,42 @@ describe('fila Rezervări în limba personalului', () => {
     expect(screen.getByRole('button', { name: 'Phone reservation' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Walk-in' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next 7 days' })).toBeInTheDocument()
+  })
+
+  it('RV17 vizita fondatorului: fila e doar pentru citire', async () => {
+    const user = userEvent.setup()
+    const readOnlyTab = () => <ReservationsTab restaurantId="rest-1" readOnly />
+    const first = inLang(null, readOnlyTab())
+    await openAll(user, { steps: 'Cum îl pun pe Google?', stale: 'Neconfirmate', settings: 'Setări rezervări' })
+    expect(screen.getAllByText('În modul fondator, rezervările sunt doar pentru citire.')).toHaveLength(1)
+    // Rândurile rămân: 3 în listă + 1 nerezolvată.
+    for (const n of ['Ana Pop', 'Ion Ionescu', 'Dan', 'Vechi']) expect(screen.getByText(n)).toBeInTheDocument()
+    for (const n of [
+      'Rezervare la telefon',
+      'Walk-in',
+      'Confirmă',
+      'Așază la masă',
+      'Finalizează',
+      'No-show',
+      'Anulează',
+      'Salvează setări',
+    ])
+      expect(screen.queryAllByRole('button', { name: n }), n).toHaveLength(0)
+    expect(screen.getByLabelText('Activat')).toBeDisabled()
+    // Filtrele și reîmprospătarea nu scriu nimic: rămân.
+    expect(screen.getByRole('button', { name: 'Reîmprospătează' })).toBeEnabled()
+    first.unmount()
+
+    inLang('de', readOnlyTab())
+    expect(await screen.findByText('Im Gründermodus sind Reservierungen schreibgeschützt.')).toBeInTheDocument()
+  })
+
+  it('RV17 control: fără `readOnly`, setările se pot salva și linia lipsește', async () => {
+    const user = userEvent.setup()
+    inLang(null, tab())
+    await openAll(user, { steps: 'Cum îl pun pe Google?', stale: 'Neconfirmate', settings: 'Setări rezervări' })
+    expect(screen.queryByText('În modul fondator, rezervările sunt doar pentru citire.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Salvează setări' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Activat')).toBeEnabled()
   })
 })

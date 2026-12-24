@@ -125,6 +125,12 @@ const ro = {
   resv_err_tableTaken: 'Masa aleasă e ocupată de altă rezervare în același interval. Alege altă masă.',
   resv_err_tableInvalid: 'Masa aleasă nu mai există sau nu e activă. Reîncarcă lista meselor.',
   resv_err_notSeatable: 'Rezervarea nu mai poate fi marcată ca așezată (a fost anulată sau încheiată).',
+  // Mig 344: masa unui grup deja așezat fără masă (walk-in „fără masă”).
+  resv_assignTable: 'Alocă masa',
+  resv_err_assignTable:
+    'Masa nu a putut fi alocată: grupul are deja o masă, rezervarea s-a încheiat sau serverul nu are ultima actualizare. Reîncarcă pagina.',
+  resv_intervalOver:
+    'Intervalul rezervării s-a încheiat, deci nu mai poate ține o masă. Finalizeaz-o și adaugă clientul din nou, cu masă.',
 
   // ── Secțiunile listei ──
   section_calls: 'Apeluri ospătar',

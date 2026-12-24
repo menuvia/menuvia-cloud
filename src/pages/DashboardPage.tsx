@@ -68,7 +68,7 @@ const AiChatbot = lazy(() => import('../components/AiChatbot'))
 import { isPlatformAdmin } from '../lib/ai'
 import { markAnalyticsInternalUser, setAnalyticsContext, track } from '../lib/analytics'
 import { exitFounderView, clearFounderView, getFounderViewOrigin } from '../lib/founder'
-import { isPartnerTab } from '../lib/partnerAccess'
+import { isFounderVisit, isPartnerTab } from '../lib/partnerAccess'
 import { canAddLocation, hardReloadTo, hasMultipleLocations } from '../lib/locations'
 import { pickupOnlyMode } from '../lib/pickupAvailability'
 import { pickupFeatureState } from '../lib/pickupCopy'
@@ -2117,7 +2117,11 @@ export default function DashboardPage({
               {tab === 'reservations' &&
                 (reservationsModuleOn ? (
                   <Suspense fallback={<InlineSpinner label={t('loading_reservations')} />}>
-                    <ReservationsTab restaurantId={restaurant.id} timeZone={localTz} />
+                    <ReservationsTab
+                      restaurantId={restaurant.id}
+                      timeZone={localTz}
+                      readOnly={isFounderVisit({ founderViewId, activeId, activeRole })}
+                    />
                   </Suspense>
                 ) : (
                   <EmptyState

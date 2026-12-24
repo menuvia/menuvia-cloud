@@ -7,6 +7,9 @@
 //        `ends_at` al unei rezervări NESOSITE (azi 23:30–01:00 se ciocnește cu
 //        mâine 00:15); niciodată mai scurtă decât ziua; null fără nesosite.
 //        [PICĂ: fereastra = doar ziua (capătul de după miezul nopții pierdut)]
+//   SCX4 un grup deja așezat FĂRĂ masă (walk-in, mig 344) mai are de primit o
+//        masă, deci lărgește și el fereastra; cel așezat la o masă nu (SCX1).
+//        [PICĂ: fereastra doar pe nesosite — `isUnarrived(r.status)`]
 //   SCX2 la același id câștigă rândul din lista zilei (cel ținut la zi prin
 //        realtime); rândurile noi se adaugă. [PICĂ: extra peste zi — un rând
 //        devenit `no_show` azi ar redeveni `confirmed` din interogarea veche]
@@ -41,6 +44,14 @@ describe('seatConflictWindow', () => {
     expect(seatConflictWindow(DAY_FROM, DAY_TO, [early])).toEqual({ from: DAY_FROM, to: DAY_TO })
     expect(seatConflictWindow(DAY_FROM, DAY_TO, [seatedLonger])).toBeNull()
     expect(seatConflictWindow(DAY_FROM, DAY_TO, [])).toBeNull()
+  })
+
+  it('SCX4 un grup așezat fără masă intră în fereastră', () => {
+    const walkIn = row('w', 'seated', '2026-07-20T20:30:00.000Z', '2026-07-20T22:00:00.000Z', null)
+    expect(seatConflictWindow(DAY_FROM, DAY_TO, [walkIn])).toEqual({
+      from: DAY_FROM,
+      to: '2026-07-20T22:00:00.000Z',
+    })
   })
 })
 

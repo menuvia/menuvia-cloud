@@ -64,6 +64,7 @@ const fr: Translation<typeof ro> = {
   status_resv_cancelled: 'Annulée',
   status_resv_no_show: 'Absent',
   status_resv_expired: 'Expirée',
+  resv_readOnly: 'En mode fondateur, les réservations sont en lecture seule.',
   items_count: { one: '{n} produit', many: '{n} de produits', other: '{n} produits' },
 }
 

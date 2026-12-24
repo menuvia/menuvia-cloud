@@ -57,6 +57,25 @@ export function getFounderViewOrigin(userId: string | null | undefined): Founder
 }
 
 /**
+ * Scrie cheile vizitei, legate de contul `uid`. Folosită la intrare
+ * (`enterFounderView`) și la întoarcerea pe restaurantul vizitat din selector
+ * (`RestaurantContext.setActive`) — o singură listă de chei.
+ */
+export function storeFounderView(
+  restaurantId: string,
+  origin: FounderViewOrigin | null,
+  uid: string,
+): void {
+  try {
+    localStorage.setItem(FOUNDER_VIEW_KEY, restaurantId)
+    if (origin) localStorage.setItem(FOUNDER_VIEW_FROM_KEY, origin)
+    localStorage.setItem(FOUNDER_VIEW_UID_KEY, uid)
+  } catch {
+    /* private mode — modul fondator nu poate persista */
+  }
+}
+
+/**
  * Deschide vizita și navighează la /dashboard. Întoarce `false` (fără
  * navigare) când nu există sesiune sau citirea ei eșuează: o cheie fără
  * proprietar n-ar fi folosită oricum, iar apelantul își reactivează butonul.
@@ -71,13 +90,7 @@ export async function enterFounderView(
     .then(({ data }) => data.session?.user.id ?? null)
     .catch(() => null)
   if (!uid) return false
-  try {
-    localStorage.setItem(FOUNDER_VIEW_KEY, restaurantId)
-    localStorage.setItem(FOUNDER_VIEW_FROM_KEY, origin)
-    localStorage.setItem(FOUNDER_VIEW_UID_KEY, uid)
-  } catch {
-    /* private mode — modul fondator nu poate persista */
-  }
+  storeFounderView(restaurantId, origin, uid)
   // Vizita se înregistrează în audit (mig 187) — best-effort: erorile vin în
   // {error} (supabase-js nu aruncă), iar un request agățat nu are voie să
   // blocheze intrarea la nesfârșit → race cu un timeout scurt.
