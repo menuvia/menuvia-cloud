@@ -9,6 +9,10 @@
 //   QU3  potrivirea e EXACTĂ: textul restaurantului trece neschimbat, cu
 //        emoji-urile lui, iar implicitul de azi (fără emoji) la fel. Mutația
 //        care pică: orice mesaj care începe cu emoji tratat drept implicit.
+//   QU4  implicitul NOU al coloanei, citit DIN mig 345, e același text pe care îl
+//        salvează Setări în română; pe un meniu cu altă limbă de bază nu e un
+//        mesaj al localului, deci oaspetele primește textul în limba meniului,
+//        nu unul românesc. Mutația care pică: garda pe limbă scoasă.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
@@ -17,6 +21,8 @@ import { checkoutSuggestionDefaultMessage } from '../settingsLang'
 import { MENU_LANGS } from '../i18nMenu'
 
 const MIG_023 = 'supabase/migrations/20260525002100_migration_023_product_extras.sql'
+const MIG_345 =
+  'supabase/migrations/20261224230000_migration_345_cart_suggestion_default_no_emoji.sql'
 
 // Istorie: textele salvate de Setări până la scoaterea emoji-ului. Nu se
 // recalculează din implicitele de azi — acelea se pot schimba, rândurile nu.
@@ -35,13 +41,13 @@ describe('mesajul sugestiilor din coș (customUpsellMessage)', () => {
     const sql = readFileSync(resolve(process.cwd(), MIG_023), 'utf8')
     const stored = /"message":\s*"([^"]+)"/.exec(sql)?.[1]
     expect(stored).toBe(SAVED_BEFORE.ro)
-    expect(customUpsellMessage(stored)).toBeUndefined()
+    expect(customUpsellMessage(stored, 'ro')).toBeUndefined()
   })
 
   it('QU2 nici implicitele salvate de Setări, în cele 7 limbi', () => {
     expect(Object.keys(SAVED_BEFORE).sort()).toEqual(MENU_LANGS.map((l) => l.code).sort())
     for (const [lang, saved] of Object.entries(SAVED_BEFORE)) {
-      expect(customUpsellMessage(saved), lang).toBeUndefined()
+      expect(customUpsellMessage(saved, lang), lang).toBeUndefined()
     }
   })
 
@@ -53,13 +59,23 @@ describe('mesajul sugestiilor din coș (customUpsellMessage)', () => {
       'Un espresso la final?',
       '',
     ]) {
-      expect(customUpsellMessage(own)).toBe(own)
+      for (const lang of ['ro', 'de']) expect(customUpsellMessage(own, lang), lang).toBe(own)
     }
     for (const { code } of MENU_LANGS) {
       const today = checkoutSuggestionDefaultMessage(code)
-      expect(customUpsellMessage(today), code).toBe(today)
+      expect(customUpsellMessage(today, code), code).toBe(today)
     }
-    expect(customUpsellMessage(null)).toBeUndefined()
-    expect(customUpsellMessage(undefined)).toBeUndefined()
+    expect(customUpsellMessage(null, 'ro')).toBeUndefined()
+    expect(customUpsellMessage(undefined, 'ro')).toBeUndefined()
+  })
+
+  it('QU4 implicitul nou al coloanei: textul românesc nu ajunge pe un meniu în altă limbă', () => {
+    const sql = readFileSync(resolve(process.cwd(), MIG_345), 'utf8')
+    const stored = /"message":\s*"([^"]+)"/.exec(sql)?.[1]
+    expect(stored).toBe(checkoutSuggestionDefaultMessage('ro'))
+    expect(customUpsellMessage(stored, 'ro')).toBe(stored)
+    for (const { code } of MENU_LANGS.filter((l) => l.code !== 'ro')) {
+      expect(customUpsellMessage(stored, code), code).toBeUndefined()
+    }
   })
 })

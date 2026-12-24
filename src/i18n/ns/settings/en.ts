@@ -265,7 +265,7 @@ const en: Translation<typeof ro> = {
     'Automatically suggests products from categories missing from the cart (e.g. a guest ordered a main course but no dessert).',
   sugg_msgLabel: 'Message shown',
   sugg_msgAria: 'Message shown with the suggestions',
-  sugg_msgPh: '🍰 Before you send… would you like anything else?',
+  sugg_msgPh: 'Before you send… would you like anything else?',
   vat_title: 'VAT rates',
   vat_desc:
     'The 4 VAT groups used in your restaurant. Change the percentage when the state changes the rates — ' +

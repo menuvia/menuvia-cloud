@@ -275,7 +275,7 @@ const fr: Translation<typeof ro> = {
     'Suggère automatiquement des produits des catégories absentes du panier (ex. : un client a pris un plat principal mais pas de dessert).',
   sugg_msgLabel: 'Message affiché',
   sugg_msgAria: 'Message affiché avec les suggestions',
-  sugg_msgPh: '🍰 Avant d’envoyer… vous désirez autre chose ?',
+  sugg_msgPh: 'Avant d’envoyer… vous désirez autre chose ?',
   vat_title: 'Taux de TVA',
   vat_desc:
     'Les 4 groupes de TVA utilisés dans votre restaurant. Modifiez le pourcentage quand l’État change les taux — ' +

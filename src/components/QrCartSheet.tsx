@@ -240,7 +240,7 @@ export default function QrCartSheet({
   const suggestionMsg =
     // Mesajul personalizat al localului e scris în limba lui (de regulă
     // română) — oaspetele străin primește textul tradus implicit.
-    (lang === baseLang ? customUpsellMessage(checkoutSuggestionSettings?.message) : undefined) ??
+    (lang === baseLang ? customUpsellMessage(checkoutSuggestionSettings?.message, baseLang) : undefined) ??
     T(lang, 'qc_upsell')
 
   // OPT-2: nota pentru bucătărie e stare LOCALĂ cât timp sheet-ul e deschis —
