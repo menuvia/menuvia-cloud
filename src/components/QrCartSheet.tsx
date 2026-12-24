@@ -23,6 +23,7 @@ import {
 import { AllergenMark, CartLineAllergens } from './menu/AllergenFilter'
 import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { thumbUrlFor } from '../lib/images'
+import { monogramOf } from '../lib/monogram'
 import { T } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
 import { legibleOn, readableTextOn } from '../lib/themes'
@@ -118,8 +119,6 @@ function sectionLabelStyle(color: string): CSSProperties {
 }
 
 // Produs fără poză: inițiala lui, pe gradientul temei (tiparul din ProductCard).
-// Prima LITERĂ sau cifră, nu primul caracter: un nume care începe cu un simbol
-// în afara planului de bază ar lăsa o jumătate de caracter pe ecran.
 function Monogram({ name, size, color }: { name: string; size: number; color: string }) {
   return (
     <span
@@ -132,7 +131,7 @@ function Monogram({ name, size, color }: { name: string; size: number; color: st
         lineHeight: 1,
       }}
     >
-      {(/[\p{L}\p{N}]/u.exec(name)?.[0] ?? '•').toUpperCase()}
+      {monogramOf(name)}
     </span>
   )
 }

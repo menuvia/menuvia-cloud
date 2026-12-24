@@ -7,6 +7,7 @@ import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
+import { monogramOf } from '../../lib/monogram'
 import { AllergenIcons } from './AllergenIcons'
 import { allergenListLabel } from '../../lib/allergens'
 import { DIETARY_TAGS } from '../../lib/constants'
@@ -407,7 +408,6 @@ function GridThumbnail({
     )
   }
 
-  const initial = (product.name.trim().charAt(0) || '•').toUpperCase()
   return (
     <div
       aria-hidden
@@ -429,7 +429,7 @@ function GridThumbnail({
           lineHeight: 1,
         }}
       >
-        {initial}
+        {monogramOf(product.name)}
       </span>
     </div>
   )

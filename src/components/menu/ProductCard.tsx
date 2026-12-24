@@ -7,6 +7,7 @@ import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
+import { monogramOf } from '../../lib/monogram'
 import { AllergenIcons } from './AllergenIcons'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
@@ -419,7 +420,6 @@ function Thumbnail({
 
   // Fallback fără imagine: monograma produsului (inițiala) pe gradient-ul temei.
   // Mai puțin „template" decât un emoji generic identic pe toate produsele.
-  const initial = (product.name.trim().charAt(0) || '•').toUpperCase()
   return (
     <div
       aria-hidden
@@ -441,7 +441,7 @@ function Thumbnail({
           lineHeight: 1,
         }}
       >
-        {initial}
+        {monogramOf(product.name)}
       </span>
     </div>
   )

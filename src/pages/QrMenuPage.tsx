@@ -87,6 +87,7 @@ import { useToast } from '../components/ui/useToast'
 import { qrPayTableLabel } from '../lib/qrPayLabel'
 import { Icon } from '../components/ui/Icon'
 import { thumbUrlFor } from '../lib/images'
+import { monogramOf } from '../lib/monogram'
 // Componente comune de meniu (Lot A) — același limbaj vizual ca meniul digital.
 import { CategoryTabs } from '../components/menu/CategoryTabs'
 import { MenuBrandBadge } from '../components/menu/MenuBrandBadge'
@@ -1975,7 +1976,7 @@ export default function QrMenuPage({ token }: Props) {
                           lineHeight: 1,
                         }}
                       >
-                        {(p.name.trim().charAt(0) || '•').toUpperCase()}
+                        {monogramOf(p.name)}
                       </span>
                     </div>
                   )}
