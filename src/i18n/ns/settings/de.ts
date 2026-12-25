@@ -277,7 +277,7 @@ const de: Translation<typeof ro> = {
     'Schlägt automatisch Produkte aus Kategorien vor, die im Warenkorb fehlen (z. B. ein Gast hat ein Hauptgericht, aber kein Dessert gewählt).',
   sugg_msgLabel: 'Angezeigte Nachricht',
   sugg_msgAria: 'Nachricht bei den Vorschlägen',
-  sugg_msgPh: '🍰 Bevor Sie absenden … darf es noch etwas sein?',
+  sugg_msgPh: 'Bevor Sie absenden … darf es noch etwas sein?',
   vat_title: 'MwSt.-Sätze',
   vat_desc:
     'Die 4 MwSt.-Gruppen Ihres Restaurants. Ändern Sie den Prozentsatz, wenn der Staat die Sätze ändert — ' +

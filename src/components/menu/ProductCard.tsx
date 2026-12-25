@@ -2,12 +2,13 @@ import { memo, type CSSProperties } from 'react'
 import type { Product } from '../../lib/qr'
 import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
-import { readableTextOn } from '../../lib/themes'
+import { legibleOn, readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
-import { AllergenIcons } from './AllergenIcons'
+import { monogramOf } from '../../lib/monogram'
+import { AllergenNames } from './AllergenNames'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
 import { Tf, dietaryLabel } from '../../lib/guestI18n'
@@ -303,7 +304,7 @@ function ProductCard({
               />
             )}
             {shownTags.map((tagId) => (
-              <TagBadge key={tagId} tagId={tagId} fonts={theme.fonts} lang={lang} />
+              <TagBadge key={tagId} tagId={tagId} bg={PUB.bg} fonts={theme.fonts} lang={lang} />
             ))}
             {extraTags > 0 && (
               <Badge label={`+${extraTags}`} color={metaColor} fonts={theme.fonts} />
@@ -328,11 +329,11 @@ function ProductCard({
         )}
 
         {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
-        <AllergenIcons
+        <AllergenNames
           allergens={product.allergens}
           lang={lang}
-          chipBg={theme.colors.surface2}
-          chipBorder={PUB.border}
+          color={legibleOn(PUB.text2, PUB.bg)}
+          fontFamily={theme.fonts.body}
         />
       </button>
 
@@ -419,7 +420,6 @@ function Thumbnail({
 
   // Fallback fără imagine: monograma produsului (inițiala) pe gradient-ul temei.
   // Mai puțin „template" decât un emoji generic identic pe toate produsele.
-  const initial = (product.name.trim().charAt(0) || '•').toUpperCase()
   return (
     <div
       aria-hidden
@@ -441,7 +441,7 @@ function Thumbnail({
           lineHeight: 1,
         }}
       >
-        {initial}
+        {monogramOf(product.name)}
       </span>
     </div>
   )
@@ -477,13 +477,16 @@ function Badge({
   )
 }
 
-// ── Badge dietetic (emoji + label din DIETARY_TAGS) ────────────────────
+// ── Badge dietetic (eticheta din DIETARY_TAGS) ────────────────────
 function TagBadge({
   tagId,
+  bg,
   fonts,
   lang,
 }: {
   tagId: string
+  /** Fundalul pe care stă textul (pagina). */
+  bg: string
   fonts: MenuTheme['fonts']
   lang: string
 }) {
@@ -495,21 +498,17 @@ function TagBadge({
         fontFamily: fonts.body,
         fontSize: 10,
         fontWeight: 600,
-        color: tag.color,
+        // Textul e singurul semnal („Fără gluten”), iar culorile etichetelor au
+        // ~2:1 pe temele deschise; culoarea lor rămâne pe chenar.
+        color: legibleOn(tag.color, bg),
         padding: '3px 8px',
         borderRadius: 100,
         border: `1px solid ${tag.color}55`,
         textTransform: 'uppercase',
         letterSpacing: '0.08em',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ fontSize: 10 }}>
-        {tag.emoji}
-      </span>
       {dietaryLabel(lang, tag.id, tag.label)}
     </span>
   )

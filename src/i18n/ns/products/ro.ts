@@ -208,7 +208,6 @@ const ro = {
   // „💡 ” + <strong>{upsell_diffStrong}</strong> + „ ” + {upsell_diffRest}
   upsell_diffStrong: 'Diferența:',
   upsell_diffRest: 'Extras = adaos LA produs (brânză extra). Pereche = produs SEPARAT sugerat (vin, salată).',
-  extra_emoji: 'Emoji extra',
   extra_name: 'Nume extra',
   extra_namePh: 'Brânză extra',
   extra_price: 'Preț extra (lei)',
@@ -216,7 +215,6 @@ const ro = {
   extra_edit: 'Editează extra-ul {name}',
   extra_editName: 'Numele extra-ului',
   extra_editPrice: 'Prețul extra-ului (lei)',
-  extra_editEmoji: 'Emoji-ul extra-ului',
   extra_markOff: 'Marchează extra-ul {name} indisponibil',
   extra_markOn: 'Marchează extra-ul {name} disponibil',
   extra_unavailable: 'Indisponibil',

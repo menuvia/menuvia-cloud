@@ -26,7 +26,8 @@
 //        alergenii (din dicționar, nu din lib/constants), „Weitere Angaben”
 //        cu contorul, validarea numelui (eroarea ținută ca DATE, tradusă la
 //        randare), opțiunile — fără resturi românești în dialog. Mutația care
-//        pică: `{a.label}` readus la alergeni sau `setFormError('Numele…')`.
+//        pică: `{a.label}` readus la alergeni, `setFormError('Numele…')` sau o
+//        pictogramă pusă înaintea etichetei unui alergen.
 //   LV4  refuzul serverului la creare (`product_limit`, mig 290): în română
 //        MESAJUL serverului, ca înainte (control); în franceză textul hint-ului,
 //        iar mesajul românesc al serverului NU ajunge pe ecran. Mutația care
@@ -302,7 +303,9 @@ describe('fișa produsului în limba personalului', () => {
     expect(within(dlg).getByRole('textbox', { name: 'Preis (lei)' })).toHaveValue('18')
     expect(within(dlg).getByRole('combobox', { name: 'Kategorie' })).toHaveValue('cat-a')
     expect(within(dlg).getByText('Ernährungshinweise')).toBeInTheDocument()
-    expect(within(dlg).getByRole('button', { name: /Erdnüsse/ })).toHaveAttribute('aria-pressed', 'true')
+    // Numele ÎNTREG al butonului: eticheta, fără pictogramă în față.
+    expect(within(dlg).getByRole('button', { name: 'Erdnüsse' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dlg).getByRole('button', { name: 'Vegan' })).toHaveAttribute('aria-pressed', 'false')
     expect(within(dlg).getByText(/⚠️ Enthält: Erdnüsse/)).toBeInTheDocument()
     expect(within(dlg).getByText('0 von 6 ausgefüllt')).toBeInTheDocument()
     expect(await within(dlg).findByText(/Sie haben noch keine Optionsgruppen/)).toBeInTheDocument()

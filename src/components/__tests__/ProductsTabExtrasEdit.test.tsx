@@ -6,9 +6,13 @@
 // Mock-urile oglindesc ProductsTabOptions.test.tsx, cu UPDATE-uri înregistrate.
 // (Prefixul C4C-X: verificat cu grep, nefolosit înainte.)
 //
-//   C4C-X1  „Editează extra-ul” → nume, preț cu VIRGULĂ, emoji → UPDATE pe acel
+//   C4C-X1  „Editează extra-ul” → nume, preț cu VIRGULĂ → UPDATE pe acel
 //           extra cu `price: 5.5`; rândul arată valorile noi. [PICĂ: fără
 //           editare / `parseFloat('5,50')` = 5]
+//   C4C-X12 un extra cu emoji salvat demult: nu se afișează și nu are câmp, iar
+//           salvarea trimite DOAR numele și prețul, deci coloana rămâne
+//           neatinsă. [PICĂ: `emoji` readus în UPDATE (ar goli valoarea) sau pe
+//           rând]
 //   C4C-X2  minusul și câmpul gol sunt refuzați lângă câmpuri, fără UPDATE
 //           (CHECK `price >= 0`); Escape închide DOAR editorul, nu fișa.
 //           [PICĂ: Escape fără `preventDefault` — fișa se închidea]
@@ -259,7 +263,7 @@ function extraNames(dlg: HTMLElement): string[] {
 }
 
 describe('ProductsTab — extra-urile se editează pe loc (lotul C4c)', () => {
-  it('C4C-X1 nume, preț cu virgulă și emoji pleacă pe acel extra', async () => {
+  it('C4C-X1 numele și prețul cu virgulă pleacă pe acel extra', async () => {
     const { user, dlg } = await openExtras()
     await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Bacon' }))
     const name = within(dlg).getByRole('textbox', { name: 'Numele extra-ului' })
@@ -269,13 +273,25 @@ describe('ProductsTab — extra-urile se editează pe loc (lotul C4c)', () => {
     await user.type(name, 'Bacon crocant')
     await user.clear(price)
     await user.type(price, '5,50')
-    await user.type(within(dlg).getByRole('textbox', { name: 'Emoji-ul extra-ului' }), 'B')
     await user.click(within(dlg).getAllByRole('button', { name: 'Salvează' })[0]!)
     expect(h.updates).toEqual([
-      { table: 'product_extras', patch: { name: 'Bacon crocant', price: 5.5, emoji: 'B' }, id: 'e1' },
+      { table: 'product_extras', patch: { name: 'Bacon crocant', price: 5.5 }, id: 'e1' },
     ])
     expect(within(dlg).getByText('Bacon crocant')).toBeInTheDocument()
     expect(within(dlg).getByText('+5,50 lei')).toBeInTheDocument()
+  })
+
+  it('C4C-X12 un emoji salvat demult nu apare și nu e atins la salvare', async () => {
+    const { user, dlg } = await openExtras()
+    // „Ou” are 🥚 în bază (fixtura).
+    expect(dlg.textContent).not.toContain('🥚')
+    await user.click(within(dlg).getByRole('button', { name: 'Editează extra-ul Ou' }))
+    expect(within(dlg).queryByRole('textbox', { name: /emoji/i })).toBeNull()
+    const price = within(dlg).getByRole('textbox', { name: 'Prețul extra-ului (lei)' })
+    await user.clear(price)
+    await user.type(price, '4')
+    await user.click(within(dlg).getAllByRole('button', { name: 'Salvează' })[0]!)
+    expect(h.updates).toEqual([{ table: 'product_extras', patch: { name: 'Ou', price: 4 }, id: 'e2' }])
   })
 
   it('C4C-X2 minusul și golul refuzate; Escape închide doar editorul', async () => {

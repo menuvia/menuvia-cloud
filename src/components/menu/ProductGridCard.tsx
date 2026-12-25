@@ -2,12 +2,13 @@ import { memo, type CSSProperties } from 'react'
 import type { Product } from '../../lib/qr'
 import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
-import { readableTextOn } from '../../lib/themes'
+import { legibleOn, readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
 import { thumbUrlFor } from '../../lib/images'
-import { AllergenIcons } from './AllergenIcons'
+import { monogramOf } from '../../lib/monogram'
+import { AllergenNames } from './AllergenNames'
 import { allergenListLabel } from '../../lib/allergens'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
@@ -125,7 +126,7 @@ function ProductGridCard({
           if (!isSoldOut) onOpen(product)
         }}
         // Eticheta butonului ÎNLOCUIEȘTE conținutul pentru cititorul de ecran,
-        // deci alergenii (pictogramele dinăuntru) se repetă aici.
+        // deci alergenii (numele dinăuntru) se repetă aici.
         aria-label={[
           Tf(lang, 'view_details_named', { name: product.name }),
           allergenListLabel(product.allergens, lang),
@@ -283,7 +284,7 @@ function ProductGridCard({
                 <GridBadge label={`-${Math.round(pct)}%`} color={theme.colors.success} fonts={theme.fonts} />
               )}
               {shownTags.map((tagId) => (
-                <GridTagBadge key={tagId} tagId={tagId} fonts={theme.fonts} lang={lang} />
+                <GridTagBadge key={tagId} tagId={tagId} bg={PUB.surface} fonts={theme.fonts} lang={lang} />
               ))}
               {hasRequiredMods && !isSoldOut && (
                 <span
@@ -302,12 +303,11 @@ function ProductGridCard({
           )}
 
           {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
-          <AllergenIcons
+          <AllergenNames
             allergens={product.allergens}
             lang={lang}
-            chipBg={theme.colors.surface2}
-            chipBorder={PUB.border}
-            size={20}
+            color={legibleOn(PUB.text2, PUB.surface)}
+            fontFamily={theme.fonts.body}
           />
         </span>
       </button>
@@ -407,7 +407,6 @@ function GridThumbnail({
     )
   }
 
-  const initial = (product.name.trim().charAt(0) || '•').toUpperCase()
   return (
     <div
       aria-hidden
@@ -429,7 +428,7 @@ function GridThumbnail({
           lineHeight: 1,
         }}
       >
-        {initial}
+        {monogramOf(product.name)}
       </span>
     </div>
   )
@@ -457,13 +456,16 @@ function GridBadge({ label, color, fonts }: { label: string; color: string; font
   )
 }
 
-// ── Badge dietetic (emoji + label din DIETARY_TAGS) ─────────────────────
+// ── Badge dietetic (eticheta din DIETARY_TAGS) ─────────────────────
 function GridTagBadge({
   tagId,
+  bg,
   fonts,
   lang,
 }: {
   tagId: string
+  /** Fundalul pe care stă textul (suprafața cardului). */
+  bg: string
   fonts: MenuTheme['fonts']
   lang: string
 }) {
@@ -475,21 +477,17 @@ function GridTagBadge({
         fontFamily: fonts.body,
         fontSize: 10,
         fontWeight: 600,
-        color: tag.color,
+        // Textul e singurul semnal („Fără gluten”), iar culorile etichetelor au
+        // ~2:1 pe temele deschise; culoarea lor rămâne pe chenar.
+        color: legibleOn(tag.color, bg),
         padding: '3px 8px',
         borderRadius: 100,
         border: `1px solid ${tag.color}55`,
         textTransform: 'uppercase',
         letterSpacing: '0.08em',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ fontSize: 10 }}>
-        {tag.emoji}
-      </span>
       {dietaryLabel(lang, tag.id, tag.label)}
     </span>
   )

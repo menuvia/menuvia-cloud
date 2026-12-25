@@ -31,7 +31,7 @@ import {
 } from '../lib/optionSelection'
 import { ALLERGENS, DIETARY_TAGS } from '../lib/constants'
 import { allergenEntries } from '../lib/allergens'
-import { readableTextOn, type MenuTheme } from '../lib/themes'
+import { legibleOn, readableTextOn, type MenuTheme } from '../lib/themes'
 import Icon, { type IconName } from './ui/Icon'
 import { T } from '../lib/publicMenuStrings'
 import { dietaryLabel, modifierGroupHintT, Tf } from '../lib/guestI18n'
@@ -190,8 +190,12 @@ function ProductSheet({
   const unitTotal = product.price + modDelta() + extrasDelta()
   const totalPrice = unitTotal * qty
 
+  // Maroul „Alergeni”, lizibil și pe tema închisă (fix, avea 3,5:1).
+  const allergenInk = legibleOn('#8B6914', PUB.surface)
+
   // Top compact badges (priority: special > diet > prep time > portion > allergens)
   // icon: null → nu există un icon vectorial potrivit (ex. porție), rămâne text simplu.
+  // Culorile trec prin `legibleOn` la randare: „Vegetarian” avea 2,6:1.
   const topBadges: { icon: IconName | null; label: string; color: string }[] = []
   if (product.is_daily_special) topBadges.push({ icon: 'star', label: T(lang, 'ps_special'), color: accent })
   if (product.dietary_tags?.includes('vegan'))
@@ -207,7 +211,7 @@ function ProductSheet({
     topBadges.push({ icon: null, label: product.portion_size, color: '#7A6A52' })
   }
   if (product.allergens && product.allergens.length > 0) {
-    topBadges.push({ icon: 'alert', label: T(lang, 'allergens_title'), color: '#8B6914' })
+    topBadges.push({ icon: 'alert', label: T(lang, 'allergens_title'), color: allergenInk })
   }
 
   return (
@@ -295,7 +299,7 @@ function ProductSheet({
 
         {/* Scrollable content */}
         <div style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          {/* Hero image / emoji fallback — 16:9 */}
+          {/* Hero image / fallback cu pictogramă — 16:9 */}
           {product.image_url ? (
             <div style={{ position: 'relative', marginTop: 12 }}>
               <img
@@ -510,23 +514,26 @@ function ProductSheet({
                   gap: 8,
                 }}
               >
-                {topBadges.map((b) => (
-                  <span
-                    key={b.label}
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      color: b.color,
-                      fontFamily: 'DM Sans, sans-serif',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    {b.icon && <Icon name={b.icon} size={13} color={b.color} />}
-                    <span>{b.label}</span>
-                  </span>
-                ))}
+                {topBadges.map((b) => {
+                  const ink = legibleOn(b.color, PUB.surface)
+                  return (
+                    <span
+                      key={b.label}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: ink,
+                        fontFamily: 'DM Sans, sans-serif',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      {b.icon && <Icon name={b.icon} size={13} color={ink} />}
+                      <span>{b.label}</span>
+                    </span>
+                  )
+                })}
               </div>
             )}
 
@@ -1076,12 +1083,14 @@ function ProductSheet({
                                   padding: '5px 11px',
                                   borderRadius: 100,
                                   background: tag.color + '22',
-                                  color: tag.color,
+                                  // Ca la alergeni: textul temei; culoarea
+                                  // etichetei (~2:1) rămâne pe fundal și chenar.
+                                  color: PUB.text,
                                   border: `1px solid ${tag.color}44`,
                                   fontFamily: 'DM Sans, sans-serif',
                                 }}
                               >
-                                {tag.emoji} {dietaryLabel(lang, tag.id, tag.label)}
+                                {dietaryLabel(lang, tag.id, tag.label)}
                               </span>
                             )
                           })}
@@ -1096,7 +1105,7 @@ function ProductSheet({
                           style={{
                             fontSize: 11,
                             fontWeight: 700,
-                            color: '#8B6914',
+                            color: allergenInk,
                             textTransform: 'uppercase',
                             letterSpacing: '0.07em',
                             marginBottom: 8,
@@ -1105,7 +1114,7 @@ function ProductSheet({
                             gap: 4,
                           }}
                         >
-                          <Icon name="alert" size={12} color="#8B6914" /> {T(lang, 'allergens_title')}
+                          <Icon name="alert" size={12} color={allergenInk} /> {T(lang, 'allergens_title')}
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                           {/* Aceeași listă ca pe card (lotul C): ordine canonică, fără
@@ -1124,12 +1133,17 @@ function ProductSheet({
                                   padding: '4px 10px',
                                   borderRadius: 8,
                                   background: 'rgba(139,105,20,0.12)',
-                                  color: '#6B4E10',
+                                  // Culoarea textului temei: numele e singurul
+                                  // semnal, iar maroul fix avea 2:1 pe tema închisă.
+                                  color: PUB.text,
                                   border: '1px solid rgba(139,105,20,0.2)',
                                   fontFamily: 'DM Sans, sans-serif',
+                                  // Un nume brut foarte lung (date vechi) se rupe,
+                                  // altfel cutia (overflow hidden) i-ar tăia capătul.
+                                  overflowWrap: 'anywhere',
                                 }}
                               >
-                                {e.emoji} {e.label}
+                                {e.label}
                               </span>
                             )
                           })}

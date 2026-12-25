@@ -281,7 +281,6 @@ export default function ModifierSheet({
                         cursor: 'pointer',
                       }}
                     >
-                      {ex.emoji ? `${ex.emoji} ` : ''}
                       {ex.name}
                       {ex.price > 0 ? ` +${fmt.amount(ex.price)}` : ''}
                     </button>

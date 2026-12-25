@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react'
+import { monogramOf } from '../../lib/monogram'
 
 // ─────────────────────────────────────────────────────────────
 // BlurImage — imagine cu blur-up: pornește blurată, devine clară la `onLoad`
@@ -60,7 +61,6 @@ export function BlurImage({
   // Fallback pe imagine eșuată: fundal neutru + inițiala din alt (monogramă).
   // Nu avem tema aici (componenta e generică), deci folosim un gri translucid
   // care funcționează și pe fundal light, și pe dark; textul moștenește culoarea.
-  const initial = (alt.trim().charAt(0) || '•').toUpperCase()
   const fallback = (
     <div
       role="img"
@@ -78,7 +78,7 @@ export function BlurImage({
       }}
     >
       <span aria-hidden style={{ fontSize: 28, fontWeight: 600, opacity: 0.4, lineHeight: 1 }}>
-        {initial}
+        {monogramOf(alt)}
       </span>
     </div>
   )

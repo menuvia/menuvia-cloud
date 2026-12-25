@@ -28,7 +28,7 @@ export const GUEST_FILES: readonly string[] = [
   'src/components/PhoneInput.tsx',
   'src/components/LoyaltyIdentityForm.tsx',
   'src/components/menu/AllergenFilter.tsx',
-  'src/components/menu/AllergenIcons.tsx',
+  'src/components/menu/AllergenNames.tsx',
   'src/components/menu/CategoryTabs.tsx',
   'src/components/menu/FlipbookViewer.tsx',
   'src/components/menu/FloorPlanViewer.tsx',

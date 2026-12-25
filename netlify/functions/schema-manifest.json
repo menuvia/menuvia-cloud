@@ -342,6 +342,7 @@
     "migration_341_served_order_new_round",
     "migration_342_order_cancelled_by",
     "migration_343_waiter_seat_reservation",
-    "migration_344_seat_party_without_table"
+    "migration_344_seat_party_without_table",
+    "migration_345_cart_suggestion_default_no_emoji"
   ]
 }

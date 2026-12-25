@@ -21,8 +21,10 @@ import {
   type AllergenFilterState,
 } from '../lib/allergenFilter'
 import { AllergenMark, CartLineAllergens } from './menu/AllergenFilter'
+import { AllergenNames } from './menu/AllergenNames'
 import { fmtPrice, type MenuCurrency } from '../lib/currency'
 import { thumbUrlFor } from '../lib/images'
+import { monogramOf } from '../lib/monogram'
 import { T } from '../lib/publicMenuStrings'
 import { Tf } from '../lib/guestI18n'
 import { legibleOn, readableTextOn } from '../lib/themes'
@@ -118,8 +120,6 @@ function sectionLabelStyle(color: string): CSSProperties {
 }
 
 // Produs fără poză: inițiala lui, pe gradientul temei (tiparul din ProductCard).
-// Prima LITERĂ sau cifră, nu primul caracter: un nume care începe cu un simbol
-// în afara planului de bază ar lăsa o jumătate de caracter pe ecran.
 function Monogram({ name, size, color }: { name: string; size: number; color: string }) {
   return (
     <span
@@ -132,7 +132,7 @@ function Monogram({ name, size, color }: { name: string; size: number; color: st
         lineHeight: 1,
       }}
     >
-      {(/[\p{L}\p{N}]/u.exec(name)?.[0] ?? '•').toUpperCase()}
+      {monogramOf(name)}
     </span>
   )
 }
@@ -241,7 +241,7 @@ export default function QrCartSheet({
   const suggestionMsg =
     // Mesajul personalizat al localului e scris în limba lui (de regulă
     // română) — oaspetele străin primește textul tradus implicit.
-    (lang === baseLang ? customUpsellMessage(checkoutSuggestionSettings?.message) : undefined) ??
+    (lang === baseLang ? customUpsellMessage(checkoutSuggestionSettings?.message, baseLang) : undefined) ??
     T(lang, 'qc_upsell')
 
   // OPT-2: nota pentru bucătărie e stare LOCALĂ cât timp sheet-ul e deschis —
@@ -886,6 +886,13 @@ export default function QrCartSheet({
                     >
                       {s.name}
                     </div>
+                    {/* „+” adaugă fără foaia produsului: alergenii stau aici. */}
+                    <AllergenNames
+                      allergens={s.allergens}
+                      lang={lang}
+                      color={legibleOn(PUB.text2, PUB.surface)}
+                      fontFamily="DM Sans, sans-serif"
+                    />
                     <div
                       style={{
                         display: 'flex',

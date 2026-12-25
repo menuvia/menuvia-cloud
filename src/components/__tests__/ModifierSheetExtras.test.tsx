@@ -5,7 +5,8 @@
 //        Prețul din CTA include extra-ul, iar onAdd trimite `selected_extras`
 //        (createOrder îl transformă în extra_ids). [PICĂ: secțiunea Extra
 //        scoasă / extra-ul neadăugat în payload — „burger cu bacon" ajungea doar
-//        ca notă, gătit dar neîncasat]
+//        ca notă, gătit dar neîncasat] Emoji-ul salvat pe extra nu apare.
+//        [PICĂ: `ex.emoji` readus înaintea numelui]
 //   MX2  fără `allowExtras` (editarea comenzii, până la lotul O3) nu apare
 //        nimic: acolo extra-urile nu ar ajunge la server, deci un preț afișat cu
 //        extra ar minți. Control pentru MX1.
@@ -23,7 +24,7 @@ import { T } from '../../lib/publicMenuStrings'
 import { makeProduct } from './fixtures'
 
 const extras = [
-  { id: 'e1', name: 'Bacon', price: 5, emoji: null, display_order: 0, is_available: true },
+  { id: 'e1', name: 'Bacon', price: 5, emoji: '🥓', display_order: 0, is_available: true },
   { id: 'e2', name: 'Ou', price: 3, emoji: null, display_order: 1, is_available: false },
 ]
 
@@ -40,7 +41,7 @@ describe('ModifierSheet — extra-urile ospătarului', () => {
       />,
     )
     expect(screen.queryByRole('button', { name: /Ou/ })).toBeNull()
-    const bacon = screen.getByRole('button', { name: /Bacon/ })
+    const bacon = screen.getByRole('button', { name: /^Bacon/ })
     await user.click(bacon)
     expect(bacon).toHaveAttribute('aria-pressed', 'true')
     const add = screen.getByRole('button', { name: /adaugă în comandă/i })

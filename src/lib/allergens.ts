@@ -4,16 +4,14 @@ import { Tf, allergenLabel } from './guestI18n'
 // Lista de alergeni afișată pe cardurile meniului oaspetelui (lotul C) —
 // pură, separată de componentă (react-refresh cere ca un fișier .tsx să
 // exporte doar componente). Regulile sunt în antetul lui
-// components/menu/AllergenIcons.tsx.
+// components/menu/AllergenNames.tsx.
 
 type Allergen = (typeof ALLERGENS)[number]
 const ORDER = new Map<string, number>(ALLERGENS.map((a, i): [string, number] => [a.id, i]))
 const BY_ID = new Map<string, Allergen>(ALLERGENS.map((a): [string, Allergen] => [a.id, a]))
-const UNKNOWN_EMOJI = '⚠️'
 
 export interface AllergenEntry {
   id: string
-  emoji: string
   label: string
 }
 
@@ -35,14 +33,12 @@ export function allergenEntries(
   ids.sort((a, b) => rank(a) - rank(b))
   return ids.map((id) => {
     const a = BY_ID.get(id)
-    return a
-      ? { id, emoji: a.emoji, label: allergenLabel(lang, a.id, a.label) }
-      : { id, emoji: UNKNOWN_EMOJI, label: id }
+    return { id, label: a ? allergenLabel(lang, a.id, a.label) : id }
   })
 }
 
 /** „Alergeni: Gluten, Lapte” în limba aleasă, sau null fără alergeni. Textul
- *  accesibil al pictogramelor ȘI al cardului: Grid și Photo au `aria-label`
+ *  accesibil al listei de nume ȘI al cardului: Grid și Photo au `aria-label`
  *  pe buton, care înlocuiește numele calculat din conținut (iar copiii unui
  *  <button> sunt prezentaționali), deci acolo lista trebuie pusă explicit. */
 export function allergenListLabel(

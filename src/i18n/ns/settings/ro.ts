@@ -353,7 +353,7 @@ const ro = {
   sugg_msgAria: 'Mesaj afișat la sugestii',
   // Placeholder-ul (exemplul); valoarea IMPLICITĂ salvată e o dată a meniului
   // (`checkoutSuggestionDefaultMessage`), în limba de bază a meniului.
-  sugg_msgPh: '🍰 Înainte să trimiți... ai vrea ceva în plus?',
+  sugg_msgPh: 'Înainte să trimiți... ai vrea ceva în plus?',
   vat_title: 'Cote TVA',
   vat_desc:
     'Cele 4 grupe de TVA folosite în restaurantul tău. Modifică procentul când statul schimbă cotele — ' +

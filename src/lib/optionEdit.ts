@@ -15,7 +15,6 @@ import { parseDecimalCents } from './decimal'
 export interface ItemDraft {
   name: string
   price: string
-  emoji: string
 }
 
 /** Regulile unui câmp de preț: opțiunea poate fi o REDUCERE (minus, CHECK-ul
@@ -78,8 +77,8 @@ export function priceEditText(price: number, emptyIsZero: boolean): string {
 }
 
 /**
- * Ciorna unui editor deschis diferă de rândul salvat? Numele și emoji-ul se
- * compară tăiate, prețul ca VALOARE („5” = „5,00” = „5.0”), ca un editor doar
+ * Ciorna unui editor deschis diferă de rândul salvat? Numele se
+ * compară tăiat, prețul ca VALOARE („5” = „5,00” = „5.0”), ca un editor doar
  * deschis și lăsat neatins să nu ceară confirmare la închiderea fișei. Un preț
  * fără formă de număr, diferit ca text, contează ca modificare.
  * Câmpul gol = 0 DOAR unde golul înseamnă „Inclus” (`emptyIsZero`, opțiunea):
@@ -88,7 +87,6 @@ export function priceEditText(price: number, emptyIsZero: boolean): string {
  */
 export function itemDraftDirty(draft: ItemDraft, saved: ItemDraft, emptyIsZero = true): boolean {
   if (draft.name.trim() !== saved.name.trim()) return true
-  if (draft.emoji.trim() !== saved.emoji.trim()) return true
   if (draft.price.trim() === saved.price.trim()) return false
   const a = parseItemPrice(draft.price, true)
   const b = parseItemPrice(saved.price, true)

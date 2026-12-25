@@ -17,13 +17,22 @@
 //   NE4  registrul e onest: fiecare scutire e încă găsită și are motiv.
 //   NE5  control POZITIV: fiecare formă a clasei e prinsă, iar glifele de text
 //        (✓ ✕ → × • ▾ ★ ✦) și un emoji dintr-un comentariu nu.
-// Ce NU vede clichetul: emoji-urile citite din DATE. Cele tastate de restaurant
-// (nume, descrieri, mesaje) rămân, fiindcă sunt ale lui; pictogramele de alergeni
-// și etichete dietetice stau în lib/constants și ajung pe ecran prin `.emoji`
-// (lotul E2).
+//   NE6  emoji-urile venite prin DATE, la citire: niciun `emoji`/`flag` citit
+//        (proprietate sau destructurare). NE2 e orb la `{tag.emoji}`: literalul
+//        stă în tabel, nu în fișierul care îl afișează. Pe codul vechi pică pe
+//        10 rânduri (AllergenIcons, cele patru carduri, ProductSheet de două ori,
+//        PublicMenuPage, lib/allergens).
+//   NE7  emoji-urile venite prin DATE, la sursă: tabelele de alergeni și
+//        etichete dietetice n-au emoji în niciun câmp. Pe codul vechi pică pe
+//        ambele (câmpul `emoji`).
+// Randarea (carduri, foaia produsului, butoanele de filtru, cu toți alergenii și
+// toate etichetele) e în components/__tests__/guestIcons.test.tsx (EG7, EG8).
+// Ce NU vede clichetul: emoji-urile tastate de restaurant (nume, descrieri,
+// mesaje). Rămân, fiindcă sunt ale lui.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
+import { ALLERGENS, DIETARY_TAGS } from '../constants'
 import { extractFragments, GUEST_FILES, normalize } from './visibleTextScanner'
 
 // Din process.cwd(), NU din import.meta.url (capcana din qr-scan.test.ts, #269).
@@ -59,11 +68,6 @@ const FILES: readonly string[] = [...GUEST_FILES, ...GUEST_TABLES]
 
 // Registrul de scutiri: (fișier, text normalizat) + MOTIV.
 const ALLOWED: ReadonlyArray<{ file: string; text: string; reason: string }> = [
-  {
-    file: 'src/lib/allergens.ts',
-    text: '⚠️',
-    reason: 'E2: pictograma alergenului necunoscut pleacă odată cu setul de alergeni, nu separat',
-  },
   {
     file: 'src/lib/upsellMessage.ts',
     text: '🍰',
@@ -174,6 +178,22 @@ function escapeHits(file: string, src: string): EmojiHit[] {
     )
 }
 
+/** Câmpurile care țin un emoji: `x.emoji`, `x?.flag`, `x['emoji']` sau
+ *  `{ emoji }` / `{ flag: f }`. */
+const DATA_READ = /(?:\.\s*|\[\s*['"`])(?:emoji|flag)\b|[{,]\s*(?:emoji|flag)\s*(?=[:,}=])/g
+
+/** Se caută pe TOATĂ sursa, nu rând cu rând: o destructurare sau un acces rupt
+ *  pe mai multe rânduri e aceeași citire. Rândul raportat e al câmpului. */
+function dataReads(file: string, src: string): EmojiHit[] {
+  const code = stripComments(src)
+  const lines = code.split('\n')
+  return [...code.matchAll(DATA_READ)].map((m) => {
+    const at = m.index + m[0].search(/emoji|flag/)
+    const row = code.slice(0, at).split('\n').length
+    return { file, text: lines[row - 1].trim(), where: `${file}:${row}` }
+  })
+}
+
 describe('clichet: interfața oaspetelui nu are emoji', () => {
   const sources = FILES.map((f) => ({ file: f, src: readFileSync(resolve(ROOT, f), 'utf8') }))
   const literal = sources.flatMap((s) => literalHits(s.file, s.src))
@@ -252,6 +272,44 @@ describe('clichet: interfața oaspetelui nu are emoji', () => {
     for (const o of ok) {
       expect(literalHits('x.tsx', o), o).toEqual([])
       expect(escapeHits('x.tsx', o), o).toEqual([])
+    }
+  })
+
+  it('NE6 niciun câmp cu emoji citit din date', () => {
+    expect(sources.flatMap((s) => dataReads(s.file, s.src)).map((h) => `${h.where} — ${h.text}`)).toEqual([])
+    // Control pozitiv: formele citirii sunt prinse; comentariul și cuvintele care
+    // doar le conțin, nu.
+    for (const bad of [
+      'const a = <b>{tag.emoji}</b>',
+      'const b = meta?.flag',
+      "const c = row['emoji']",
+      'const { emoji } = tag',
+      'const { id, flag: f } = lang',
+      // Aceleași forme rupte pe mai multe rânduri (prettier le scrie așa).
+      'const {\n  emoji,\n} = extra',
+      'const {\n  id,\n  flag: f,\n} = lang',
+      'const d = extra.\n  emoji',
+      "const e = row[\n  'flag'\n]",
+    ]) {
+      expect(dataReads('x.tsx', bad), bad).toHaveLength(1)
+    }
+    // Rândul raportat e cel al câmpului, nu cel al acoladei.
+    expect(dataReads('x.tsx', 'const {\n  id,\n  emoji,\n} = extra')[0]).toEqual({
+      file: 'x.tsx',
+      text: 'emoji,',
+      where: 'x.tsx:3',
+    })
+    for (const ok of ['// {tag.emoji}', 'const emojiFree = x.flagged', "const t = 'fără emoji, da'"]) {
+      expect(dataReads('x.tsx', ok), ok).toEqual([])
+    }
+  })
+
+  it('NE7 tabelele de alergeni și etichete dietetice n-au emoji', () => {
+    expect(ALLERGENS).toHaveLength(14)
+    expect(DIETARY_TAGS).toHaveLength(8)
+    for (const row of [...ALLERGENS, ...DIETARY_TAGS]) {
+      expect(Object.keys(row), row.id).not.toContain('emoji')
+      expect(JSON.stringify(row), row.id).not.toMatch(EMOJI)
     }
   })
 })

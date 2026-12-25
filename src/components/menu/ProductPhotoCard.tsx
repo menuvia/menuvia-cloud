@@ -6,7 +6,7 @@ import { readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, splitPrice, type MenuCurrency } from '../../lib/currency'
 import { BlurImage } from '../ui/BlurImage'
-import { AllergenIcons } from './AllergenIcons'
+import { AllergenNames } from './AllergenNames'
 import { allergenListLabel } from '../../lib/allergens'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
@@ -64,6 +64,11 @@ interface ProductPhotoCardProps {
 const FS_MICRO = 11
 const FS_SMALL = 13
 const FS_PRICE = 22
+
+// Panoul de sub textele mici de pe poză (alergeni, etichete dietetice,
+// reducere): textul alb trece AA (4,5:1) și peste o poză complet albă, unde
+// gradientul nu ajunge. Sub ~0,55 nu mai trece.
+const PHOTO_PANEL = 'rgba(0,0,0,0.62)'
 
 function ProductPhotoCard({
   product,
@@ -150,7 +155,7 @@ function ProductPhotoCard({
           if (!isSoldOut) onOpen(product)
         }}
         // Eticheta butonului ÎNLOCUIEȘTE conținutul pentru cititorul de ecran,
-        // deci alergenii (pictogramele dinăuntru) se repetă aici.
+        // deci alergenii (numele dinăuntru) se repetă aici.
         aria-label={[
           Tf(lang, 'view_details_named', { name: product.name }),
           allergenListLabel(product.allergens, lang),
@@ -170,14 +175,25 @@ function ProductPhotoCard({
         }}
       >
         {/* Poza mare 4:3 (span, nu div: în <button> e permis doar phrasing
-            content în HTML valid). */}
-        <span style={{ position: 'relative', display: 'block', width: '100%' }}>
+            content în HTML valid). 4:3 e MINIMUL: textul stă în flux, deci
+            zona crește cu el. Ancorat absolut, un produs cu mulți alergeni ar
+            depăși poza pe un telefon îngust și cardul i-ar tăia lista. */}
+        <span
+          style={{
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'flex-end',
+            width: '100%',
+            aspectRatio: '4 / 3',
+          }}
+        >
           {/* Originalul, nu thumb-ul: cardul-poză ocupă toată lățimea (~390px,
               ~780px la DPR 2), iar thumb-ul de ~320px s-ar vedea neclar. */}
           <BlurImage
             src={product.image_url}
             alt={product.name}
-            aspectRatio="4 / 3"
+            style={{ position: 'absolute', inset: 0 }}
             skeleton
             width={1200}
             height={900}
@@ -199,14 +215,38 @@ function ProductPhotoCard({
             }}
           />
 
+          {/* „Epuizat”: estomparea stă SUB text, iar pastila în flux, sus.
+              Centrată peste poză, acoperea numele alergenilor — iar butonul e
+              dezactivat, deci oaspetele nu le putea citi nici în foaie. */}
+          {isSoldOut && (
+            <span
+              aria-hidden
+              style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.35)' }}
+            />
+          )}
+          {isSoldOut && (
+            <span
+              style={{
+                ...t.label,
+                position: 'relative',
+                alignSelf: 'flex-start',
+                // `auto` jos: pastila rămâne sus, textul rămâne ancorat jos.
+                margin: '12px 14px auto',
+                color: '#fff',
+                background: PHOTO_PANEL,
+                padding: '5px 12px',
+                borderRadius: 100,
+              }}
+            >
+              {T(lang, 'sold_out')}
+            </span>
+          )}
+
           {/* Nume + preț + badge-uri PE poză, ancorate jos. paddingRight lasă
               loc quick-add-ului circular din colțul din dreapta-jos. */}
           <span
             style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
+              position: 'relative',
               display: 'flex',
               flexDirection: 'column',
               gap: 6,
@@ -228,13 +268,13 @@ function ProductPhotoCard({
               </span>
             )}
 
-            {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). Sticlă
-                întunecată peste poză, ca badge-urile de deasupra. */}
-            <AllergenIcons
+            {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
+            <AllergenNames
               allergens={product.allergens}
               lang={lang}
-              chipBg="rgba(0,0,0,0.45)"
-              chipBorder="rgba(255,255,255,0.35)"
+              color="#fff"
+              backdrop={PHOTO_PANEL}
+              fontFamily={theme.fonts.body}
             />
 
             <span
@@ -327,32 +367,6 @@ function ProductPhotoCard({
               </span>
             </span>
           </span>
-
-          {/* Overlay „Epuizat" — identic ca intenție cu ProductGridCard. */}
-          {isSoldOut && (
-            <span
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'rgba(0,0,0,0.35)',
-              }}
-            >
-              <span
-                style={{
-                  ...t.label,
-                  color: '#fff',
-                  background: 'rgba(0,0,0,0.55)',
-                  padding: '5px 12px',
-                  borderRadius: 100,
-                }}
-              >
-                {T(lang, 'sold_out')}
-              </span>
-            </span>
-          )}
         </span>
       </button>
 
@@ -418,7 +432,7 @@ function PhotoBadge({
         fontSize: 10,
         fontWeight: 700,
         color,
-        background: 'rgba(0,0,0,0.45)',
+        background: PHOTO_PANEL,
         padding: '3px 8px',
         borderRadius: 100,
         border: '1px solid rgba(255,255,255,0.28)',
@@ -432,7 +446,7 @@ function PhotoBadge({
   )
 }
 
-// ── Badge dietetic glass (emoji + label din DIETARY_TAGS, alb pe poză) ──
+// ── Badge dietetic glass (eticheta din DIETARY_TAGS, alb pe poză) ──
 function PhotoTagBadge({
   tagId,
   fonts,
@@ -451,21 +465,15 @@ function PhotoTagBadge({
         fontSize: 10,
         fontWeight: 600,
         color: '#fff',
-        background: 'rgba(0,0,0,0.45)',
+        background: PHOTO_PANEL,
         padding: '3px 8px',
         borderRadius: 100,
         border: '1px solid rgba(255,255,255,0.28)',
         textTransform: 'uppercase',
         letterSpacing: '0.08em',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ fontSize: 10 }}>
-        {tag.emoji}
-      </span>
       {dietaryLabel(lang, tag.id, tag.label)}
     </span>
   )

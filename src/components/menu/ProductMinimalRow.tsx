@@ -2,13 +2,13 @@ import { memo } from 'react'
 import type { Product } from '../../lib/qr'
 import { hasMandatoryModifierGroups } from '../../lib/qr'
 import type { MenuTheme } from '../../lib/themes'
-import { readableTextOn } from '../../lib/themes'
+import { legibleOn, readableTextOn } from '../../lib/themes'
 import { menuType } from '../../lib/menuType'
 import { fmtAmount, fmtPrice, currencyLabel, type MenuCurrency } from '../../lib/currency'
 import { DIETARY_TAGS } from '../../lib/constants'
 import { T } from '../../lib/publicMenuStrings'
 import { Tf, dietaryLabel } from '../../lib/guestI18n'
-import { AllergenIcons } from './AllergenIcons'
+import { AllergenNames } from './AllergenNames'
 
 // ─────────────────────────────────────────────────────────────
 // ProductMinimalRow — rând de produs MINIMAL/EDITORIAL (stil eker.ro): fără
@@ -217,7 +217,7 @@ function ProductMinimalRow({
               <MinBadge label={`-${Math.round(pct)}%`} color={theme.colors.success} fonts={theme.fonts} />
             )}
             {shownTags.map((tagId) => (
-              <MinTagBadge key={tagId} tagId={tagId} fonts={theme.fonts} lang={lang} />
+              <MinTagBadge key={tagId} tagId={tagId} bg={PUB.bg} fonts={theme.fonts} lang={lang} />
             ))}
             {hasRequiredMods && !isSoldOut && (
               <span
@@ -239,12 +239,11 @@ function ProductMinimalRow({
         )}
 
         {/* Alergenii: toți, mereu (UE 1169/2011 — înainte de „+”). */}
-        <AllergenIcons
+        <AllergenNames
           allergens={product.allergens}
           lang={lang}
-          chipBg={theme.colors.surface2}
-          chipBorder={PUB.border}
-          size={20}
+          color={legibleOn(PUB.text2, PUB.bg)}
+          fontFamily={theme.fonts.body}
         />
       </button>
 
@@ -309,10 +308,13 @@ function MinBadge({ label, color, fonts }: { label: string; color: string; fonts
 
 function MinTagBadge({
   tagId,
+  bg,
   fonts,
   lang,
 }: {
   tagId: string
+  /** Fundalul pe care stă textul (pagina). */
+  bg: string
   fonts: MenuTheme['fonts']
   lang: string
 }) {
@@ -324,21 +326,17 @@ function MinTagBadge({
         fontFamily: fonts.body,
         fontSize: 10,
         fontWeight: 600,
-        color: tag.color,
+        // Textul e singurul semnal („Fără gluten”), iar culorile etichetelor au
+        // ~2:1 pe temele deschise; culoarea lor rămâne pe chenar.
+        color: legibleOn(tag.color, bg),
         padding: '3px 8px',
         borderRadius: 100,
         border: `1px solid ${tag.color}55`,
         textTransform: 'uppercase',
         letterSpacing: '0.08em',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden style={{ fontSize: 10 }}>
-        {tag.emoji}
-      </span>
       {dietaryLabel(lang, tag.id, tag.label)}
     </span>
   )
