@@ -182,16 +182,16 @@ function escapeHits(file: string, src: string): EmojiHit[] {
  *  `{ emoji }` / `{ flag: f }`. */
 const DATA_READ = /(?:\.\s*|\[\s*['"`])(?:emoji|flag)\b|[{,]\s*(?:emoji|flag)\s*(?=[:,}=])/g
 
+/** Se caută pe TOATĂ sursa, nu rând cu rând: o destructurare sau un acces rupt
+ *  pe mai multe rânduri e aceeași citire. Rândul raportat e al câmpului. */
 function dataReads(file: string, src: string): EmojiHit[] {
-  return stripComments(src)
-    .split('\n')
-    .flatMap((line, i) =>
-      (line.match(DATA_READ) ?? []).map(() => ({
-        file,
-        text: line.trim(),
-        where: `${file}:${i + 1}`,
-      })),
-    )
+  const code = stripComments(src)
+  const lines = code.split('\n')
+  return [...code.matchAll(DATA_READ)].map((m) => {
+    const at = m.index + m[0].search(/emoji|flag/)
+    const row = code.slice(0, at).split('\n').length
+    return { file, text: lines[row - 1].trim(), where: `${file}:${row}` }
+  })
 }
 
 describe('clichet: interfața oaspetelui nu are emoji', () => {
@@ -285,9 +285,20 @@ describe('clichet: interfața oaspetelui nu are emoji', () => {
       "const c = row['emoji']",
       'const { emoji } = tag',
       'const { id, flag: f } = lang',
+      // Aceleași forme rupte pe mai multe rânduri (prettier le scrie așa).
+      'const {\n  emoji,\n} = extra',
+      'const {\n  id,\n  flag: f,\n} = lang',
+      'const d = extra.\n  emoji',
+      "const e = row[\n  'flag'\n]",
     ]) {
       expect(dataReads('x.tsx', bad), bad).toHaveLength(1)
     }
+    // Rândul raportat e cel al câmpului, nu cel al acoladei.
+    expect(dataReads('x.tsx', 'const {\n  id,\n  emoji,\n} = extra')[0]).toEqual({
+      file: 'x.tsx',
+      text: 'emoji,',
+      where: 'x.tsx:3',
+    })
     for (const ok of ['// {tag.emoji}', 'const emojiFree = x.flagged', "const t = 'fără emoji, da'"]) {
       expect(dataReads('x.tsx', ok), ok).toEqual([])
     }
